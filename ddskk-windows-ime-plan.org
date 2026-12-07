@@ -1,0 +1,565 @@
+#+TITLE: DDSKKを変換エンジンとするWindowsネイティブIME 開発計画
+#+SUBTITLE: Rust + Emacs Lisp / GNU Emacs / Text Services Framework
+#+DATE: 2026-12-07
+#+LANGUAGE: ja
+#+OPTIONS: toc:3 num:t ^:nil
+#+TODO: TODO NEXT DOING BLOCKED | DONE CANCELLED
+
+* プロジェクト概要
+:PROPERTIES:
+:ID: ddskk-ime-plan
+:END:
+
+仮称: ddskk-ime（Windows側の表示名は DDSKK IME）。
+
+本プロジェクトは、GNU Emacs上で動作する本物のDDSKKを変換エンジンとして利用し、Windowsの標準入力メソッドとして使用可能にすることを目的とする。
+RustでWindowsのText Services Framework（TSF）に対応したフロントエンドを実装し、Emacs LispでDDSKKの外部入力用アダプタと常駐サーバーを実装する。
+
+SKK互換エンジンの新規実装ではない。DDSKKのローマ字規則、送り仮名、変換・確定、辞書登録、ユーザー設定やadviceを可能な範囲でそのまま利用する。
+変換挙動の基準はユーザーの ~/.emacs.d/init.el の DDSKK 設定（leaf ddskk）とする。将来はEWM・EXWMなどでも利用可能な共通エンジンを目指す。同時に、Rustの所有権、型、FFI、COM、Windowsシステムプログラミングを学習する。
+
+** 成功条件
+- Windowsの言語設定から通常のIMEとして選択できる（TSFに正規登録する）。
+- Emacs以外のWindowsアプリのテキスト欄に、DDSKKで変換した日本語をインライン入力できる。
+- 変換の意味論はRustではなくDDSKKが決定する。
+- C-jによる日本語モードへの移行（変換中は確定）、C-lによるASCIIモードへの移行、C-gによる変換取消が可能である。IMEとして扱う制御キーはこの3つのみとする。
+- アプリケーションのショートカットを必要以上に横取りしない。
+- Emacsが停止・異常終了しても、通常のキー入力が継続できる。
+- 常駐時のリソース消費、入力レイテンシを計測し、実用性を判定できる。
+
+** 非目標（初期版）
+- RustによるSKK変換アルゴリズム、辞書検索、ローマ字規則の再実装。
+- グローバルキーボードフック、SendInput、クリップボード貼り付けをIMEの主機構にすること。
+- 既存の通常編集用Emacsプロセスとの強制的な共用。
+- Emacs本体の改造、専用軽量ビルド、Haskellによる中継層。
+- 初期段階での全Windowsアプリ、全CPUアーキテクチャ、全DDSKK拡張の保証。
+- SKK辞書サーバー（skkserv）の実装のみで目的を達成したとみなすこと。辞書検索だけではDDSKKの入力状態・挙動は再現できない。
+
+** 対象環境と前提
+| 項目 | 初期方針 |
+|------+----------|
+| OS | Windows 11 x64、通常のユーザーセッション |
+| 開発環境 | Arch Linuxで開発し、gitで別のWindows PC（実機）へ取り込んでビルド・検証する |
+| Rust | stable、MSVCターゲット（x86_64-pc-windows-msvc） |
+| Emacs | GNU公式のWindowsビルド。PoC時にバージョン固定 |
+| DDSKK | upstreamをgitの特定コミットに固定 |
+| Windows API | windows-rs（windows / windows-core） |
+| 通信 | PoCは認証付きlocalhost TCP、正式版はNamed Pipe等を比較 |
+| 対象キーボード | USキーボード。JIS・特殊配列は後続 |
+| 優先アプリ | メモ帳、Brave、Excel（利用可能な環境で） |
+| ライセンス | GPL（DDSKK・Emacsに合わせる。GPL-3.0-or-later を予定） |
+
+Windows x86/ARM64、AppContainer、昇格アプリ等の互換性は別途検証する。
+
+** 決定済みの利用者向け仕様
+| 項目 | 決定 |
+|------+------|
+| 初期モード | IMEを選択した直後、専用Emacs起動直後はASCII |
+| モードの範囲 | 全体で1つ。入力欄やアプリを移ってもモードは変わらない（未確定文字列は入力欄ごと） |
+| フォーカス喪失 | 未確定文字列を取消（辞書登録中を除く） |
+| ▽ / ▼ | 未確定文字列の中に表示する。確定文字列には含めない |
+| 候補 | DDSKK標準どおり、最初は未確定文字列の中で切り替え、規定回数のSPC後に一覧を出す。一覧はWindowsの候補ウィンドウで表示 |
+| モード表示 | タスクバーの入力モード表示に あ / ア / A 等を出す |
+| Windows版Emacs内 | IMEを無効にする（Emacs内ではDDSKKを直接使う） |
+| 専用Emacsの起動 | 最初にIMEが使われたときに起動する（ログオン時には起動しない） |
+| 制御キー | C-j（日本語／確定）、C-l（ASCII）、C-g（取消）のみ |
+| 辞書 | サーバー用設定ファイルでDDSKKの変数として指定。ユーザー辞書は通常Emacsと分ける |
+| 辞書登録の画面 | 専用Emacsのフレームを第一候補、無理なら専用ウィンドウを実装（Phase 6で判断） |
+ここに記載した名前、性能目標、API、対応順序は設計案であり、実測や動作確認済みの仕様ではない。
+
+* アーキテクチャ
+** 全体構成
+#+begin_example
+ Windows application (Notepad / Brave / Excel ...)
+                  |
+                  | TSF / COM / Composition / Edit Session
+                  v
+ +------------------------------------------+
+ | ddskk-tsf.dll (Rust, in-process)          |
+ | COM / key routing / context / IPC client |
+ +------------------------------------------+
+                  |
+                  | authenticated local IPC
+                  v
+ +------------------------------------------+
+ | dedicated GNU Emacs (one per user)        |
+ | ddskk-server.el / ddskk-session.el        |
+ | ddskk-engine.el                          |
+ |               |                          |
+ |               v                          |
+ | upstream DDSKK + user settings + dict    |
+ +------------------------------------------+
+#+end_example
+
+TSF DLLは対応アプリのプロセスにロードされ得る。DLLを薄く保つことで、プロセスごとのメモリ負荷と障害の影響を抑える。Emacsはユーザー単位で1プロセスを基本とし、DLLインスタンスごとに起動しない。
+
+** 責務と状態の所有権
+| コンポーネント | 責務 |
+|----------------+------|
+| DDSKK (upstream) | 変換規則、辞書、モード、送り仮名、確定、変換取消 |
+| ddskk-engine.el | 外部キーをDDSKKの操作に接続し、確定・未確定・UI要求を抽出 |
+| ddskk-session.el | コンテキスト単位のバッファ・状態・寿命の管理 |
+| ddskk-server.el | 認証、フレーミング、要求配送、応答、切断処理 |
+| protocol (Rust) | 型付きメッセージ、検証、互換性 |
+| routing (Rust) | キー配送方針、状態遷移、例外規則 |
+| tsf (Rust) | COM、キー受信、Composition、Edit Session、UI、登録 |
+| launcher | Emacsの起動・終了・単一起動・疎通確認・復旧 |
+
+変換状態の正本はEmacsに置く。Rustが保持するのはOS側の状態と、最新の応答から導いた配送判断用キャッシュである。Windowsの文書本文の正本はアプリケーション側であり、Emacsの内部バッファに文書全文を同期しない。
+
+** EWMとの共通化方針
+#+begin_example
+                        upstream DDSKK
+                              |
+                     ddskk-engine.el
+                      /              \
+         EWM adapter (in-process)    IPC server
+             |                            |
+      Wayland / XIM                    Rust TSF
+                                         |
+                                       Windows
+#+end_example
+
+初期版の基準はinit.elのDDSKK設定であり、ewm-skkの監査は行わない。共通化に着手する段階（Phase 8）で、ewm-skkの現行ソースを監査し、EWM固有API・キー変換・XIM・DDSKK内部状態へのアクセスを分類する。EWM依存のコードをそのままWindowsに移植しない。既存の動作を回帰テストで固定した後、共通処理を抽出する。EXWM対応は後続プロジェクトとして扱う。
+
+* リポジトリ構成（案）
+#+begin_example
+ ddskk-ime/
+ |-- README.org
+ |-- PLAN.org
+ |-- Cargo.toml                 # workspace
+ |-- rust-toolchain.toml
+ |-- crates/
+ |   |-- protocol/              # serde型、codec、validation
+ |   |-- routing/               # OS非依存の状態遷移
+ |   |-- ipc-client/            # 接続・認証・deadline
+ |   |-- cli/                   # Emacsエンジン検証用
+ |   |-- windows-tsf/           # cdylib / COM / TSF
+ |   `-- launcher/              # ユーザー単位の起動管理
+ |-- lisp/
+ |   |-- ddskk-engine.el
+ |   |-- ddskk-session.el
+ |   |-- ddskk-server.el
+ |   `-- ddskk-ime-init.el
+ |-- adapters/ewm/              # 共通化後に追加
+ |-- protocol/                  # specification.org / fixtures
+ |-- tests/                     # ERT / golden / integration
+ |-- installer/                 # 登録・解除・配布
+ `-- docs/                      # ADR / benchmark / troubleshooting
+#+end_example
+
+Rustの依存は初期段階ではserde、serde_json、windows系を中心とし、非同期ランタイムやGUIフレームワークは必要性が確認されるまで導入しない。Cargo.lockと対象バージョンを固定する。
+
+* Elisp: DDSKKエンジンの外部入力化
+** セッションの設計
+- TSFの入力コンテキストに対応する一意なContextIdを割り当てる。HWNDだけで識別しない。
+- 接続IDとセッション世代番号を組み合わせ、再接続前の応答を識別する。
+- 各セッションに専用Emacsバッファを持たせる。DDSKKのbuffer-local状態を分離する。
+- DDSKKのグローバル変数や動的束縛、オーバーレイ、コマンドループ依存を監査する。専用バッファだけで完全に分離できるとは仮定しない。
+- ユーザー辞書はサーバー用Emacs専用とし、通常編集用Emacsとは分ける。サーバー内の全セッションで共有し、書き込みは直列化する。
+- フォーカス喪失時は未確定入力を取消する。ただし辞書登録中は取消せず、登録完了・中止まで保留する。
+- 入力モード（ASCII／ひらがな／カタカナ等）は全体で1つとし、フォーカスを得たセッションに現在のモードを適用する。フォーカス喪失で未確定を取消すため、同時に未確定を持つのは1セッションのみとなる。DDSKKバッファを1つだけ使い回す方式で足りるかをPhase 1で検証する。
+
+** エンジンAPI（仮）
+#+begin_src emacs-lisp
+;; API設計例。実装済みではない。
+(ddskk-engine-open context-id options)
+(ddskk-engine-key context-id event)
+(ddskk-engine-focus context-id focused-p)
+(ddskk-engine-reset context-id reason)
+(ddskk-engine-ui-reply context-id request-id value)
+(ddskk-engine-close context-id)
+#+end_src
+
+キー処理は、既存DDSKKのキーマップとコマンドを利用する方針とする。候補は次の通り。DDSKKのコードを確認して選定する。
+- 専用バッファで入力イベント、キーマップ、コマンド実行をエミュレートする（init.elのadviceは last-command-event を参照するため、これを正しく設定する必要がある）。
+- DDSKKの入力メソッド関数経由で処理できる範囲を検証する。
+
+単純な input-method-function の呼び出しだけで全DDSKK機能を実現できるとは仮定しない。確定済みテキストと未確定領域を明示的に分離する。バッファ全文差分だけで確定を判定する設計は避ける。
+
+** 対話的な処理
+辞書登録、候補一覧、ミニバッファ、read-event等は通常のEmacsの入力ループに依存し得る。IPCのprocess filterからそのまま対話コマンドを実行し、応答を待つことは避ける。
+
+PoCでは基本入力を優先し、未対応対話に入る場合は安全に取消できることを保証する。正式版ではUI要求と応答を別メッセージで交換し、状態機械として明示的に待機・再開する。辞書登録は専用Emacsのフレームを出す方式を第一候補とする（下記）。
+
+*** 辞書登録画面（Emacsフレーム案）
+DDSKKの辞書登録はミニバッファで再帰的に入力する仕組みのため、専用Emacsにフレームを出し、そこで通常どおり登録させるのが最もDDSKKに忠実である。見込みと課題は次の通り（Phase 0・6で実機確認）。
+- Windows版Emacsのdaemonから make-frame（window-system w32）でGUIフレームを作れる見込み。Phase 0で確認する。
+- 前面化の制限: Windowsはバックグラウンドのプロセスが勝手に前面に出ることを制限する。前面アプリ内のIME DLLから AllowSetForegroundWindow で専用EmacsのPIDに許可を与えてから表示させる。
+- フォーカス: フレームが前面に出ると元の入力欄はフォーカスを失う。辞書登録中は「フォーカス喪失で取消」の対象外とし、元のコンテキストと世代を保持する。
+- 終了後: 登録完了・中止でフレームを閉じ、元のウィンドウを前面に戻し、登録結果を新しいEdit Sessionで確定する。元の入力欄が消えていた場合は確定を破棄する。
+- 位置: 可能ならキャレット付近にフレームを出す。
+上記のいずれかが実機で成立しない場合は、Rust側で専用の登録ウィンドウを実装し、UI要求・応答メッセージ（ui_reply）でEmacsとやり取りする。
+
+** 設定と辞書
+サーバー用Emacsは -Q 相当の最小構成から起動し、サーバー用の設定ファイル（ddskk-ime-init.el、またはユーザーが指定するファイル）のみを明示的にロードする。
+この設定ファイルの内容は、通常のEmacsで使うDDSKK設定と同じ変数でよいものとする。専用の設定形式は設けない。leaf等のパッケージ管理には依存せず、素のsetq・define-key・advice-addで書く。DDSKKはgitで固定したコミットをload-pathに追加して読み込む。
+
+*** 基準設定（~/.emacs.d/init.el の leaf ddskk より）
+| 種別 | 設定 |
+|------+------|
+| 辞書 | skk-user-directory、skk-initial-search-jisyo、skk-large-jisyo（SKK-JISYO.L） |
+| 辞書の文字コード | my/skk-guess-jisyo-code による euc-jp / utf-8 自動判定（skk-mode-hook） |
+| ローマ字規則 | hh→っ、mm→ん、ll→っ、xn→ん、xx→っ、la〜lo→小書き、z, z. z[ z] z-→半角記号、. ,→。、 |
+| advice | skk-insert への my/skk-normalize-input（NI→Ni、送り入力中の X→N） |
+| 動作 | skk-egg-like-newline t、skk-delete-implies-kakutei t、skk-henkan-strict-okuri-precedence t、skk-search-katakana t |
+| 変換タイミング | skk-kakutei-early t、skk-process-okuri-early nil、skk-auto-okuri-process nil |
+| キー | C-j → my/skk-hiragana-set（カタカナならひらがなへ、それ以外は skk-kakutei）、C-l → skk-latin-mode、C-g → DDSKK標準の取消 |
+
+init.el のうち isearch 用フック、find-file-hook による latin モード化、C-x j / C-\ のキー、EXWM/fcitx-skk 用のキー変換はIMEでは使わない。
+
+*** 方針
+- 辞書の置き場所・文字コード・ファイル名は、サーバー用設定ファイルで通常のDDSKKと同じ変数（skk-user-directory、skk-jisyo、skk-large-jisyo等）を設定して決める。本プロジェクト独自の辞書設定は設けない。Rust側・ランチャー・IPCは辞書パスを知らない、扱わない。
+- 上表の設定がサーバー用Emacsで同じ結果になることを回帰テストで確認する。標準DDSKKの挙動と独自設定を混同しない。
+- ユーザー辞書（skk-user-directory配下の個人辞書等）は通常編集用Emacsと分け、サーバー用の場所を指定する。読み取り専用の共有辞書（SKK-JISYO.L）は同じファイルを参照してよい。
+- 任意Elisp評価をIPC経由で許可しない。サーバー用設定ファイルはユーザーが信頼するコードとして扱う。
+
+* IPC仕様（初期案）
+** トランスポート
+PoC: IPv4 loopback (127.0.0.1) のみにbindし、接続を持続する。Emacsのmake-network-processを利用する。外部ネットワークに公開しない。
+正式版: Windows Named Pipeを候補とする。Emacsの標準Elispのみで直接対応可能かを先に検証し、必要なら薄いRustブリッジを追加する。AppContainer対応は別途評価する。
+
+フレーミングはUTF-8 JSON Lines（1行1メッセージ）とする。TCPの受信チャンクとメッセージ境界を同一視しない。上限（例: 64 KiB/メッセージ）、接続数、セッション数、応答待ち時間を設定し、不正JSON・過長・未知バージョンは拒否する。
+
+** 要求・応答
+| Request | 意味 |
+|---------+------|
+| hello | 認証・protocol version・capability交渉 |
+| open | 入力コンテキスト作成 |
+| key | 正規化キーイベントを処理 |
+| focus | フォーカス変更 |
+| reset | 未確定状態を取消・世代更新 |
+| ui_reply | 辞書登録等のUI応答（後続） |
+| close | セッション解放 |
+| ping | ヘルスチェック |
+
+応答の基本要素: request_id、context_id、generation、seq、mode、routing_hint、effects、error。
+効果は順序付き配列とする。1キーで確定と次の未確定入力が同時に生じる場合を表現できるようにする。
+
+#+begin_src json
+{"v":1,"id":42,"context":"c1","generation":1,"seq":7,"op":"key","key":{"kind":"down","symbol":"j","text":null,"modifiers":["ctrl"],"repeat":false}}
+{"v":1,"id":42,"context":"c1","generation":1,"seq":7,"ok":true,"mode":"hiragana","routing_hint":{"composing":false},"effects":[]}
+#+end_src
+
+上記はC-jでひらがなモードへ移行した場合の模式的応答。実際のDDSKK設定で結果は変わり得る。
+
+#+begin_src rust
+// 型設計のスケッチ。serde属性等は実装時に定義する。
+enum Effect {
+    SetPreedit { text: String, cursor_utf16: u32 },
+    Commit(String),
+    ClearPreedit,
+    ShowCandidates(Vec<String>),
+    RequestUi { request_id: u64, kind: String },
+    SetMode(InputMode),
+}
+#+end_src
+
+未確定表示のカーソル・属性範囲はプロトコルでUTF-16 code unit単位に統一する（Windows TSFとの整合）。UTF-8バイト数やEmacs文字位置と混同しない。サロゲートペアの途中を指定しない。
+
+** 障害と順序
+- コンテキストごとにキーを直列処理する。初期版では同時に未完了の変換要求を1つに制限する。
+- 同じ要求の再送を変換処理に無条件で適用しない。タイムアウト時は処理済みか不明なため、世代更新・resetを優先する。
+- フォーカス変更、切断、再起動後は古い世代の応答を破棄する。
+- TSFへの文書反映が失敗した場合は状態をリセットし、DDSKKとWindowsの未確定状態を再同期する。
+- 確定文字は再送・再接続によって重複挿入しない。障害時に入力を完全に復元できるとは保証しない。
+
+* Rust: Windows TSFフロントエンド
+** COMとDLL
+初期ターゲットはx64 MSVC。Cargoのcrate-typeをcdylibとし、windows-rsのCOM実装機構を使用する。
+| API | 主な役割 |
+|-----+----------|
+| IClassFactory / IUnknown | COMオブジェクト生成・寿命管理 |
+| ITfTextInputProcessorEx | ActivateEx / Deactivate |
+| ITfKeyEventSink | キー入力・処理可否・Preserved Key |
+| ITfKeystrokeMgr | キーイベント登録と解除 |
+| ITfThreadMgrEventSink | フォーカス・文書状態の管理 |
+| ITfContext / ITfEditSession | 文書を編集するためのセッション |
+| ITfContextComposition / ITfCompositionSink | 未確定文字列の開始・終了・外部取消 |
+| ITfUIElementMgr / candidate系interface | 候補表示（後続） |
+| ITfInputProcessorProfiles / category系API | プロファイル・IME登録 |
+| ITfCompartmentMgr | OSのIME開閉状態との連携 |
+
+DllGetClassObject、DllCanUnloadNow等のCOMエクスポートを整備する。登録・解除はインストーラーまたはDllRegisterServer等から明示的に行う。CLSIDやプロファイルGUIDは一度生成し固定する。
+DllMainで重い初期化、IPC、スレッド待機を行わない。COMのapartment・参照カウント・sink登録解除を尊重し、Rust panicがFFI境界を越えないようにする。unsafeをWindows境界に限定し、安全性の根拠を記述する。
+
+** キーイベント処理
+OnTestKeyDown / OnTestKeyUpは、そのイベントを処理するかの判断専用とする。DDSKKの状態変更、辞書操作、確定、IPC変換要求は行わない。
+OnKeyDown / OnKeyUpまたはOnPreservedKeyにおいて、実際に消費するイベントのみ一度処理する。
+判断はローカルキャッシュに基づく。エンジンが消費しないと判明してもすでに配送済みのイベントを安全に取り戻せない場合があるため、予測と実処理の整合性をテストする。
+
+キーの正規化には仮想キー、スキャンコード、修飾キー、キーボードレイアウト、押下・解放、リピートを考慮する。大文字とShiftを区別し、Ctrl+Jを単なる文字jとして送らない。AltGr、dead key、VK_PACKET、IME切替、JIS固有キーは別途テストする。文字変換APIのキーボード状態への副作用にも注意する。
+
+** TSF Composition
+- DDSKKの▽・▼は未確定文字列の中に表示する。確定文字列には含めない。
+- Composition開始、範囲更新、属性、カーソル位置、終了を実装する。
+- 文書編集は適切なITfEditSessionを要求して行う。同期ロックが取れない場合の非同期処理・拒否を扱う。
+- IPC待機中にTSFの文書ロックを保持しない。非同期応答を受けた場合は所有するCOMスレッドへ戻し、コンテキストと世代を再確認して編集する。
+- アプリによるComposition終了、フォーカス変更、文書破棄、TSF非活性化を処理する。
+- 確定はTSFの文書編集として実施し、SendInputによる文字列再注入を通常経路にしない。
+
+* キーバインドとアプリとの競合
+** 状態の分離
+| 状態 | 意味 |
+|------+------|
+| Disabled | DDSKKが無効・非選択、または安全上利用不可 |
+| ASCII | DDSKKは有効だが英数字を直接入力 |
+| Japanese | DDSKKによる日本語入力（内部に複数モード） |
+
+Windowsの入力プロファイル選択、TSFの開閉状態、DDSKK内部のASCII/ひらがな等は別概念として管理する。Disabledからの復帰はOS標準のIME選択・開閉操作を基本とする。
+
+** キー配送表（提案する初期設定）
+| キー | Disabled | ASCII | Japanese |
+|------+----------+-------+----------|
+| a / Shift+a | アプリ | アプリ | DDSKK |
+| C-j | アプリ | DDSKK（日本語へ） | DDSKK（ひらがなへ／確定） |
+| C-l | アプリ | アプリ | DDSKK（ASCIIへ） |
+| C-g | アプリ | アプリ | 未確定時DDSKK（取消）、他はアプリ |
+| SPC / RET / BS | アプリ | アプリ | 未確定・保留状態に応じ判断 |
+| その他の制御キー（C-c / C-v / C-x 等） | アプリ | アプリ | アプリ（辞書登録等の対話中のみ例外） |
+| Alt+Tab / Win+Space | OS | OS | OS |
+
+IMEとして扱う制御キーは C-j / C-l / C-g の3つに固定する。その他の制御キーは常にアプリへ渡す。キーの意味はinit.elの基準設定に従い、DDSKKの実際のキーマップと照合する。単なるcomposingフラグだけでは不十分で、ローマ字途中・候補選択・辞書登録等も配送判断に含める。
+
+C-jはITfKeystrokeMgr::PreserveKeyを必要に応じて使用する。常時グローバルに横取りしない。無効化、アプリ例外、IME非選択、保護入力欄では消費しないよう登録状態とOnPreservedKeyの処理を整合させる。Preserved Keyが実際に適用される範囲は実機で検証する。
+
+** アプリごとの例外
+#+begin_src emacs-lisp
+;; 提案する設定API。まだ実在しない。キーはC-j/C-l/C-g固定のため、例外はIMEの有効・無効のみ。
+(setq ddskk-ime-application-rules
+      '(("emacs.exe" :enabled nil)))
+#+end_src
+
+アプリ名を取得できない場合は既定（有効）に従う。アプリ別設定をRust側で検証しキャッシュする。OS標準のショートカットは尊重する。
+同じコンテキストでC-jをアプリとIMEの両方に割り当てることは本質的に競合する。別キーへの変更は行わず、そのアプリではDisabledにすることで解決する。グローバルフックによる強制上書きは採用しない。
+
+* 常駐・性能・安全性
+** Emacsの起動と終了
+通常編集用Emacsと独立した、ユーザー単位のIME専用プロセスを用意する。GNU公式WindowsビルドのEmacsでdaemon起動の可否・フレーム非表示・終了方法をPoCで確認する。
+#+begin_src powershell
+# 起動候補。Windows実機で利用可能な起動方式を選定する。
+emacs.exe -Q --daemon=ddskk-ime -l ddskk-ime-init.el   # 辞書パス等はこのファイル内のElispで設定
+#+end_src
+
+代替: runemacsによる専用プロセス、非表示フレーム、あるいは -Q --batch -l と明示的なイベントループ（対話UIの制約あり）。標準Emacs serverの任意eval機能を製品のIPCとして公開しない。起動は最初にIMEが使われたとき（ActivateEx）にランチャー経由で行い、ユーザー単位で単一起動とする。起動が完了するまでキーはすべてアプリへ渡す（初期モードがASCIIのため、起動中にC-jが押された場合のみ取りこぼしとなる。扱いはPhase 5で決める）。異常終了時は次の利用時にランチャーが再起動する。WindowsサービスのSession 0での常駐は初期設計に含めない。
+
+** 性能目標（未計測、暫定）
+| 指標 | PoCの目標 |
+|------+-----------|
+| 常駐Emacsのprivate bytes | 150 MiB以下を暫定目標（辞書構成を記録） |
+| DLL追加メモリ | プロセス当たり5 MiB以下を暫定目標 |
+| 待機時CPU | ほぼ0%、不要なポーリングなし |
+| キー処理の中央値 | 1 ms以下を目指す |
+| キー処理のp95 / p99 | 3 ms / 5 ms以下を目指す |
+| IPC応答期限 | 初期値50 ms、UI停止時間も評価 |
+| 復旧 | エンジン停止時に通常入力へ戻れる |
+
+1ms等は性能保証ではなく目標値。実現性はGC、辞書サイズ、Windowsスケジューリング、通信、TSF編集ロックに依存する。ASCII・ショートカットはローカルで配送し、不要なIPCを発生させない。
+
+測定方法: WindowsのQueryPerformanceCounterまたはRust Instantで区間を計測し、IPC往復・DDSKK処理・TSF反映・キー受信から反映までを区別する。コールド/ウォーム起動、連続入力、GC負荷、複数アプリ、辞書サイズ別にp50/p95/p99/maxを記録する。メモリはworking setとprivate bytesを区別し、DLLなしとの増分も記録する。GC設定は測定後に調整し、単に閾値を無制限に増やさない。
+
+** 安全性・障害復旧
+- TSFで保護された入力コンテキスト、パスワード欄等は可能な限り検出し、キーをEmacsへ送らずIMEを無効化する。判定不能時の扱いは安全側を優先し、対応範囲を明記する。
+- 入力文字列・辞書内容・認証情報を通常ログに残さない。デバッグログは明示的なオプトインとし、内容ではなくイベント種別・時間・エラーコードを優先する。
+- IPCはloopback限定かつ認証を要求する。秘密は安全な乱数で生成し、ユーザー限定ACLのファイル等で配布する。Named PipeではユーザーSID等によるアクセス制御、リモート接続拒否、サーバーの身元確認を検討する。
+- IPCは許可した操作のみ実行し、任意eval、任意ファイル操作、任意シェル実行を提供しない。
+- AppContainer、整合性レベル、昇格アプリでは通常のloopbackやNamed Pipeアクセスが制限され得る。制約を迂回せず、正式な対応方法を検証する。
+- タイムアウト時は接続を無効化し、そのコンテキストの変換状態を破棄・リセットする。未消費のキーは通常配送へ戻す。既に消費したキーの再注入は行わない（失われる可能性を明示）。
+- Emacsのクラッシュ、DLLアンロード、アプリ終了、スリープ復帰、ログオフ時に資源を解放する。
+
+* 実装ロードマップ
+:PROPERTIES:
+:COOKIE_DATA: todo recursive
+:END:
+各Phaseは成果物と終了条件を持つ。Phase 1〜3はArch Linuxでも開発可能。Windows側の実装はPhase 0の調査とPhase 4以降で実機検証する。所要期間は未定。
+
+** NEXT Phase 0: 技術調査・開発環境
+- [ ] Arch LinuxにRust stable、rustfmt、clippyを準備する。
+- [ ] 検証用Windows PCにgit、Rust（MSVC）、MSVC Build Tools、Windows SDK、GNU公式ビルドのEmacsを準備する。DDSKKはgitで固定コミットを取得する。
+- [ ] 検証用Windows PCに復元手段と別の既存IME（Microsoft IME）を確保する。
+- [ ] Linux→git→Windows PCの作業手順を決める。GitHub ActionsのWindowsランナーでビルド・単体テストを回すことも検討する。
+- [ ] Windows版Emacsのdaemonから GUI フレームを作れるか確認する（辞書登録画面の前提）。
+- [ ] DDSKKのソースを読み、入力・確定・取消・辞書登録の責務を分類する。
+- [ ] Windows Emacsの常駐方式とmake-network-processを確認する。
+- [ ] upstream DDSKKの基準版を固定し、ライセンスを確認する。
+- [ ] init.elのleaf ddskkからサーバー用設定ファイル（ddskk-ime-init.el）を切り出す。辞書パスはこのファイルでDDSKKの変数として指定し、ユーザー辞書は通常Emacsと分ける。
+- [ ] ADRを作成し、初期のIPC・状態所有権・フォーカス喪失時の挙動を記録する。
+終了条件: WindowsでDDSKKが動き、専用Emacsを起動・終了できる。技術調査結果が文書化されている。
+
+** TODO Phase 1: DDSKKエンジンの抽出（Elisp）
+- [ ] 専用バッファとセッション生成・破棄を実装する。
+- [ ] 外部キーからDDSKKのコマンドを呼び出す方法を確定する。
+- [ ] preedit、commit、mode、routing hintを抽出する。
+- [ ] かな・漢字・送り仮名・C-g取消・C-j/C-lモード変更をERTで検証する。
+- [ ] init.elのローマ字規則とadvice（my/skk-normalize-input）が専用バッファでも効くことを確認する。
+- [ ] 未対応対話を安全に中断できることを確認する。
+終了条件: Emacs内のテストからキーを1つずつ与え、基準DDSKKと同等の入力結果を得られる。
+
+** TODO Phase 2: IPCサーバーとRust CLI
+- [ ] Cargo workspaceを作成する。
+- [ ] protocol crateでRequest / Response / Effectをenum・structとして定義する。
+- [ ] Elisp側に認証・フレーミング・セッション配送を実装する。
+- [ ] Rustで持続接続、deadline、Resultによるエラー処理を実装する。
+- [ ] CLIでキー列を送信し、preedit・commit・modeを可視化する。
+- [ ] 接続分割、過長JSON、不正認証、切断、タイムアウトをテストする。
+終了条件: Rust CLIから実際のDDSKKを操作できる。WindowsとLinuxの両方で検証する。
+Rust学習: 所有権、借用、enum、match、serde、Result、std::io、TcpStream。
+
+** TODO Phase 3: キー配送と状態機械
+- [ ] OS非依存のrouting crateを実装する。
+- [ ] Disabled / ASCII / Japaneseと未確定状態・接続状態をモデル化する。
+- [ ] C-j、C-l、C-g、アプリ例外（無効化）、それ以外の制御キーの素通しをテストする。
+- [ ] 状態変更と副作用の実行を分離する。
+- [ ] 古い応答の破棄とtimeout後のリセットを検証する。
+終了条件: TSFなしで配送方針をテストでき、不要なキーを消費しない。
+Rust学習: trait、newtype、所有権による状態管理、パターンマッチ、単体テスト。
+
+#+begin_src rust
+// 状態遷移の設計スケッチ（Haskell/MVUに近い形）。
+fn update(state: State, event: Event) -> (State, Vec<Action>) {
+    // OS・IPCを直接呼ばずに次状態と副作用の指示を返す。
+    todo!()
+}
+#+end_src
+
+** TODO Phase 4: 最小TSF DLL
+- [ ] Microsoft SampleIME / ime-rsを読み、COMとTSFの基本フローを理解する。
+- [ ] cdylibをビルドし、クラスファクトリ・DLLエクスポートを実装する。
+- [ ] 日本語入力プロファイルの登録・解除を実装する。
+- [ ] Activate/Deactivate、sink登録解除を実装する。
+- [ ] 固定のテストキーでメモ帳へ固定文字列をEdit Session経由で挿入する。
+- [ ] IME切替、アプリ終了、アンインストール後も通常IMEが利用できることを確認する。
+終了条件: WindowsのIME一覧に現れ、選択して固定文字列を入力でき、安全に登録解除できる。
+Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
+
+** TODO Phase 5: DDSKKとTSFの統合（MVP）
+- [ ] Rust IPCクライアントとTSFを接続する。
+- [ ] TSFコンテキストとEmacsセッションを対応付ける。
+- [ ] C-j/C-l切替、C-g取消、キー消費判定、Composition（▽▼表示含む）、Commitを実装する。
+- [ ] 全体で1つのモード、ASCII開始、Emacsの遅延起動を実装する。
+- [ ] 候補一覧をWindowsの候補ウィンドウで表示する。
+- [ ] タスクバーの入力モード表示（あ / ア / A）を実装する。
+- [ ] emacs.exeではIMEを無効にする。
+- [ ] フォーカス変更、取消、アプリによるComposition終了を扱う。
+- [ ] メモ帳、Brave、Excel（利用可能なら）で基本入力を検証する。
+- [ ] Emacs停止・IPC切断時に通常入力へ戻ることを確認する。
+終了条件: メモ帳などの実アプリで本物のDDSKKによる基本入力ができる。
+
+** TODO Phase 6: DDSKK互換性の拡張
+- [ ] 送り仮名・辞書登録・登録取消・再変換を順次評価する。
+- [ ] 辞書登録を専用Emacsフレームで行う方式を検証し、無理なら専用ウィンドウを実装する。
+- [ ] UI要求・応答と待機状態を実装する。
+- [ ] サーバー用ユーザー辞書の文字コード・保存・再起動後の永続化を検証する。
+- [ ] USキーボードの修飾キー・特殊キー、複数アプリを検証する。JISは必要になってから。
+終了条件: 実用的なDDSKK操作が可能で、未対応機能が明記されている。
+
+** TODO Phase 7: 性能・配布・セキュリティ
+- [ ] ベンチマークを作成し、p50/p95/p99、メモリ、CPUを記録する。
+- [ ] Named PipeとAppContainerの対応可能性を検証する。
+- [ ] 保護入力欄、アクセス権限、COM寿命、IPCエラーのテストを整備する。
+- [ ] ランチャー（遅延起動・単一起動・再起動）、登録解除、アンインストーラーを作成する。
+- [ ] x86/ARM64の必要性を評価し、対応する場合は各バイナリでテストする。
+- [ ] CI、配布手順、バージョン固定、GPLのライセンス表示とソース公開を整備する。
+終了条件: 対応範囲・測定結果・既知の制約を明記して配布できる。
+
+** TODO Phase 8: EWMとの共通化（将来）
+- [ ] ddskk-engine.elのAPIを安定化する。
+- [ ] ewm-skk側を共通エンジンへ接続する。
+- [ ] EWM固有の入力遅延やXIM互換性を回帰検証する。
+- [ ] EXWMなどへの展開可能性を評価する。
+終了条件: EWMとWindowsの変換規則を同じDDSKKエンジンで利用できる。
+
+* 受け入れテスト
+基準は固定したDDSKKバージョン・辞書と、init.elのleaf ddskkから切り出したサーバー用設定で、実際にEmacsから得られる結果とする。予想したSKK挙動を正解としてハードコードしない。Golden fixturesにはテスト用辞書を利用する。
+| ID | テスト | 合格条件 |
+|----+--------+----------|
+| E01 | ASCIIで a / Shift+a | アプリに通常配送、変換IPCなし |
+| E02 | C-j後の kana | 基準DDSKKと同じかな入力 |
+| E03 | Kanji SPC RET | テスト辞書の候補選択と確定が一致 |
+| E04 | KiNInaru | my/skk-normalize-input（NI→Ni）適用で確定タイミングが一致 |
+| E05 | 送り入力中の X（例: XN） | my/skk-normalize-input（X→N）適用で基準と同じ挙動 |
+| E06 | 送り仮名・候補巡回・C-g | 基準DDSKKと一致、C-gで未確定が取消される |
+| E07 | C-l、再度C-j | C-lでASCII、C-jで日本語（カタカナ時はひらがな）へ遷移 |
+| E08 | C-c/C-v、Alt+Tab、Win+Space | C-j/C-l/C-g以外はアプリ/OSへ配送 |
+| E09 | emacs.exe等の無効化設定 | 意図しないキー横取りなし |
+| E21 | ll / xn / xx / hh / mm / la〜lo / z, z. | init.elのローマ字規則と一致 |
+| E22 | ▼状態でRET | skk-egg-like-newlineにより確定のみで改行しない |
+| E23 | 日本語モードで別アプリへ移動 | 移動先も日本語モード、未確定は元の入力欄で取消 |
+| E24 | IME選択直後・Emacs起動直後 | ASCIIで始まる |
+| E25 | 候補を規定回数以上SPC | Windowsの候補ウィンドウに一覧が出る |
+| E26 | モード切替 | タスクバー表示が あ / ア / A に追従 |
+| E27 | Emacs未起動で最初の入力 | 専用Emacsが1つだけ起動し、起動中のキーはアプリへ届く |
+| E10 | 同一キーのTest/Down通知 | DDSKKの状態変更が一度だけ |
+| E11 | 複数アプリ・入力欄の切替 | 他コンテキストへ確定文字が漏れない |
+| E12 | フォーカス喪失・外部Composition終了 | 両側の未確定状態が整合 |
+| E13 | Emacs強制終了・タイムアウト | 通常入力復帰、古い応答の反映なし |
+| E14 | UTF-16サロゲートペア | 文字化け・範囲分断なし |
+| E15 | 辞書登録・取消・再起動 | 確定した登録のみ永続化（Phase 6） |
+| E16 | 保護入力欄 | キーがバックエンドに送信されない |
+| E17 | 不正IPC・過長メッセージ | 拒否し、アプリやサーバーが停止しない |
+| E18 | 登録解除・再登録 | OS標準IMEの使用を妨げない |
+| E19 | 長時間入力・複数アプリ | セッション、COM参照、メモリの漏れがない |
+| E20 | 性能計測 | 暫定目標との差を明示し、改善判断可能 |
+
+テスト層: ERT（Elisp）、cargo test（Rust）、JSON fixtures（両言語間）、CLI結合テスト、Windows実機でのTSF手動/自動テスト。Windows実機での結果をLinux側のテストのみで代替しない。
+
+* リスクと設計判断
+| リスク | 影響 | 対処 |
+|--------+------+------|
+| DDSKKのコマンドループ依存 | 高 | Phase 1で先に検証、対話UIは別状態にする |
+| TSFのロック・COM再入 | 高 | Edit SessionとIPCを分離、ロック保持中に待たない |
+| キー消費判断と実処理の不一致 | 高 | 配送ヒント、状態機械、回帰テスト |
+| IPC停止・遅延・GC | 高 | deadline、世代管理、通常入力へのフォールバック |
+| DLLの不具合がホストへ波及 | 高 | 薄いDLL、unsafe監査、VM、登録解除手順 |
+| AppContainer等の制約 | 高 | 対象環境を明示、正式なIPC方式を調査 |
+| 辞書の破損 | 中 | ユーザー辞書は通常Emacsと分離済み、サーバー内は単一writer、DDSKK標準のバックアップ |
+| 設定互換性の過大な保証 | 中 | 基準設定を固定、未対応機能を明示 |
+| 専用バッファでadvice・規則が効かない | 中 | Phase 1でinit.elの基準設定をERTで固定 |
+| EWMとの共通化が困難 | 低〜中 | 初期版はinit.el基準の独立アダプタ、共通化はPhase 8 |
+
+ADR（Architecture Decision Record）として以下を残す。
+- ADR-001: Windows境界にはRust、変換意味論にはDDSKKを採用する。
+- ADR-002: TSF DLLとEmacsをプロセス分離する。
+- ADR-003: 変換状態の正本をEmacsとし、Rustは配送ヒントのみ保持する。
+- ADR-004: 初期IPCは認証付きlocalhost TCP。製品版の方式は保留。
+- ADR-005: フォーカス喪失は未確定取消（辞書登録中を除く）。
+- ADR-006: 初期ターゲットはWindows x64 MSVC。拡張は検証後。
+- ADR-007: IMEとして扱う制御キーはC-j（日本語／確定）、C-l（ASCII）、C-g（取消）のみ。アプリ別のキー変更は行わない。
+- ADR-008: 辞書の置き場所等はサーバー用Emacs設定ファイルで、通常のDDSKKと同じ変数を設定して決める。ユーザー辞書は通常編集用Emacsと分ける。
+- ADR-009: 入力モードは全体で1つ。IME選択直後・Emacs起動直後はASCII。
+- ADR-010: 専用Emacsは最初にIMEが使われたときに起動する。
+- ADR-011: ライセンスはGPL（GPL-3.0-or-later 予定）。
+
+* 最初の作業単位
+:PROPERTIES:
+:ORDERED: t
+:END:
+- [ ] init.elのleaf ddskkからサーバー用設定ファイルを切り出す（ユーザー辞書はサーバー専用の場所を指定）。
+- [ ] テスト用辞書を用意する。
+- [ ] Emacs内で専用バッファへ1キーずつ入力できる最小関数を作る。
+- [ ] かな入力・漢字変換・確定・取消の状態を抽出する。
+- [ ] ERTで基準挙動を固定する。
+- [ ] RustでJSONを1往復するCLIを作る。
+
+最初の縦切り目標: Rust CLI → Emacs → DDSKK → Commit文字列 → Rust CLI表示。
+TSFへの接続前にこの経路を完成させる。これにより、難しいWindows固有部分とDDSKKの外部入力化を独立して検証できる。
+
+* 参考資料
+参照日: 2026-12-07。公式仕様・upstreamを優先する。
+- [[https://learn.microsoft.com/ja-jp/windows/apps/develop/input/input-method-editor-requirements][Microsoft: IMEの要件]]
+- [[https://learn.microsoft.com/en-us/windows/win32/api/_tsf/][Microsoft: TSF API Reference]]
+- [[https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfkeyeventsink-ontestkeydown][Microsoft: OnTestKeyDown]]
+- [[https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfkeystrokemgr-preservekey][Microsoft: PreserveKey]]
+- [[https://learn.microsoft.com/ja-jp/windows/win32/api/msctf/nf-msctf-itfcontext-requesteditsession][Microsoft: RequestEditSession]]
+- [[https://github.com/microsoft/Windows-classic-samples/tree/main/Samples/IME][Microsoft: SampleIME（旧Windows向けサンプル。現在の要件も確認する）]]
+- [[https://github.com/microsoft/windows-rs][windows-rs]]
+- [[https://github.com/saschanaz/ime-rs][ime-rs: Rust版IMEサンプル]]
+- [[https://www.gnu.org/software/emacs/manual/html_node/elisp/Network.html][GNU Emacs Lisp Reference: Network Connections]]
+- [[https://www.gnu.org/software/emacs/manual/html_node/emacs/Emacs-Server.html][GNU Emacs Manual: Emacs Server]]
+- [[https://github.com/skk-dev/ddskk][DDSKK upstream]]
+- [[https://github.com/skk-dev/ddskk/blob/master/READMEs/README.w32.ja.org][DDSKK: Windowsインストール資料]]
+- [[https://github.com/frenzieddoll/ewm][既存EWMフォーク（Phase 8の共通化で参照）]]
+
+* 現時点で未確定の事項
+本計画は設計・実装のための初期仕様であり、実装済みソフトウェアではない。
+DDSKKを専用バッファで外部キー駆動する具体的方法、Windows Emacsの最適常駐方式、daemonからの辞書登録フレームの可否、DDSKKの対話処理を外部化する方式、TSFの実機動作、IPCの性能とAppContainer対応は未確認である。初期設定・性能目標・仮称は変更可能とする。

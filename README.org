@@ -1,0 +1,10 @@
+#+TITLE: ddskk-ime
+#+LANGUAGE: ja
+
+GNU Emacs 上の DDSKK を変換エンジンとする Windows ネイティブ IME（TSF）。
+Rust で TSF フロントエンドを、Emacs Lisp で DDSKK の外部入力アダプタと常駐サーバーを実装する。
+
+現在は計画段階。開発計画は [[file:ddskk-windows-ime-plan.org][ddskk-windows-ime-plan.org]] を参照。
+
+* ライセンス
+GPL-3.0-or-later。[[file:LICENSE][LICENSE]] を参照。
