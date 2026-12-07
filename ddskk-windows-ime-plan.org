@@ -42,7 +42,7 @@ SKK互換エンジンの新規実装ではない。DDSKKのローマ字規則、
 | 開発環境 | Arch Linuxで開発し、gitで別のWindows PC（実機）へ取り込んでビルド・検証する |
 | Rust | stable、MSVCターゲット（x86_64-pc-windows-msvc） |
 | Emacs | GNU公式のWindowsビルド。PoC時にバージョン固定 |
-| DDSKK | upstreamをgitの特定コミットに固定 |
+| DDSKK | upstreamをgitの特定コミットに固定（e8bf68b2、2026-03-29。GPL-3.0-or-later） |
 | Windows API | windows-rs（windows / windows-core） |
 | 通信 | PoCは認証付きlocalhost TCP、正式版はNamed Pipe等を比較 |
 | 対象キーボード | USキーボード。JIS・特殊配列は後続 |
@@ -205,6 +205,10 @@ DDSKKの辞書登録はミニバッファで再帰的に入力する仕組みの
 | 動作 | skk-egg-like-newline t、skk-delete-implies-kakutei t、skk-henkan-strict-okuri-precedence t、skk-search-katakana t |
 | 変換タイミング | skk-kakutei-early t、skk-process-okuri-early nil、skk-auto-okuri-process nil |
 | キー | C-j → my/skk-hiragana-set（カタカナならひらがなへ、それ以外は skk-kakutei）、C-l → skk-latin-mode、C-g → DDSKK標準の取消 |
+
+サーバー用設定での変更点（init.elとの差）:
+- skk-large-jisyo を (ファイル . euc-jp) で指定する。skk-jisyo-code は全辞書に効くため、ユーザー辞書がUTF-8（または空）だとEUC-JPのSKK-JISYO.Lが文字化けして読めない。
+- DDSKKのgitチェックアウトには skk-autoloads.el がないため、初回起動時に loaddefs-generate で生成する。
 
 init.el のうち isearch 用フック、find-file-hook による latin モード化、C-x j / C-\ のキー、EXWM/fcitx-skk 用のキー変換はIMEでは使わない。
 
@@ -381,8 +385,10 @@ emacs.exe -Q --daemon=ddskk-ime -l ddskk-ime-init.el   # 辞書パス等はこ�
 - [ ] Windows版Emacsのdaemonから GUI フレームを作れるか確認する（辞書登録画面の前提）。
 - [ ] DDSKKのソースを読み、入力・確定・取消・辞書登録の責務を分類する。
 - [ ] Windows Emacsの常駐方式とmake-network-processを確認する。
-- [ ] upstream DDSKKの基準版を固定し、ライセンスを確認する。
-- [ ] init.elのleaf ddskkからサーバー用設定ファイル（ddskk-ime-init.el）を切り出す。辞書パスはこのファイルでDDSKKの変数として指定し、ユーザー辞書は通常Emacsと分ける。
+- [X] upstream DDSKKの基準版を固定し、ライセンスを確認する（e8bf68b2、GPL-3.0-or-later）。
+- [X] init.elのleaf ddskkからサーバー用設定ファイル（lisp/ddskk-ime-init.el）を切り出す。辞書パスはこのファイルでDDSKKの変数として指定し、ユーザー辞書は通常Emacsと分ける。Linuxでスモークテスト（tests/run-init-test.sh）が通ることを確認済み。
+- [ ] Windows PCで同じスモークテストを通す。
+- [ ] DDSKKのバイトコンパイル方法を決める（未コンパイルだと初回変換が遅い）。
 - [ ] ADRを作成し、初期のIPC・状態所有権・フォーカス喪失時の挙動を記録する。
 終了条件: WindowsでDDSKKが動き、専用Emacsを起動・終了できる。技術調査結果が文書化されている。
 
@@ -534,7 +540,7 @@ ADR（Architecture Decision Record）として以下を残す。
 :PROPERTIES:
 :ORDERED: t
 :END:
-- [ ] init.elのleaf ddskkからサーバー用設定ファイルを切り出す（ユーザー辞書はサーバー専用の場所を指定）。
+- [X] init.elのleaf ddskkからサーバー用設定ファイルを切り出す（ユーザー辞書はサーバー専用の場所を指定）。
 - [ ] テスト用辞書を用意する。
 - [ ] Emacs内で専用バッファへ1キーずつ入力できる最小関数を作る。
 - [ ] かな入力・漢字変換・確定・取消の状態を抽出する。
