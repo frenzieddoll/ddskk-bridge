@@ -14,6 +14,7 @@ version = "0.1.0"
 dependencies = [
  "ddskk-ime-ipc-client",
  "ddskk-ime-protocol",
+ "ddskk-ime-routing",
  "getrandom",
 ]
 
@@ -31,6 +32,13 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ddskk-ime-routing"
+version = "0.1.0"
+dependencies = [
+ "ddskk-ime-protocol",
 ]
 
 [[package]]

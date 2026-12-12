@@ -31,4 +31,17 @@ check "C-j KiNInaru"          'document: "気になる"  preedit: ""'
 check "C-j Kanji SPC"         'document: ""  preedit: "▼漢字"'
 check "C-j kalla C-l ok RET"  'document: "かっあok\n"  preedit: ""'
 check "C-j Kanji SPC SPC SPC SPC SPC" 'document: ""  preedit: ""'
+# routing（Rust の予測）とエンジンの判断が全キーで一致すること。
+check_routing() {
+  if HOME=$home "$cli" --lisp-dir "$root/lisp" --check-routing "$1" >"$home/out" 2>&1; then
+    echo "ok    routing: $1"
+  else
+    echo "FAIL  routing: $1"; grep -E "MISMATCH|ddskk-cli:" "$home/out" | sed 's/^/  /'
+    failures=$((failures + 1))
+  fi
+}
+while IFS= read -r keys; do
+  [ -n "$keys" ] && check_routing "$keys"
+done < "$root/tests/fixtures/routing-sequences.txt"
+
 [ "$failures" -eq 0 ]

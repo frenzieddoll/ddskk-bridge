@@ -1,0 +1,687 @@
+//! OS-independent key routing and frontend state for ddskk-ime.
+//!
+//! The TSF layer must decide whether to take a key (`OnTestKeyDown`)
+//! before asking Emacs, and must never take a key it cannot give back.
+//! This crate holds that decision and the state it depends on, as a pure
+//! state machine in the style of `update(state, event) -> (state, actions)`:
+//! it performs no I/O, it only says what to do.
+//!
+//! The rules mirror `ddskk-engine--wants-key-p` in lisp/ddskk-engine.el;
+//! `tests/run-cli-test.sh` checks the two against each other with the
+//! real engine.
+
+use ddskk_ime_protocol::{Effect, InputMode, KeyEvent, KeyKind, Modifier, Response};
+
+/// Identifies one input context (one TSF document context).
+pub type ContextId = String;
+
+/// What a key is, as far as routing is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyClass {
+    /// A printable character typed without Ctrl/Alt (Shift applied).
+    Text(char),
+    Space,
+    Return,
+    Backspace,
+    Tab,
+    Escape,
+    /// Ctrl + a letter (lowercase).
+    Ctrl(char),
+    /// Anything else: Alt combinations, function keys, arrows...
+    Other,
+}
+
+impl KeyClass {
+    pub fn of(key: &KeyEvent) -> KeyClass {
+        let ctrl = key.modifiers.contains(&Modifier::Ctrl);
+        let alt = key.modifiers.contains(&Modifier::Alt);
+        if alt {
+            return KeyClass::Other;
+        }
+        if let Some(text) = &key.text {
+            let mut chars = text.chars();
+            return match (chars.next(), chars.next(), ctrl) {
+                (Some(c), None, false) if !c.is_control() => KeyClass::Text(c),
+                _ => KeyClass::Other,
+            };
+        }
+        match (key.symbol.as_deref(), ctrl) {
+            (Some("space"), false) => KeyClass::Space,
+            (Some("return"), false) => KeyClass::Return,
+            (Some("backspace"), false) => KeyClass::Backspace,
+            (Some("tab"), false) => KeyClass::Tab,
+            (Some("escape"), false) => KeyClass::Escape,
+            (Some(s), true) => {
+                let mut chars = s.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(c), None) if c.is_ascii_alphabetic() => {
+                        KeyClass::Ctrl(c.to_ascii_lowercase())
+                    }
+                    _ => KeyClass::Other,
+                }
+            }
+            _ => KeyClass::Other,
+        }
+    }
+}
+
+/// Whether DDSKK should receive a key-down, given the cached engine state.
+///
+/// * Nothing composed, latin mode: only C-j (to Japanese).
+/// * Nothing composed, Japanese modes: printable keys, SPC, C-j, C-l.
+///   RET, BS, TAB, C-g and every other key go to the application.
+/// * Composing: printable keys, SPC, RET, BS, TAB, C-j, C-l, C-g.
+///   Other control keys go to the application.
+pub fn wants_key(mode: InputMode, composing: bool, class: KeyClass) -> bool {
+    use KeyClass::*;
+    match (composing, mode, class) {
+        (_, _, Other | Escape) => false,
+        (false, InputMode::Latin, Ctrl('j')) => true,
+        (false, InputMode::Latin, _) => false,
+        (false, _, Text(_) | Space | Ctrl('j' | 'l')) => true,
+        (false, _, _) => false,
+        (true, _, Text(_) | Space | Return | Backspace | Tab | Ctrl('j' | 'l' | 'g')) => true,
+        (true, _, _) => false,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Connection {
+    /// No server; keys go to the application.
+    Down,
+    /// The server is being started or connected.
+    Starting,
+    Ready,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Focus {
+    pub context: ContextId,
+    /// Generation the server last reported for this context.
+    pub generation: u64,
+    pub composing: bool,
+    /// Keys whose key-down we took; their key-up is taken too.
+    pub taken_downs: Vec<KeyClass>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct State {
+    /// The IME is selected, the application is not excluded and the field
+    /// is not protected.
+    pub enabled: bool,
+    pub connection: Connection,
+    /// The global input mode, as last reported by the server.
+    pub mode: InputMode,
+    pub focus: Option<Focus>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            enabled: false,
+            connection: Connection::Down,
+            mode: InputMode::Latin,
+            focus: None,
+        }
+    }
+}
+
+impl State {
+    /// Answer `OnTestKeyDown` / `OnTestKeyUp` without changing anything.
+    pub fn takes_key(&self, key: &KeyEvent) -> bool {
+        let Some(focus) = self.active_focus() else {
+            return false;
+        };
+        let class = KeyClass::of(key);
+        match key.kind {
+            KeyKind::Down => wants_key(self.mode, focus.composing, class),
+            KeyKind::Up => focus.taken_downs.contains(&class),
+        }
+    }
+
+    fn active_focus(&self) -> Option<&Focus> {
+        if self.enabled && self.connection == Connection::Ready {
+            self.focus.as_ref()
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// The IME was selected/deselected, or the focused field became
+    /// allowed/excluded/protected.
+    SetEnabled(bool),
+    ConnectionStarting,
+    /// Connected and authenticated.
+    ConnectionUp,
+    /// The connection failed or was closed.
+    ConnectionDown,
+    /// The focused context changed. The frontend has already sent `open`
+    /// for a new context if needed.
+    FocusChanged(Option<ContextId>),
+    Key(KeyEvent),
+    /// The server's reply to a `key` request sent by [`Action::SendKey`].
+    KeyReply {
+        context: ContextId,
+        key: KeyEvent,
+        response: Response,
+    },
+    /// A `key` request failed (timeout or I/O). Whether the server
+    /// processed it is unknown.
+    KeyFailed {
+        context: ContextId,
+    },
+    /// The server's reply to `open`, `focus` or `reset`.
+    ControlReply {
+        context: ContextId,
+        response: Response,
+    },
+    /// The application ended the composition by itself.
+    CompositionTerminated {
+        context: ContextId,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Let the application have the key.
+    PassThrough,
+    /// Take the key; nothing else to do (e.g. the key-up of a taken key).
+    Swallow,
+    /// Take the key and send it to the server.
+    SendKey {
+        context: ContextId,
+        generation: u64,
+        key: KeyEvent,
+    },
+    SendFocus {
+        context: ContextId,
+        focused: bool,
+    },
+    SendReset {
+        context: ContextId,
+    },
+    /// Apply these effects to the document in an edit session.
+    ApplyEffects {
+        context: ContextId,
+        effects: Vec<Effect>,
+    },
+    /// Remove the composition without committing it.
+    CancelComposition {
+        context: ContextId,
+    },
+    /// Show the mode in the taskbar indicator.
+    ShowMode(InputMode),
+    /// Drop the connection and start a new one.
+    Reconnect,
+    /// Something unexpected that should be logged (no user text).
+    Log(&'static str),
+}
+
+/// Compute the next state and the actions to perform for `event`.
+pub fn update(mut state: State, event: Event) -> (State, Vec<Action>) {
+    let mut actions = Vec::new();
+    match event {
+        Event::SetEnabled(enabled) => {
+            if !enabled {
+                cancel_focused(&mut state, &mut actions);
+            }
+            state.enabled = enabled;
+        }
+        Event::ConnectionStarting => state.connection = Connection::Starting,
+        Event::ConnectionUp => state.connection = Connection::Ready,
+        Event::ConnectionDown => {
+            // The server state is gone; drop the composition locally.
+            if let Some(focus) = state.focus.as_mut() {
+                if focus.composing {
+                    actions.push(Action::CancelComposition {
+                        context: focus.context.clone(),
+                    });
+                }
+                focus.composing = false;
+                focus.taken_downs.clear();
+            }
+            state.connection = Connection::Down;
+        }
+        Event::FocusChanged(context) => {
+            if state.focus.as_ref().map(|f| &f.context) != context.as_ref() {
+                if let Some(old) = state.focus.take()
+                    && state.connection == Connection::Ready
+                {
+                    if old.composing {
+                        actions.push(Action::CancelComposition {
+                            context: old.context.clone(),
+                        });
+                    }
+                    actions.push(Action::SendFocus {
+                        context: old.context,
+                        focused: false,
+                    });
+                }
+                if let Some(context) = context {
+                    if state.connection == Connection::Ready {
+                        actions.push(Action::SendFocus {
+                            context: context.clone(),
+                            focused: true,
+                        });
+                    }
+                    state.focus = Some(Focus {
+                        context,
+                        generation: 1,
+                        composing: false,
+                        taken_downs: Vec::new(),
+                    });
+                }
+            }
+        }
+        Event::Key(key) => {
+            let takes = state.takes_key(&key);
+            match (key.kind, state.focus.as_mut()) {
+                (KeyKind::Down, Some(focus)) if takes => {
+                    let class = KeyClass::of(&key);
+                    if !focus.taken_downs.contains(&class) {
+                        focus.taken_downs.push(class);
+                    }
+                    actions.push(Action::SendKey {
+                        context: focus.context.clone(),
+                        generation: focus.generation,
+                        key,
+                    });
+                }
+                (KeyKind::Up, Some(focus)) if takes => {
+                    let class = KeyClass::of(&key);
+                    focus.taken_downs.retain(|c| *c != class);
+                    actions.push(Action::Swallow);
+                }
+                _ => actions.push(Action::PassThrough),
+            }
+        }
+        Event::KeyReply {
+            context,
+            key,
+            response,
+        } => {
+            let Some(focus) = state.focus.as_mut().filter(|f| f.context == context) else {
+                actions.push(Action::Log("reply for an unfocused context"));
+                return (state, actions);
+            };
+            if response.generation != Some(focus.generation) {
+                actions.push(Action::Log("stale reply"));
+                return (state, actions);
+            }
+            let mut effects = response.effects.clone();
+            if response.handled != Some(true) {
+                // We took a key the engine did not want. It cannot be given
+                // back to the application; insert its text if it has any.
+                actions.push(Action::Log("routing mismatch"));
+                if let KeyClass::Text(c) = KeyClass::of(&key) {
+                    effects.insert(
+                        0,
+                        Effect::Commit {
+                            text: c.to_string(),
+                        },
+                    );
+                }
+            }
+            if !effects.is_empty() {
+                actions.push(Action::ApplyEffects {
+                    context: context.clone(),
+                    effects,
+                });
+            }
+            apply_reply_state(&mut state, &response, &mut actions);
+        }
+        Event::KeyFailed { context } => {
+            if let Some(focus) = state.focus.as_mut().filter(|f| f.context == context) {
+                if focus.composing {
+                    actions.push(Action::CancelComposition {
+                        context: context.clone(),
+                    });
+                }
+                focus.composing = false;
+                focus.taken_downs.clear();
+            }
+            state.connection = Connection::Down;
+            actions.push(Action::Reconnect);
+        }
+        Event::ControlReply { context, response } => {
+            if state.focus.as_ref().is_some_and(|f| f.context == context) {
+                if let Some(generation) = response.generation
+                    && let Some(focus) = state.focus.as_mut()
+                {
+                    focus.generation = generation;
+                }
+                apply_reply_state(&mut state, &response, &mut actions);
+            }
+        }
+        Event::CompositionTerminated { context } => {
+            if let Some(focus) = state.focus.as_mut().filter(|f| f.context == context)
+                && focus.composing
+            {
+                focus.composing = false;
+                if state.connection == Connection::Ready {
+                    actions.push(Action::SendReset { context });
+                }
+            }
+        }
+    }
+    (state, actions)
+}
+
+fn cancel_focused(state: &mut State, actions: &mut Vec<Action>) {
+    if let Some(focus) = state.focus.as_mut()
+        && focus.composing
+    {
+        focus.composing = false;
+        actions.push(Action::CancelComposition {
+            context: focus.context.clone(),
+        });
+        if state.connection == Connection::Ready {
+            actions.push(Action::SendReset {
+                context: focus.context.clone(),
+            });
+        }
+    }
+}
+
+fn apply_reply_state(state: &mut State, response: &Response, actions: &mut Vec<Action>) {
+    if let Some(mode) = response.mode
+        && mode != state.mode
+    {
+        state.mode = mode;
+        actions.push(Action::ShowMode(mode));
+    }
+    if let (Some(composing), Some(focus)) = (response.composing, state.focus.as_mut()) {
+        focus.composing = composing;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ddskk_ime_protocol::NamedKey;
+
+    fn ready(mode: InputMode, composing: bool) -> State {
+        State {
+            enabled: true,
+            connection: Connection::Ready,
+            mode,
+            focus: Some(Focus {
+                context: "c".into(),
+                generation: 1,
+                composing,
+                taken_downs: Vec::new(),
+            }),
+        }
+    }
+
+    fn reply(generation: u64, handled: bool, mode: InputMode, composing: bool) -> Response {
+        Response {
+            v: 1,
+            id: Some(1),
+            ok: true,
+            error: None,
+            server: None,
+            context: Some("c".into()),
+            generation: Some(generation),
+            seq: Some(1),
+            handled: Some(handled),
+            mode: Some(mode),
+            composing: Some(composing),
+            effects: Vec::new(),
+            warning: None,
+        }
+    }
+
+    fn up(mut key: KeyEvent) -> KeyEvent {
+        key.kind = KeyKind::Up;
+        key
+    }
+
+    #[test]
+    fn classifies_keys() {
+        assert_eq!(KeyClass::of(&KeyEvent::text('A')), KeyClass::Text('A'));
+        assert_eq!(KeyClass::of(&KeyEvent::ctrl('J')), KeyClass::Ctrl('j'));
+        assert_eq!(
+            KeyClass::of(&KeyEvent::named(NamedKey::Space)),
+            KeyClass::Space
+        );
+        let mut alt_a = KeyEvent::text('a');
+        alt_a.modifiers.push(Modifier::Alt);
+        assert_eq!(KeyClass::of(&alt_a), KeyClass::Other);
+    }
+
+    #[test]
+    fn latin_takes_only_cj() {
+        let s = ready(InputMode::Latin, false);
+        assert!(s.takes_key(&KeyEvent::ctrl('j')));
+        for key in [
+            KeyEvent::text('a'),
+            KeyEvent::text('A'),
+            KeyEvent::ctrl('l'),
+            KeyEvent::ctrl('g'),
+            KeyEvent::named(NamedKey::Space),
+            KeyEvent::named(NamedKey::Return),
+        ] {
+            assert!(!s.takes_key(&key), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn japanese_idle_and_composing() {
+        let idle = ready(InputMode::Hiragana, false);
+        for key in [
+            KeyEvent::text('a'),
+            KeyEvent::ctrl('j'),
+            KeyEvent::ctrl('l'),
+        ] {
+            assert!(idle.takes_key(&key), "{key:?}");
+        }
+        for key in [
+            KeyEvent::ctrl('g'),
+            KeyEvent::ctrl('c'),
+            KeyEvent::ctrl('v'),
+            KeyEvent::named(NamedKey::Return),
+            KeyEvent::named(NamedKey::Backspace),
+        ] {
+            assert!(!idle.takes_key(&key), "{key:?}");
+        }
+        let composing = ready(InputMode::Hiragana, true);
+        for key in [
+            KeyEvent::ctrl('g'),
+            KeyEvent::named(NamedKey::Return),
+            KeyEvent::named(NamedKey::Backspace),
+        ] {
+            assert!(composing.takes_key(&key), "{key:?}");
+        }
+        assert!(!composing.takes_key(&KeyEvent::ctrl('c')));
+    }
+
+    #[test]
+    fn disabled_or_disconnected_takes_nothing() {
+        let mut s = ready(InputMode::Hiragana, true);
+        s.enabled = false;
+        assert!(!s.takes_key(&KeyEvent::ctrl('j')));
+        let mut s = ready(InputMode::Hiragana, true);
+        s.connection = Connection::Starting;
+        assert!(!s.takes_key(&KeyEvent::text('a')));
+    }
+
+    #[test]
+    fn key_down_and_up_are_paired() {
+        let (s, a) = update(
+            ready(InputMode::Latin, false),
+            Event::Key(KeyEvent::ctrl('j')),
+        );
+        assert!(matches!(&a[..], [Action::SendKey { generation: 1, .. }]));
+        assert!(s.takes_key(&up(KeyEvent::ctrl('j'))));
+        let (s, a) = update(s, Event::Key(up(KeyEvent::ctrl('j'))));
+        assert_eq!(a, [Action::Swallow]);
+        let (_, a) = update(s, Event::Key(up(KeyEvent::text('a'))));
+        assert_eq!(a, [Action::PassThrough]);
+    }
+
+    #[test]
+    fn reply_updates_mode_and_composition() {
+        let s = ready(InputMode::Latin, false);
+        let (s, _) = update(s, Event::Key(KeyEvent::ctrl('j')));
+        let (s, a) = update(
+            s,
+            Event::KeyReply {
+                context: "c".into(),
+                key: KeyEvent::ctrl('j'),
+                response: reply(1, true, InputMode::Hiragana, false),
+            },
+        );
+        assert_eq!(a, [Action::ShowMode(InputMode::Hiragana)]);
+        let mut r = reply(1, true, InputMode::Hiragana, true);
+        r.effects = vec![Effect::SetPreedit {
+            text: "▽か".into(),
+            cursor: 2,
+        }];
+        let (s, a) = update(
+            s,
+            Event::KeyReply {
+                context: "c".into(),
+                key: KeyEvent::text('a'),
+                response: r,
+            },
+        );
+        assert!(matches!(&a[..], [Action::ApplyEffects { .. }]));
+        assert!(s.focus.unwrap().composing);
+    }
+
+    #[test]
+    fn stale_reply_is_ignored() {
+        let (s, a) = update(
+            ready(InputMode::Hiragana, false),
+            Event::KeyReply {
+                context: "c".into(),
+                key: KeyEvent::text('a'),
+                response: reply(2, true, InputMode::Katakana, true),
+            },
+        );
+        assert_eq!(a, [Action::Log("stale reply")]);
+        assert_eq!(s.mode, InputMode::Hiragana);
+    }
+
+    #[test]
+    fn mismatch_commits_text() {
+        let (_, a) = update(
+            ready(InputMode::Hiragana, false),
+            Event::KeyReply {
+                context: "c".into(),
+                key: KeyEvent::text('a'),
+                response: reply(1, false, InputMode::Hiragana, false),
+            },
+        );
+        assert_eq!(
+            a,
+            [
+                Action::Log("routing mismatch"),
+                Action::ApplyEffects {
+                    context: "c".into(),
+                    effects: vec![Effect::Commit { text: "a".into() }]
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn timeout_cancels_and_reconnects() {
+        let (s, a) = update(
+            ready(InputMode::Hiragana, true),
+            Event::KeyFailed {
+                context: "c".into(),
+            },
+        );
+        assert_eq!(
+            a,
+            [
+                Action::CancelComposition {
+                    context: "c".into()
+                },
+                Action::Reconnect
+            ]
+        );
+        assert_eq!(s.connection, Connection::Down);
+        assert!(!s.takes_key(&KeyEvent::text('a')));
+    }
+
+    #[test]
+    fn focus_change_cancels_old_composition() {
+        let (s, a) = update(
+            ready(InputMode::Hiragana, true),
+            Event::FocusChanged(Some("d".into())),
+        );
+        assert_eq!(
+            a,
+            [
+                Action::CancelComposition {
+                    context: "c".into()
+                },
+                Action::SendFocus {
+                    context: "c".into(),
+                    focused: false
+                },
+                Action::SendFocus {
+                    context: "d".into(),
+                    focused: true
+                },
+            ]
+        );
+        // The mode is global: still Japanese in the new context.
+        assert_eq!(s.mode, InputMode::Hiragana);
+        assert!(s.takes_key(&KeyEvent::text('a')));
+    }
+
+    #[test]
+    fn control_reply_sets_generation() {
+        let mut r = reply(3, false, InputMode::Hiragana, false);
+        r.effects.clear();
+        let (s, _) = update(
+            ready(InputMode::Hiragana, false),
+            Event::ControlReply {
+                context: "c".into(),
+                response: r,
+            },
+        );
+        assert_eq!(s.focus.unwrap().generation, 3);
+    }
+
+    #[test]
+    fn app_terminated_composition_resets_engine() {
+        let (s, a) = update(
+            ready(InputMode::Hiragana, true),
+            Event::CompositionTerminated {
+                context: "c".into(),
+            },
+        );
+        assert_eq!(
+            a,
+            [Action::SendReset {
+                context: "c".into()
+            }]
+        );
+        assert!(!s.focus.unwrap().composing);
+    }
+
+    #[test]
+    fn disabling_cancels_composition() {
+        let (s, a) = update(ready(InputMode::Hiragana, true), Event::SetEnabled(false));
+        assert_eq!(
+            a,
+            [
+                Action::CancelComposition {
+                    context: "c".into()
+                },
+                Action::SendReset {
+                    context: "c".into()
+                }
+            ]
+        );
+        assert!(!s.takes_key(&KeyEvent::ctrl('j')));
+    }
+}

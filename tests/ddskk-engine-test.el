@@ -124,9 +124,11 @@ after all commits and pass-through keys."
     (should (equal (plist-get (car (last results)) :preedit) "n"))))
 
 (ert-deftest ddskk-engine-idle-control-keys ()
-  ;; 日本語モードで未確定がないとき、RET・DEL・C-g はアプリへ。
-  (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "C-j a RET DEL C-g")))
-    (should (equal text "あ\n"))
+  ;; 日本語モードで未確定がないとき、RET・DEL・TAB・C-g はアプリへ。
+  (pcase-let ((`(,text ,last ,results) (ddskk-engine-test--run "C-j a RET a DEL TAB C-g")))
+    (should (equal text "あ\n"))          ; 2 つ目の あ はアプリに渡った DEL で消える
+    (should (equal (mapcar (lambda (r) (plist-get r :handled)) results)
+                   '(t t nil t nil nil nil)))
     (should (not (plist-get last :handled)))
     (should (eq (plist-get last :mode) 'hiragana))))
 

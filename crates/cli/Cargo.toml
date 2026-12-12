@@ -13,4 +13,5 @@ path = "src/main.rs"
 [dependencies]
 ddskk-ime-protocol.workspace = true
 ddskk-ime-ipc-client.workspace = true
+ddskk-ime-routing.workspace = true
 getrandom.workspace = true

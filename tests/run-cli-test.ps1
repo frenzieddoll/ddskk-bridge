@@ -48,6 +48,19 @@ try {
             $failures++
         }
     }
+    # Routing (the Rust prediction) must agree with the engine on every key.
+    $sequences = Get-Content (Join-Path $Root 'tests\fixtures\routing-sequences.txt') |
+        Where-Object { $_ }
+    foreach ($keys in $sequences) {
+        $out = & $cli --lisp-dir (Join-Path $Root 'lisp') --check-routing $keys 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            Write-Output "ok    routing: $keys"
+        } else {
+            Write-Output "FAIL  routing: $keys"
+            $out | Select-String -Pattern 'MISMATCH|ddskk-cli:' | ForEach-Object { "  $_" }
+            $failures++
+        }
+    }
 } finally {
     $env:HOME = $oldHome
     [Console]::OutputEncoding = $oldEncoding

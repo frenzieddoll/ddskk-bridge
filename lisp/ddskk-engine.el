@@ -268,7 +268,11 @@ Losing the focus cancels the uncommitted input.  Return the key result."
           (memq command ddskk-engine-composing-commands)))
      ((eq (ddskk-engine--current-mode) 'latin)
       (memq event ddskk-engine-latin-keys))
-     (t (ddskk-engine--skk-command-p command)))))
+     ;; 未確定がなければ、印字可能文字と C-j・C-l だけ。DEL・TAB も DDSKK の
+     ;; コマンドに束縛されているが、アプリに渡す（crates/routing と同じ規則）。
+     (t (and (or (and (characterp event) (<= 32 event 126))
+                 (memq event '(?\C-j ?\C-l)))
+             (ddskk-engine--skk-command-p command))))))
 
 (defun ddskk-engine-key (context-id event)
   "Process the Emacs input EVENT in CONTEXT-ID.

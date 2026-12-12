@@ -1,9 +1,15 @@
 //! `ddskk-cli`: drive the real DDSKK in an Emacs server from the terminal.
 //!
 //! ```text
-//! ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--verbose] [KEYS...]
+//! ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--verbose] [--check-routing] [KEYS...]
 //! ddskk-cli --server 127.0.0.1:PORT [KEYS...]   # token from DDSKK_IME_TOKEN
 //! ```
+//!
+//! Keys are routed like the TSF frontend does: `ddskk-ime-routing` decides
+//! from its cached state whether a key goes to DDSKK; other keys go to the
+//! "application" (a simple text model) without any IPC. With
+//! `--check-routing` every key is sent to DDSKK anyway, and the CLI reports
+//! keys where the prediction differs from the engine's decision.
 //!
 //! KEYS use Emacs `kbd`-like notation: `C-j Kanji SPC RET`. Each
 //! character of a word is one key; `C-x`, `SPC`, `RET`, `DEL`/`BS`, `TAB`
@@ -20,6 +26,7 @@ use std::time::{Duration, Instant};
 
 use ddskk_ime_ipc_client::Client;
 use ddskk_ime_protocol::{Effect, KeyEvent, NamedKey, RequestBody, Response};
+use ddskk_ime_routing::{Action, Connection, Event, State, update};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const CALL_DEADLINE: Duration = Duration::from_secs(5);
@@ -30,6 +37,7 @@ struct Options {
     lisp_dir: PathBuf,
     server: Option<SocketAddr>,
     verbose: bool,
+    check_routing: bool,
     keys: Vec<String>,
 }
 
@@ -39,6 +47,7 @@ fn parse_options() -> Result<Options, String> {
         lisp_dir: PathBuf::from("lisp"),
         server: None,
         verbose: false,
+        check_routing: false,
         keys: Vec::new(),
     };
     let mut args = std::env::args().skip(1);
@@ -52,6 +61,7 @@ fn parse_options() -> Result<Options, String> {
                 options.server = Some(addr.parse().map_err(|e| format!("--server {addr}: {e}"))?);
             }
             "--verbose" => options.verbose = true,
+            "--check-routing" => options.check_routing = true,
             "-h" | "--help" => return Err(String::new()),
             _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
             _ => options.keys.push(arg),
@@ -165,11 +175,8 @@ struct Document {
 }
 
 impl Document {
-    fn apply(&mut self, key: &KeyEvent, response: &Response) {
-        if response.handled != Some(true) {
-            self.pass_through(key);
-        }
-        for effect in &response.effects {
+    fn apply_effects(&mut self, effects: &[Effect]) {
+        for effect in effects {
             match effect {
                 Effect::Commit { text } => self.text.push_str(text),
                 Effect::SetPreedit { text, .. } => self.preedit = text.clone(),
@@ -195,19 +202,14 @@ impl Document {
     }
 }
 
-fn describe(label: &str, response: &Response) -> String {
-    let mut out = format!(
-        "{label:<4} {} mode={}",
-        if response.handled == Some(true) {
-            "ime"
-        } else {
-            "app"
-        },
-        response
-            .mode
-            .map(|m| format!("{m:?}").to_lowercase())
-            .unwrap_or_default()
-    );
+fn describe(label: &str, taken: bool, response: Option<&Response>) -> String {
+    let mut out = format!("{label:<4} {}", if taken { "ime" } else { "app" });
+    let Some(response) = response else {
+        return out + "  (no IPC)";
+    };
+    if let Some(mode) = response.mode {
+        out += &format!(" mode={}", format!("{mode:?}").to_lowercase());
+    }
     for effect in &response.effects {
         match effect {
             Effect::Commit { text } => out += &format!(" commit={text:?}"),
@@ -221,26 +223,76 @@ fn describe(label: &str, response: &Response) -> String {
     out
 }
 
-fn type_keys(client: &mut Client, doc: &mut Document, notation: &str) -> Result<(), String> {
-    for (label, key) in parse_keys(notation)? {
-        let start = Instant::now();
-        let response = client
-            .call(RequestBody::Key {
-                context: CONTEXT.into(),
-                generation: None,
-                key: key.clone(),
-            })
-            .map_err(|e| e.to_string())?;
-        let elapsed = start.elapsed();
-        doc.apply(&key, &response);
-        println!(
-            "{}  ({:.2} ms)",
-            describe(&label, &response),
-            elapsed.as_secs_f64() * 1e3
-        );
+/// The CLI's stand-in for the TSF frontend.
+struct Session {
+    client: Client,
+    state: State,
+    doc: Document,
+    check_routing: bool,
+    mismatches: usize,
+}
+
+impl Session {
+    fn handle(&mut self, event: Event) {
+        let (state, actions) = update(std::mem::take(&mut self.state), event);
+        self.state = state;
+        for action in actions {
+            if let Action::ApplyEffects { effects, .. } = action {
+                self.doc.apply_effects(&effects);
+            }
+        }
     }
-    println!("document: {:?}  preedit: {:?}", doc.text, doc.preedit);
-    Ok(())
+
+    fn type_keys(&mut self, notation: &str) -> Result<(), String> {
+        for (label, key) in parse_keys(notation)? {
+            let taken = self.state.takes_key(&key);
+            if !taken && !self.check_routing {
+                self.doc.pass_through(&key);
+                println!("{}", describe(&label, false, None));
+                continue;
+            }
+            let start = Instant::now();
+            let response = self
+                .client
+                .call(RequestBody::Key {
+                    context: CONTEXT.into(),
+                    generation: None,
+                    key: key.clone(),
+                })
+                .map_err(|e| e.to_string())?;
+            let elapsed = start.elapsed();
+            let handled = response.handled == Some(true);
+            let mut line = format!(
+                "{}  ({:.2} ms)",
+                describe(&label, taken, Some(&response)),
+                elapsed.as_secs_f64() * 1e3
+            );
+            if taken != handled {
+                self.mismatches += 1;
+                line += &format!("  MISMATCH: routing={taken} engine={handled}");
+            }
+            println!("{line}");
+            if taken {
+                self.handle(Event::KeyReply {
+                    context: CONTEXT.into(),
+                    key,
+                    response,
+                });
+            } else {
+                self.doc.pass_through(&key);
+                self.doc.apply_effects(&response.effects);
+                self.handle(Event::ControlReply {
+                    context: CONTEXT.into(),
+                    response,
+                });
+            }
+        }
+        println!(
+            "document: {:?}  preedit: {:?}",
+            self.doc.text, self.doc.preedit
+        );
+        Ok(())
+    }
 }
 
 fn run(options: Options) -> Result<(), String> {
@@ -264,7 +316,17 @@ fn run(options: Options) -> Result<(), String> {
         }
     };
 
-    let mut client = Client::connect(addr, &token, CALL_DEADLINE).map_err(|e| e.to_string())?;
+    let client = Client::connect(addr, &token, CALL_DEADLINE).map_err(|e| e.to_string())?;
+    let mut session = Session {
+        client,
+        state: State::default(),
+        doc: Document::default(),
+        check_routing: options.check_routing,
+        mismatches: 0,
+    };
+    session.handle(Event::SetEnabled(true));
+    session.handle(Event::ConnectionUp);
+    session.handle(Event::FocusChanged(Some(CONTEXT.into())));
     for body in [
         RequestBody::Open {
             context: CONTEXT.into(),
@@ -274,19 +336,23 @@ fn run(options: Options) -> Result<(), String> {
             focused: true,
         },
     ] {
-        client.call(body).map_err(|e| e.to_string())?;
+        let response = session.client.call(body).map_err(|e| e.to_string())?;
+        session.handle(Event::ControlReply {
+            context: CONTEXT.into(),
+            response,
+        });
     }
+    debug_assert_eq!(session.state.connection, Connection::Ready);
 
-    let mut doc = Document::default();
     if options.keys.is_empty() {
         let stdin = io::stdin();
         print!("> ");
         io::stdout().flush().ok();
         for line in stdin.lock().lines() {
             let line = line.map_err(|e| e.to_string())?;
-            if let Err(e) = type_keys(&mut client, &mut doc, &line) {
+            if let Err(e) = session.type_keys(&line) {
                 eprintln!("error: {e}");
-                if client.is_broken() {
+                if session.client.is_broken() {
                     return Err("connection lost".into());
                 }
             }
@@ -294,10 +360,13 @@ fn run(options: Options) -> Result<(), String> {
             io::stdout().flush().ok();
         }
         println!();
-        Ok(())
     } else {
-        type_keys(&mut client, &mut doc, &options.keys.join(" "))
+        session.type_keys(&options.keys.join(" "))?;
     }
+    if session.mismatches > 0 {
+        return Err(format!("{} routing mismatch(es)", session.mismatches));
+    }
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -307,7 +376,7 @@ fn main() -> ExitCode {
                 eprintln!("ddskk-cli: {message}");
             }
             eprintln!(
-                "usage: ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--verbose] [KEYS...]\n       \
+                "usage: ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--verbose] [--check-routing] [KEYS...]\n       \
                  ddskk-cli --server 127.0.0.1:PORT [KEYS...]  (token in DDSKK_IME_TOKEN)"
             );
             ExitCode::from(2)
@@ -338,41 +407,23 @@ mod tests {
     }
 
     #[test]
-    fn document_passes_through_unhandled_keys() {
+    fn document_model() {
         let mut doc = Document::default();
-        let unhandled = Response {
-            v: 1,
-            id: Some(1),
-            ok: true,
-            error: None,
-            server: None,
-            context: None,
-            generation: None,
-            seq: None,
-            handled: Some(false),
-            mode: None,
-            composing: None,
-            effects: vec![Effect::ClearPreedit],
-            warning: None,
-        };
-        doc.apply(&KeyEvent::text('a'), &unhandled);
-        doc.apply(&KeyEvent::named(NamedKey::Return), &unhandled);
-        doc.apply(&KeyEvent::ctrl('l'), &unhandled);
+        doc.pass_through(&KeyEvent::text('a'));
+        doc.pass_through(&KeyEvent::named(NamedKey::Return));
+        doc.pass_through(&KeyEvent::ctrl('l'));
+        doc.pass_through(&KeyEvent::text('b'));
+        doc.pass_through(&KeyEvent::named(NamedKey::Backspace));
         assert_eq!(doc.text, "a\n");
-        let handled = Response {
-            handled: Some(true),
-            effects: vec![
-                Effect::Commit {
-                    text: "漢字".into(),
-                },
-                Effect::SetPreedit {
-                    text: "▽か".into(),
-                    cursor: 2,
-                },
-            ],
-            ..unhandled
-        };
-        doc.apply(&KeyEvent::text('a'), &handled);
+        doc.apply_effects(&[
+            Effect::Commit {
+                text: "漢字".into(),
+            },
+            Effect::SetPreedit {
+                text: "▽か".into(),
+                cursor: 2,
+            },
+        ]);
         assert_eq!(doc.text, "a\n漢字");
         assert_eq!(doc.preedit, "▽か");
     }

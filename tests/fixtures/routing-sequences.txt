@@ -1,0 +1,14 @@
+abc RET DEL TAB C-g C-l C-c ESC SPC
+C-j a RET DEL TAB C-g C-c C-v ESC SPC C-l C-l C-j
+C-j Kanji TAB C-c ESC SPC C-c TAB RET
+C-j Kanji SPC SPC C-g C-g DEL
+C-j Kanji SPC DEL DEL DEL DEL DEL
+C-j k C-g DEL RET
+C-j KiNInaru OkuRu KiXinaru
+C-j q aiu C-j aiu q Kanji SPC RET
+C-j L abc RET DEL C-j aiu
+C-j /abc SPC RET /xyz C-g a
+C-j Kanji SPC SPC SPC SPC SPC a
+C-j Hoge SPC SPC a
+C-j kalla xn xx z, z. la , . hhamma
+C-j Kanji C-l abc C-j Kanji SPC C-l

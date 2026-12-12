@@ -431,12 +431,21 @@ Windowsで判明した点: loaddefs-generate が生成中に skk.el を読み込
 終了条件: Rust CLIから実際のDDSKKを操作できる。WindowsとLinuxの両方で検証する。
 Rust学習: 所有権、借用、enum、match、serde、Result、std::io、TcpStream。
 
-** TODO Phase 3: キー配送と状態機械
-- [ ] OS非依存のrouting crateを実装する。
-- [ ] Disabled / ASCII / Japaneseと未確定状態・接続状態をモデル化する。
-- [ ] C-j、C-l、C-g、アプリ例外（無効化）、それ以外の制御キーの素通しをテストする。
-- [ ] 状態変更と副作用の実行を分離する。
-- [ ] 古い応答の破棄とtimeout後のリセットを検証する。
+** DONE Phase 3: キー配送と状態機械
+- [X] OS非依存のrouting crateを実装する（crates/routing）。
+- [X] Disabled / ASCII / Japaneseと未確定状態・接続状態をモデル化する。
+- [X] C-j、C-l、C-g、アプリ例外（無効化）、それ以外の制御キーの素通しをテストする。
+- [X] 状態変更と副作用の実行を分離する（update(state, event) -> (state, actions)）。
+- [X] 古い応答の破棄とtimeout後のリセットを検証する。
+- [X] 予測（routing）とエンジンの実際の判断を突き合わせる（ddskk-cli --check-routing、tests/fixtures/routing-sequences.txt）。
+配送規則（エンジンの ddskk-engine--wants-key-p と同じ）:
+| 状態 | DDSKKへ送るキー | それ以外 |
+|------+-----------------+----------|
+| 未確定なし・ASCII | C-j | アプリ |
+| 未確定なし・日本語 | 印字可能文字、SPC、C-j、C-l | RET・BS・TAB・C-g・他の制御キーはアプリ |
+| 未確定あり | 印字可能文字、SPC、RET、BS、TAB、C-j、C-l、C-g | 他の制御キー・Alt・矢印等はアプリ |
+key-upは、対応するkey-downを取った場合だけ取る。エンジンが取ったキーを拒否した場合（不一致）、文字キーならその文字を確定し、ログに残す。
+判明した点: 未確定なしの日本語モードでも、BS・TABはDDSKKのコマンドに束縛されているため、エンジンがBSを握りつぶし、TABを「\t」として確定していた。エンジン側も上の表に揃えた。
 終了条件: TSFなしで配送方針をテストでき、不要なキーを消費しない。
 Rust学習: trait、newtype、所有権による状態管理、パターンマッチ、単体テスト。
 
