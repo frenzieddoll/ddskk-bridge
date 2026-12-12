@@ -38,6 +38,13 @@
 ;; leim/ja-dic も検索してしまう（init.el では起きない）。
 (setq skk-inhibit-ja-dic-search t)
 
+;; 辞書サーバー（skkserv）は使わない。既定の "localhost" のままだと、辞書の
+;; 候補を使い切ったときに skk-search-server が接続を試みる。Windows では
+;; 待ち受けのないポートへの接続が失敗するまで約 4 秒かかり、その間キー処理が
+;; 止まる（Linux ではすぐ失敗するので気付きにくい）。環境変数 SKKSERVER を
+;; 設定した場合は、DDSKK がそちらを使う。
+(setq skk-server-host nil)
+
 ;;;; 辞書
 
 ;; init.el と同じく、ユーザー辞書を最初に検索する辞書にも指定する。

@@ -415,7 +415,7 @@ emacs.exe -Q --daemon=ddskk-ime -l ddskk-ime-init.el   # 辞書パス等はこ�
 - [X] 未対応対話を安全に中断できることを確認する（候補一覧・辞書登録で確認）。
 終了条件: Emacs内のテストからキーを1つずつ与え、基準DDSKKと同等の入力結果を得られる。
 
-** DOING Phase 2: IPCサーバーとRust CLI
+** DONE Phase 2: IPCサーバーとRust CLI
 - [X] Cargo workspaceを作成する。
 - [X] protocol crateでRequest / Response / Effectをenum・structとして定義する（仕様は protocol/specification.org）。
 - [X] Elisp側に認証・フレーミング・セッション配送を実装する（lisp/ddskk-server.el）。
@@ -424,7 +424,7 @@ emacs.exe -Q --daemon=ddskk-ime -l ddskk-ime-init.el   # 辞書パス等はこ�
 - [X] 接続分割、過長JSON、不正認証、切断、タイムアウトをテストする。
 - [X] WindowsでERT（サーバーのTCPテスト含む）を通す（tests/run-tests.ps1）。
 - [X] WindowsでRustのテストとCLI結合テスト（cargo test、tests/run-cli-test.ps1）を通す（VS 2022 Build Tools 17.14、MSVC 14.44、Windows SDK 10.0.26100、CLI結合テスト20件成功）。
-- [ ] Windowsで最初のERTだけ約4.5秒かかる原因を調べる（Linuxは1秒未満。DDSKK単体のキー処理はWindowsでも速い）。
+- [X] Windowsで最初のERTだけ約4.5秒かかる原因を調べる。候補を使い切ったときにDDSKKが既定の skkserv（localhost）へ接続を試み、Windowsでは待ち受けのないポートへの接続失敗に約4秒かかっていた（失敗後はDDSKKがそのセッション中 skk-server-host を nil にするので初回だけ）。サーバー設定で skk-server-host を nil にした（全体 6.4秒→1.2秒）。
 Linuxでの結果: Rust CLI → Emacs → DDSKK → 確定文字列の縦切りが動作。IPC往復込みで1キー約0.3 ms、変換（SPC）約6 ms（debugビルド、テスト用辞書）。
 Windowsで判明した点: loaddefs-generate が生成中に skk.el を読み込むことがあり、その場合 skk-autoloads が読まれないので、サーバー設定で生成後に明示的に読む。Windows PowerShell 5.1 はBOMなしUTF-8のスクリプトをANSIとして読み、ネイティブコマンドへの引数の " を落とすため、.ps1 はASCIIで書き、Elispはファイル経由で渡す。
 判明した点: Emacsバッチモードの標準出力はパイプだとバッファリングされるため、ポートは標準エラーで通知する。DDSKKは初回にユーザー辞書・recordファイルを作るとき3秒ずつ待つため、サーバー設定で先に作る。

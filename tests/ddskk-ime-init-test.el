@@ -11,6 +11,8 @@
 ;;; Code:
 
 (require 'ert)
+(require 'cl-lib)
+(require 'skk-server)
 
 (defun ddskk-ime-test--type (keys)
   "Type KEYS into a fresh buffer starting in latin mode; return its text."
@@ -49,6 +51,23 @@
 (ert-deftest ddskk-ime-init-user-directory ()
   (should (string-prefix-p (expand-file-name "~/.ddskk-ime/user/")
                            (expand-file-name skk-jisyo))))
+
+;; DDSKK は skkserv への接続に一度失敗すると skk-server-host を nil にする。
+;; 先に走る他のテストで書き換えられる前の値を、読み込み時に記録する。
+(defconst ddskk-ime-init-test--server-host skk-server-host)
+
+(ert-deftest ddskk-ime-init-no-dictionary-server ()
+  ;; 候補を使い切っても skkserv に接続しない（Windows では約 4 秒止まる）。
+  (should-not ddskk-ime-init-test--server-host)
+  (let ((process-environment (cons "SKKSERVER" process-environment))
+        (skk-server-host ddskk-ime-init-test--server-host)
+        (skk-servers-list nil)
+        (skkserv-process nil)
+        (connected nil))
+    (cl-letf (((symbol-function 'open-network-stream)
+               (lambda (&rest args) (push args connected) nil)))
+      (should-not (skk-open-server)))
+    (should-not connected)))
 
 (provide 'ddskk-ime-init-test)
 ;;; ddskk-ime-init-test.el ends here
