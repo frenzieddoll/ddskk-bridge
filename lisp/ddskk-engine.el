@@ -28,6 +28,7 @@
 
 (require 'skk)
 (require 'cl-lib)
+(require 'seq)
 
 (defvar ddskk-engine-mode 'latin
   "Current input mode shared by all contexts.
@@ -56,6 +57,9 @@ DDSKK advises or remaps these to commit or cancel the conversion.")
 (define-error 'ddskk-engine-interaction
               "DDSKK requested interactive input")
 
+(define-error 'ddskk-engine-list
+              "DDSKK started its candidate list")
+
 ;;;; Interaction guard
 
 (defun ddskk-engine--macro-exhausted-p ()
@@ -81,6 +85,132 @@ Call ORIG with ARGS otherwise."
 (dolist (f '(read-event read-char read-char-exclusive read-key))
   (advice-add f :around #'ddskk-engine--guard-read))
 (advice-add 'read-from-minibuffer :around #'ddskk-engine--guard-minibuffer)
+
+;;;; Candidate list
+;;
+;; DDSKK はある回数の SPC の後、候補一覧を出して `read-event' で選択キーを
+;; 待つ。エンジンは 1 キーずつ返すので、その待ちの部分をここで引き継ぐ。
+;; 一覧の間はバッファに ▼ だけが残り（DDSKK と同じ）、キーは
+;; `ddskk-engine--list-key' が処理する。
+
+(defvar-local ddskk-engine--list nil
+  "The candidate list being shown: (BASE . PAGE), or nil.
+BASE is the index in `skk-henkan-list' of the first listed candidate.")
+
+(defvar-local ddskk-engine--list-shown nil
+  "Non-nil if the last result of this session showed a candidate list.")
+
+(defun ddskk-engine--start-list (orig &rest args)
+  "Start the candidate list without waiting for a key inside the engine.
+Call ORIG with ARGS otherwise."
+  (if (not ddskk-engine--running)
+      (apply orig args)
+    (when skk-use-face
+      (skk-henkan-face-off))
+    (delete-region skk-henkan-start-point skk-henkan-end-point)
+    (setq ddskk-engine--list (cons (1- skk-show-candidates-nth-henkan-char) 0))
+    ;; `skk-henkan' から抜ける。候補はまだ挿入しない。
+    (signal 'ddskk-engine-list nil)))
+
+(advice-add 'skk-henkan-show-candidates :around #'ddskk-engine--start-list)
+
+(defun ddskk-engine--list-keys ()
+  "Return the selection keys of one page."
+  (seq-take skk-henkan-show-candidates-keys
+            skk-henkan-number-to-display-candidates))
+
+(defun ddskk-engine--list-start (page)
+  "Return the index in `skk-henkan-list' of the first candidate of PAGE."
+  (+ (car ddskk-engine--list) (* page (length (ddskk-engine--list-keys)))))
+
+(defun ddskk-engine--list-fill (count)
+  "Search until `skk-henkan-list' has COUNT candidates or nothing is left."
+  (while (and skk-current-search-prog-list
+              (null (nthcdr (1- count) skk-henkan-list)))
+    (let ((cands (skk-search)))
+      (when cands
+        (setq skk-henkan-list (skk-nunion skk-henkan-list cands))
+        (skk-henkan-list-filter)))))
+
+(defun ddskk-engine--list-page (page)
+  "Return the candidates of PAGE, searching further if needed."
+  (let ((start (ddskk-engine--list-start page))
+        (size (length (ddskk-engine--list-keys))))
+    ;; 1 つ先まで探して、次のページがあるか分かるようにする。
+    (ddskk-engine--list-fill (+ start size 1))
+    (seq-take (nthcdr start skk-henkan-list) size)))
+
+(defun ddskk-engine--list-more-p (page)
+  "Return non-nil if there may be candidates after PAGE."
+  (or skk-current-search-prog-list
+      (nthcdr (+ (ddskk-engine--list-start page)
+                 (length (ddskk-engine--list-keys)))
+              skk-henkan-list)))
+
+(defun ddskk-engine--candidate-text (candidate)
+  "Return CANDIDATE from `skk-henkan-list' as shown in the list."
+  (let ((word (if (consp candidate) (cdr candidate) candidate)))
+    (car (skk-treat-strip-note-from-word word))))
+
+(defun ddskk-engine--list-info ()
+  "Return the candidate list as a plist for the result, or nil."
+  (when ddskk-engine--list
+    (let* ((page (cdr ddskk-engine--list))
+           (items (ddskk-engine--list-page page)))
+      (list :keys (mapcar (lambda (c) (upcase (char-to-string c)))
+                          (seq-take (ddskk-engine--list-keys) (length items)))
+            :items (mapcar #'ddskk-engine--candidate-text items)
+            :rest (max 0 (- (length skk-henkan-list)
+                            (ddskk-engine--list-start page)
+                            (length items)))
+            :more (and skk-current-search-prog-list t)))))
+
+(defun ddskk-engine--leave-list (count)
+  "Leave the candidate list as DDSKK does, with `skk-henkan-count' COUNT.
+DDSKK then runs `skk-previous-candidate': COUNT 0 goes back to ▽, the
+first listed index goes back to the last candidate shown inline."
+  (setq ddskk-engine--list nil)
+  (setq skk-henkan-count count)
+  (execute-kbd-macro
+   (vector (aref (car (where-is-internal 'skk-previous-candidate skk-j-mode-map)) 0))))
+
+(defun ddskk-engine--list-key (event)
+  "Handle EVENT while the candidate list is shown.
+Return nil, or an error kind for the result."
+  (let* ((page (cdr ddskk-engine--list))
+         (items (ddskk-engine--list-page page))
+         (char (event-to-character event))
+         (key (skk-event-key event))
+         (num (and char
+                   (cl-position (downcase char)
+                                (seq-take (ddskk-engine--list-keys) (length items))
+                                :key #'downcase))))
+    (cond
+     (num
+      (setq skk-henkan-count (+ (ddskk-engine--list-start page) num))
+      (setq ddskk-engine--list nil)
+      ;; DDSKK と同じく、`skk-kakutei-flag' を立てて挿入すると確定する。
+      (setq skk-kakutei-flag t)
+      (skk-insert-new-word (skk-get-current-candidate))
+      nil)
+     ((eq char skk-start-henkan-char)
+      (if (ddskk-engine--list-more-p page)
+          (progn (setcdr ddskk-engine--list (1+ page)) nil)
+        ;; 候補が尽きると DDSKK は辞書登録に入る。未対応。
+        'interaction-unsupported))
+     ((skk-key-binding-member key '(skk-previous-candidate
+                                    skk-delete-backward-char
+                                    skk-undo)
+                              skk-j-mode-map)
+      (if (> page 0)
+          (setcdr ddskk-engine--list (1- page))
+        (ddskk-engine--leave-list (car ddskk-engine--list)))
+      nil)
+     ((skk-key-binding-member key skk-quit-commands skk-j-mode-map)
+      (ddskk-engine--leave-list 0)
+      nil)
+     ;; ほかのキーは DDSKK と同じく無視する。
+     (t nil))))
 
 ;;;; State
 
@@ -155,15 +285,22 @@ CURSOR counts UTF-16 code units from the start of TEXT."
 
 (defun ddskk-engine--result (handled commit &optional error)
   "Build a key result plist for the current buffer.
-HANDLED, COMMIT and ERROR are stored as given."
-  (let ((preedit (ddskk-engine--preedit)))
-    (list :handled handled
-          :commit commit
-          :preedit (car preedit)
-          :cursor (cdr preedit)
-          :mode ddskk-engine-mode
-          :composing (not (ddskk-engine--idle-p))
-          :error error)))
+HANDLED, COMMIT and ERROR are stored as given.  :candidates is the
+candidate list (see `ddskk-engine--list-info'), or nil; :hide-candidates
+is non-nil when a list shown by an earlier result has gone."
+  (let ((preedit (ddskk-engine--preedit))
+        (list (ddskk-engine--list-info)))
+    (prog1
+        (list :handled handled
+              :commit commit
+              :preedit (car preedit)
+              :cursor (cdr preedit)
+              :mode ddskk-engine-mode
+              :composing (not (ddskk-engine--idle-p))
+              :candidates list
+              :hide-candidates (and ddskk-engine--list-shown (not list))
+              :error error)
+      (setq ddskk-engine--list-shown (and list t)))))
 
 ;;;; Sessions
 
@@ -209,6 +346,7 @@ HANDLED, COMMIT and ERROR are stored as given."
 
 (defun ddskk-engine--cancel ()
   "Discard everything being composed in the current buffer."
+  (setq ddskk-engine--list nil)
   (let ((tries 0))
     ;; DDSKK 標準の C-g（▼→▽→取消）を使う。
     (while (and (not (ddskk-engine--idle-p)) (< tries 3))
@@ -290,13 +428,16 @@ Return a plist:
   (unless (equal ddskk-engine--focused context-id)
     (ddskk-engine-focus context-id t))
   (ddskk-engine--with-session context-id
-    (if (not (ddskk-engine--wants-key-p event))
+    (if (not (or ddskk-engine--list (ddskk-engine--wants-key-p event)))
         (ddskk-engine--result nil "")
       (let ((error-kind nil)
             (commit ""))
         (condition-case nil
             (let ((ddskk-engine--running t))
-              (execute-kbd-macro (vector event)))
+              (if ddskk-engine--list
+                  (setq error-kind (ddskk-engine--list-key event))
+                (execute-kbd-macro (vector event))))
+          (ddskk-engine-list nil)
           (ddskk-engine-interaction
            (setq error-kind 'interaction-unsupported))
           (quit nil)

@@ -474,7 +474,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 - [X] C-j/C-l切替、C-g取消、キー消費判定、Composition（▽▼表示含む）、Commitを実装する（メモ帳とBraveで入力を確認。未確定文字列の下線は、EmacsのDDSKKにないので付けない。IMEが選ばれている間、C-jとC-lはアプリに渡さない：日本語中のC-j、ASCII中のC-l、Emacs未起動時も何もしない。BraveのC-l（URLバー）で確認）。
 判明した点: アプリは読み込んだDLLを終了まで使い続け、Braveはウィンドウを閉じても裏で動き続ける。入れ直し後に古い版のままのアプリはinstaller/install.ps1が一覧表示する。
 - [X] 全体で1つのモード、ASCII開始、Emacsの遅延起動を実装する（launcher ddskk-ime-server.exe がログオン時に常駐し、最初のC-jで名前付きイベントを受けてEmacsを起動する。接続先は %LOCALAPPDATA%\ddskk-ime\server.json）。
-- [ ] 候補一覧をWindowsの候補ウィンドウで表示する。
+- [ ] 候補一覧をWindowsの候補ウィンドウで表示する（実装済み・実機未確認。DDSKKの候補一覧の待ち（read-event）をエンジンが引き継ぎ、1ページ分をshow_candidatesで返す。選択キー・SPC（次ページ）・x（前ページ／一覧の前へ）・C-g（▽へ）はDDSKKと同じ。候補が尽きた後の辞書登録は未対応で、従来どおり取消す。ウィンドウは未確定文字列の下に縦一列で「A:寛治」と残り数を出し、フォーカスを取らない）。
 - [X] タスクバーの入力モード表示（あ / ア / A）を実装する（GUID_LBI_INPUTMODEの言語バー項目。アイコンは文字から描画し、タスクバーの明暗に合わせる。実機で表示を確認）。
 - [X] emacs.exeではIMEを無効にする（実機で確認：EmacsではEmacs自身のDDSKKが動く）。
 - [X] フォーカス変更、取消、アプリによるComposition終了を扱う（フォーカス変更時はアプリが先にCompositionを終了するため、OnCompositionTerminatedで未確定文字列を消す。実機で確認）。

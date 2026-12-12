@@ -176,6 +176,22 @@ pub enum Effect {
         cursor: u32,
     },
     ClearPreedit,
+    /// Show (or replace) the candidate list.
+    ShowCandidates(CandidateList),
+    /// Close the candidate list.
+    HideCandidates,
+}
+
+/// One page of DDSKK's candidate list: `items[i]` is chosen with
+/// `keys[i]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateList {
+    pub keys: Vec<String>,
+    pub items: Vec<String>,
+    /// Candidates found after this page.
+    pub rest: u32,
+    /// More may be found by searching further.
+    pub more: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -323,6 +339,27 @@ mod tests {
                     text: "漢字".into()
                 },
                 Effect::ClearPreedit
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_candidate_effects() {
+        let r = decode_response(
+            r#"{"v":1,"id":9,"ok":true,"effects":[{"type":"show_candidates","keys":["A","S"],"items":["寛治","莞爾"],"rest":1,"more":true},{"type":"hide_candidates"}]}"#
+                .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(
+            r.effects,
+            vec![
+                Effect::ShowCandidates(CandidateList {
+                    keys: vec!["A".into(), "S".into()],
+                    items: vec!["寛治".into(), "莞爾".into()],
+                    rest: 1,
+                    more: true,
+                }),
+                Effect::HideCandidates
             ]
         );
     }

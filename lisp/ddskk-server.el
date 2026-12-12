@@ -238,6 +238,17 @@ For `emacs --batch'.  Prints the port to standard error."
             `((type . "set_preedit") (text . ,preedit)
               (cursor . ,(plist-get result :cursor))))
           effects)
+    (let ((list (plist-get result :candidates)))
+      (cond
+       (list
+        (push `((type . "show_candidates")
+                (keys . ,(vconcat (plist-get list :keys)))
+                (items . ,(vconcat (plist-get list :items)))
+                (rest . ,(plist-get list :rest))
+                (more . ,(if (plist-get list :more) t :false)))
+              effects))
+       ((plist-get result :hide-candidates)
+        (push '((type . "hide_candidates")) effects))))
     `((v . ,ddskk-server-protocol-version)
       (id . ,id) (ok . t)
       (context . ,context)

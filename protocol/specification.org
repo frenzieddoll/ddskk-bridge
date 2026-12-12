@@ -51,8 +51,12 @@ effects:
 - ={"type":"commit","text":"漢字"}= 文書に挿入する
 - ={"type":"set_preedit","text":"▽か","cursor":2}= 未確定文字列を置き換える。cursor は UTF-16 code unit
 - ={"type":"clear_preedit"}=
+- ={"type":"show_candidates","keys":["A","S"],"items":["寛治","莞爾"],"rest":1,"more":true}= 候補一覧（1ページ分）を出す、または差し替える。items[i] は keys[i] で選ぶ。rest はこのページより後に見つかっている候補の数、more はさらに探せば増えうるか
+- ={"type":"hide_candidates"}= 候補一覧を閉じる（前の応答で出ていた一覧がなくなったとき）
 
-commit は常に preedit より前に来る（1キーで確定と次の未確定が同時に起きる）。
+commit は常に preedit より前に来る（1キーで確定と次の未確定が同時に起きる）。候補一覧の effect は最後に来る。
+
+候補一覧の間、未確定文字列は DDSKK と同じく =▼= だけになる。一覧の間に届いたキーはすべてエンジンが受け取る（選択キー・SPC・x・C-g 以外は何もしない）。focus 喪失・reset・切断でフロントエンドは一覧も閉じる。
 
 失敗: ="ok": false, "error": {"code": ..., "message": ...}=。
 code: bad_json（切断）, too_long（切断）, bad_request, bad_version, unauthorized（切断）, unknown_op, unknown_context, exists, limit, stale_generation, bad_key, internal。

@@ -10,11 +10,13 @@
 
 (require 'ert)
 (require 'ddskk-server)
+(declare-function ddskk-engine-test--forget "ddskk-engine-test")
 
 (defconst ddskk-server-test--token (make-string 40 ?x))
 
 (defun ddskk-server-test--connect ()
   "Start a server and return a connected client process."
+  (ddskk-engine-test--forget)
   (setq ddskk-engine-mode 'latin)
   (let* ((port (ddskk-server-start ddskk-server-test--token))
          (client (make-network-process
@@ -154,6 +156,31 @@
           (should (equal (ddskk-server-test--commits
                           (ddskk-server-test--type c "a" "KiNInaru"))
                          "気になる")))
+      (delete-process c)
+      (ddskk-server-stop))))
+
+(ert-deftest ddskk-server-candidate-list ()
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (ddskk-server-test--hello c)
+          (ddskk-server-test--req c :op "open" :context "a")
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (let ((r (car (last (ddskk-server-test--type
+                               c "a" "C-j Kanji SPC SPC SPC SPC SPC")))))
+            (should (equal (alist-get 'effects r)
+                           '(((type . "set_preedit") (text . "▼") (cursor . 1))
+                             ((type . "show_candidates")
+                              (keys . ("A" "S" "D" "F" "J" "K" "L"))
+                              (items . ("寛治" "莞爾" "完爾" "完治" "官寺" "換字" "冠辞"))
+                              (rest . 1)
+                              (more . t))))))
+          ;; 選んで確定すると個人辞書が変わり、ほかのテストの候補順が
+          ;; 変わるので、x で一覧の前に戻る。
+          (let ((r (ddskk-server-test--key c "a" '((text . "x")))))
+            (should (equal (alist-get 'effects r)
+                           '(((type . "set_preedit") (text . "▼感じ") (cursor . 3))
+                             ((type . "hide_candidates")))))))
       (delete-process c)
       (ddskk-server-stop))))
 

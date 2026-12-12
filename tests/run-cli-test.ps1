@@ -26,7 +26,9 @@ $cases = @(
     @('C-j KiNInaru', (U 'document: "\u6C17\u306B\u306A\u308B"  preedit: ""')),
     @('C-j Kanji SPC', (U 'document: ""  preedit: "\u25BC\u6F22\u5B57"')),
     @('C-j kalla C-l ok RET', (U 'document: "\u304B\u3063\u3042ok\\n"  preedit: ""')),
-    @('C-j Kanji SPC SPC SPC SPC SPC', 'document: ""  preedit: ""')
+    @('C-j Kanji SPC SPC SPC SPC SPC', (U 'document: ""  preedit: "\u25BC"  list: A:\u5BDB\u6CBB S:\u839E\u723E D:\u5B8C\u723E F:\u5B8C\u6CBB J:\u5B98\u5BFA K:\u63DB\u5B57 L:\u51A0\u8F9E [rest 1+]')),
+    # Selecting from the list teaches the dictionary: keep this last.
+    @('C-j Kanji SPC SPC SPC SPC SPC d', (U 'document: "\u5B8C\u723E"  preedit: ""'))
 )
 
 $TestHome = New-TestHome $Root (Resolve-Path $DdskkDir).Path

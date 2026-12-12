@@ -30,7 +30,9 @@ check "C-j Kanji SPC RET"     'document: "漢字"  preedit: ""'
 check "C-j KiNInaru"          'document: "気になる"  preedit: ""'
 check "C-j Kanji SPC"         'document: ""  preedit: "▼漢字"'
 check "C-j kalla C-l ok RET"  'document: "かっあok\n"  preedit: ""'
-check "C-j Kanji SPC SPC SPC SPC SPC" 'document: ""  preedit: ""'
+# 5 回目の SPC で候補一覧。選択キーで確定する（学習するので最後に置く）。
+check "C-j Kanji SPC SPC SPC SPC SPC" 'document: ""  preedit: "▼"  list: A:寛治 S:莞爾 D:完爾 F:完治 J:官寺 K:換字 L:冠辞 [rest 1+]'
+check "C-j Kanji SPC SPC SPC SPC SPC d" 'document: "完爾"  preedit: ""'
 # routing（Rust の予測）とエンジンの判断が全キーで一致すること。
 check_routing() {
   if HOME=$home "$cli" --lisp-dir "$root/lisp" --check-routing "$1" >"$home/out" 2>&1; then

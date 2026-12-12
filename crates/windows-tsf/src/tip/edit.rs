@@ -9,14 +9,15 @@ use std::cell::RefCell;
 use std::mem::ManuallyDrop;
 use std::rc::Rc;
 
+use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::TextServices::{
     INSERT_TEXT_AT_SELECTION_FLAGS, ITfComposition, ITfCompositionSink, ITfContext,
     ITfContextComposition, ITfEditSession, ITfEditSession_Impl, ITfInsertAtSelection, ITfRange,
     TF_AE_END, TF_ANCHOR_END, TF_ANCHOR_START, TF_IAS_QUERYONLY, TF_SELECTION, TF_SELECTIONSTYLE,
 };
-use windows_core::{Interface, Result, implement};
+use windows_core::{BOOL, Interface, Result, implement};
 
-use super::{ApartmentBound, guard, wide};
+use super::{ApartmentBound, candidates, guard, wide};
 use crate::frontend::DocOp;
 
 /// The composition the text service owns, and the context it lives in.
@@ -75,6 +76,18 @@ impl ITfEditSession_Impl for ApplyOps_Impl {
 
 impl Inner {
     unsafe fn apply(&self, ec: u32, op: &DocOp) -> Result<()> {
+        match op {
+            DocOp::ShowCandidates(list) => {
+                // SAFETY: see DoEditSession.
+                let anchor = unsafe { self.composition_rect(ec) };
+                return candidates::show(list, anchor);
+            }
+            DocOp::HideCandidates => {
+                candidates::hide();
+                return Ok(());
+            }
+            _ => {}
+        }
         // The slot is never borrowed across a COM call, so a sink called
         // back from TSF can still use it.
         let current = self.slot.borrow_mut().take();
@@ -116,15 +129,36 @@ impl Inner {
                     *self.slot.borrow_mut() = Some(c);
                 }
                 DocOp::EndComposition => {
+                    candidates::hide();
                     if let Some(c) = current {
                         let range = c.composition.GetRange()?;
                         range.SetText(ec, 0, &[])?;
                         c.composition.EndComposition(ec)?;
                     }
                 }
+                DocOp::ShowCandidates(_) | DocOp::HideCandidates => unreachable!(),
             }
         }
         Ok(())
+    }
+
+    /// The composition's position on the screen, if the application
+    /// knows it (it may not have laid the text out yet).
+    unsafe fn composition_rect(&self, ec: u32) -> Option<RECT> {
+        let (composition, context) = {
+            let slot = self.slot.borrow();
+            let c = slot.as_ref()?;
+            (c.composition.clone(), c.context.clone())
+        };
+        // SAFETY: see DoEditSession.
+        unsafe {
+            let range = composition.GetRange().ok()?;
+            let view = context.GetActiveView().ok()?;
+            let mut rect = RECT::default();
+            let mut clipped = BOOL::default();
+            view.GetTextExt(ec, &range, &mut rect, &mut clipped).ok()?;
+            (rect != RECT::default()).then_some(rect)
+        }
     }
 
     /// Start a composition at the selection.

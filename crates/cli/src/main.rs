@@ -25,7 +25,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ddskk_ime_ipc_client::Client;
-use ddskk_ime_protocol::{Effect, KeyEvent, NamedKey, RequestBody, Response};
+use ddskk_ime_protocol::{CandidateList, Effect, KeyEvent, NamedKey, RequestBody, Response};
 use ddskk_ime_routing::{Action, Connection, Event, State, update};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -172,6 +172,7 @@ impl Drop for EmacsServer {
 struct Document {
     text: String,
     preedit: String,
+    candidates: Option<CandidateList>,
 }
 
 impl Document {
@@ -181,6 +182,8 @@ impl Document {
                 Effect::Commit { text } => self.text.push_str(text),
                 Effect::SetPreedit { text, .. } => self.preedit = text.clone(),
                 Effect::ClearPreedit => self.preedit.clear(),
+                Effect::ShowCandidates(list) => self.candidates = Some(list.clone()),
+                Effect::HideCandidates => self.candidates = None,
             }
         }
     }
@@ -215,12 +218,27 @@ fn describe(label: &str, taken: bool, response: Option<&Response>) -> String {
             Effect::Commit { text } => out += &format!(" commit={text:?}"),
             Effect::SetPreedit { text, cursor } => out += &format!(" preedit={text:?}@{cursor}"),
             Effect::ClearPreedit => {}
+            Effect::ShowCandidates(list) => out += &format!(" list=[{}]", show_list(list)),
+            Effect::HideCandidates => out += " list=closed",
         }
     }
     if let Some(w) = &response.warning {
         out += &format!(" warning={w}");
     }
     out
+}
+
+/// `A:漢字 S:感じ [rest 3+]`, like DDSKK's echo area.
+fn show_list(list: &CandidateList) -> String {
+    let mut out: Vec<String> = (list.keys.iter().zip(&list.items))
+        .map(|(k, item)| format!("{k}:{item}"))
+        .collect();
+    out.push(format!(
+        "[rest {}{}]",
+        list.rest,
+        if list.more { "+" } else { "" }
+    ));
+    out.join(" ")
 }
 
 /// The CLI's stand-in for the TSF frontend.
@@ -287,10 +305,14 @@ impl Session {
                 });
             }
         }
-        println!(
+        print!(
             "document: {:?}  preedit: {:?}",
             self.doc.text, self.doc.preedit
         );
+        match &self.doc.candidates {
+            Some(list) => println!("  list: {}", show_list(list)),
+            None => println!(),
+        }
         Ok(())
     }
 }

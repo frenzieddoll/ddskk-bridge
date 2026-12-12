@@ -21,7 +21,9 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use ddskk_ime_ipc_client::Client;
-use ddskk_ime_protocol::{Effect, InputMode, KeyEvent, KeyKind, RequestBody, Response};
+use ddskk_ime_protocol::{
+    CandidateList, Effect, InputMode, KeyEvent, KeyKind, RequestBody, Response,
+};
 use ddskk_ime_routing::{Action, Connection, Event, KeyClass, State, update};
 
 /// The server context of a text service.
@@ -56,9 +58,16 @@ pub enum DocOp {
     /// Insert text (ending the composition, if any, with this text).
     Commit(String),
     /// Show `text` as the composition, caret at `cursor` (UTF-16 units).
-    SetPreedit { text: String, cursor: u32 },
-    /// Remove the composition text and end the composition.
+    SetPreedit {
+        text: String,
+        cursor: u32,
+    },
+    /// Remove the composition text and end the composition. Also closes
+    /// the candidate list.
     EndComposition,
+    /// Show (or replace) the candidate list next to the composition.
+    ShowCandidates(CandidateList),
+    HideCandidates,
 }
 
 impl From<Effect> for DocOp {
@@ -67,6 +76,8 @@ impl From<Effect> for DocOp {
             Effect::Commit { text } => DocOp::Commit(text),
             Effect::SetPreedit { text, cursor } => DocOp::SetPreedit { text, cursor },
             Effect::ClearPreedit => DocOp::EndComposition,
+            Effect::ShowCandidates(list) => DocOp::ShowCandidates(list),
+            Effect::HideCandidates => DocOp::HideCandidates,
         }
     }
 }

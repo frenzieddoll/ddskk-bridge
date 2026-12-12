@@ -151,15 +151,92 @@ after all commits and pass-through keys."
     (should (equal (mapcar (lambda (r) (plist-get r :mode)) results)
                    '(hiragana katakana hiragana latin)))))
 
-(ert-deftest ddskk-engine-candidate-list-is-cancelled ()
-  ;; 5 回目の SPC で候補一覧（read-event）に入る。未対応なので取消す。
+(defconst ddskk-engine-test--list-keys "C-j Kanji SPC SPC SPC SPC SPC"
+  "Keys that open the candidate list: 4 candidates inline, then the list.")
+
+(ert-deftest ddskk-engine-candidate-list ()
+  ;; 5 回目の SPC で候補一覧。バッファには ▼ だけが残る（DDSKK と同じ）。
+  (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run ddskk-engine-test--list-keys)))
+    (should (equal text ""))
+    (should (plist-get last :handled))
+    (should (equal (plist-get last :preedit) "▼"))
+    (should (plist-get last :composing))
+    (should (null (plist-get last :error)))
+    (let ((list (plist-get last :candidates)))
+      (should (equal (plist-get list :keys) '("A" "S" "D" "F" "J" "K" "L")))
+      (should (equal (plist-get list :items)
+                     '("寛治" "莞爾" "完爾" "完治" "官寺" "換字" "冠辞"))))))
+
+(ert-deftest ddskk-engine-candidate-list-select ()
+  ;; 選択キーで確定し、一覧は閉じる。大文字でもよい。
+  (dolist (key '("d" "D"))
+    (pcase-let ((`(,text ,last ,_)
+                 (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " " key))))
+      (should (equal text "完爾"))
+      (should (equal (plist-get last :preedit) ""))
+      (should (not (plist-get last :composing)))
+      (should (null (plist-get last :candidates)))
+      (should (plist-get last :hide-candidates)))))
+
+(ert-deftest ddskk-engine-candidate-list-learns ()
+  ;; 一覧で選んだ候補は DDSKK と同じく個人辞書で先頭に来る。
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " k") c)
+    (should (equal (plist-get (cadr (ddskk-engine-test--run "Kanji SPC" c)) :preedit)
+                   "▼換字"))))
+
+(ert-deftest ddskk-engine-candidate-list-back ()
+  ;; x で一覧の前（▼ の 4 つ目の候補）に戻る。C-g は ▽ に戻る。
+  (pcase-let ((`(,_ ,last ,_)
+               (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " x"))))
+    (should (equal (plist-get last :preedit) "▼感じ"))
+    (should (plist-get last :hide-candidates)))
+  (pcase-let ((`(,_ ,last ,_)
+               (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " C-g"))))
+    (should (equal (plist-get last :preedit) "▽かんじ"))
+    (should (null (plist-get last :candidates)))))
+
+(ert-deftest ddskk-engine-candidate-list-ignores-other-keys ()
   (pcase-let ((`(,text ,last ,_)
-               (ddskk-engine-test--run "C-j Kanji SPC SPC SPC SPC SPC")))
+               (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " q RET"))))
+    (should (equal text ""))
+    (should (plist-get last :handled))
+    (should (equal (plist-get last :preedit) "▼"))
+    (should (plist-get last :candidates))
+    (should (not (plist-get last :hide-candidates)))))
+
+(ert-deftest ddskk-engine-candidate-list-pages ()
+  ;; SPC で次のページ（skk-search-katakana のカンジ）、x で前のページ。
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (ddskk-engine-test--run ddskk-engine-test--list-keys c)
+    (let ((list (plist-get (cadr (ddskk-engine-test--run "SPC" c)) :candidates)))
+      (should (equal (plist-get list :keys) '("A")))
+      (should (equal (plist-get list :items) '("カンジ")))
+      (should (= (plist-get list :rest) 0))
+      (should (not (plist-get list :more))))
+    (let ((list (plist-get (cadr (ddskk-engine-test--run "x" c)) :candidates)))
+      (should (equal (car (plist-get list :items)) "寛治"))
+      (should (= (plist-get list :rest) 1)))
+    (should (equal (car (ddskk-engine-test--run "SPC a" c)) "カンジ"))))
+
+(ert-deftest ddskk-engine-candidate-list-exhausted-is-cancelled ()
+  ;; 最後のページで SPC を押すと DDSKK は辞書登録に入る。未対応なので取消す。
+  (pcase-let ((`(,text ,last ,_)
+               (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " SPC SPC"))))
+    (should (equal text ""))
     (should (eq (plist-get last :error) 'interaction-unsupported))
     (should (equal (plist-get last :preedit) ""))
-    (should (not (plist-get last :composing)))
-    (should (equal text ""))
+    (should (plist-get last :hide-candidates))
     (should (eq (plist-get last :mode) 'hiragana))))
+
+(ert-deftest ddskk-engine-candidate-list-cancelled-by-focus ()
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (ddskk-engine-test--run ddskk-engine-test--list-keys c)
+    (let ((r (ddskk-engine-focus c nil)))
+      (should (equal (plist-get r :preedit) ""))
+      (should (plist-get r :hide-candidates)))
+    (ddskk-engine-focus c t)
+    (should (equal (car (ddskk-engine-test--run "Kanji SPC C-j" c)) "漢字"))))
 
 (ert-deftest ddskk-engine-registration-is-cancelled ()
   ;; 候補（skk-search-katakana によるホゲ）を使い切ると辞書登録（ミニバッファ）
@@ -171,7 +248,7 @@ after all commits and pass-through keys."
 
 (ert-deftest ddskk-engine-usable-after-cancel ()
   (let ((c (ddskk-engine-test--fresh-context)))
-    (ddskk-engine-test--run "C-j Kanji SPC SPC SPC SPC SPC" c)
+    (ddskk-engine-test--run "C-j Hoge SPC SPC" c)
     (should (equal (car (ddskk-engine-test--run "Kanji SPC C-j" c)) "漢字"))))
 
 (ert-deftest ddskk-engine-global-mode-and-focus ()
