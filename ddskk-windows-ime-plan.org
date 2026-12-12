@@ -471,7 +471,8 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 ** DOING Phase 5: DDSKKとTSFの統合（MVP）
 - [X] Rust IPCクライアントとTSFを接続する（crates/windows-tsf の frontend。routingの状態機械を実行し、IPCは文書ロックの外で行う）。
 - [X] TSFコンテキストとEmacsセッションを対応付ける（テキストサービス＝UIスレッドごとに1接続・1コンテキスト。モードはEmacs側で全体に1つなので、文書の切り替えはフォーカス変更で表す）。
-- [X] C-j/C-l切替、C-g取消、キー消費判定、Composition（▽▼表示含む）、Commitを実装する（メモ帳とBraveで入力を確認。未確定文字列の下線は、EmacsのDDSKKにないので付けない。IMEが選ばれている間、C-jとC-lはアプリに渡さない：日本語中のC-j、ASCII中のC-l、Emacs未起動時も何もしない）。
+- [X] C-j/C-l切替、C-g取消、キー消費判定、Composition（▽▼表示含む）、Commitを実装する（メモ帳とBraveで入力を確認。未確定文字列の下線は、EmacsのDDSKKにないので付けない。IMEが選ばれている間、C-jとC-lはアプリに渡さない：日本語中のC-j、ASCII中のC-l、Emacs未起動時も何もしない。BraveのC-l（URLバー）で確認）。
+判明した点: アプリは読み込んだDLLを終了まで使い続け、Braveはウィンドウを閉じても裏で動き続ける。入れ直し後に古い版のままのアプリはinstaller/install.ps1が一覧表示する。
 - [X] 全体で1つのモード、ASCII開始、Emacsの遅延起動を実装する（launcher ddskk-ime-server.exe がログオン時に常駐し、最初のC-jで名前付きイベントを受けてEmacsを起動する。接続先は %LOCALAPPDATA%\ddskk-ime\server.json）。
 - [ ] 候補一覧をWindowsの候補ウィンドウで表示する。
 - [X] タスクバーの入力モード表示（あ / ア / A）を実装する（GUID_LBI_INPUTMODEの言語バー項目。アイコンは文字から描画し、タスクバーの明暗に合わせる。実機で表示を確認）。
