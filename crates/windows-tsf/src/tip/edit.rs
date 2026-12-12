@@ -16,7 +16,7 @@ use windows::Win32::UI::TextServices::{
 };
 use windows_core::{Interface, Result, implement};
 
-use super::{ApartmentBound, attributes, guard, wide};
+use super::{ApartmentBound, guard, wide};
 use crate::frontend::DocOp;
 
 /// The composition the text service owns, and the context it lives in.
@@ -85,8 +85,6 @@ impl Inner {
                     Some(c) => {
                         let range = c.composition.GetRange()?;
                         range.SetText(ec, 0, &wide(text))?;
-                        // Committed text is plain text: no underline.
-                        attributes::set(&c.context, ec, &range, None)?;
                         range.Collapse(ec, TF_ANCHOR_END)?;
                         set_caret(&c.context, ec, range)?;
                         c.composition.EndComposition(ec)?;
@@ -109,8 +107,6 @@ impl Inner {
                     };
                     let range = c.composition.GetRange()?;
                     range.SetText(ec, 0, &wide(text))?;
-                    let kind = attributes::Kind::of_preedit(text);
-                    attributes::set(&c.context, ec, &range, Some(kind))?;
                     let caret = range.Clone()?;
                     caret.Collapse(ec, TF_ANCHOR_START)?;
                     let mut moved = 0;

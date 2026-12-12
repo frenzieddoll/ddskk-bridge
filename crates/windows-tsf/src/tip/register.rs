@@ -24,13 +24,18 @@ use windows_core::{GUID, HSTRING, PCWSTR, Result};
 use super::{CLSID_TEXT_SERVICE, DESCRIPTION, GUID_PROFILE, LANGID_JAPANESE, module, wide};
 
 /// Categories the TIP belongs to.
-const CATEGORIES: [GUID; 4] = [
+const CATEGORIES: [GUID; 3] = [
     GUID_TFCAT_TIP_KEYBOARD,
-    // Underlines the composition (see attributes.rs).
-    GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
     // Usable in Store apps and shown in the system tray (Windows 8+).
     GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT,
     GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
+];
+
+/// Categories earlier versions registered. Removed on every
+/// (un)registration so that an update does not leave them behind.
+const RETIRED_CATEGORIES: [GUID; 1] = [
+    // The composition underline, dropped to look like DDSKK in Emacs.
+    GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
 ];
 
 pub fn register() -> Result<()> {
@@ -58,6 +63,11 @@ pub fn register() -> Result<()> {
         for category in &CATEGORIES {
             categories.RegisterCategory(&CLSID_TEXT_SERVICE, category, &CLSID_TEXT_SERVICE)?;
         }
+        for category in &RETIRED_CATEGORIES {
+            // Usually not registered; nothing to report.
+            let _ =
+                categories.UnregisterCategory(&CLSID_TEXT_SERVICE, category, &CLSID_TEXT_SERVICE);
+        }
     }
     Ok(())
 }
@@ -79,7 +89,7 @@ pub fn unregister() -> Result<()> {
             CLSCTX_INPROC_SERVER,
         ) {
             Ok(categories) => {
-                for category in &CATEGORIES {
+                for category in CATEGORIES.iter().chain(&RETIRED_CATEGORIES) {
                     // Missing categories are fine (already removed).
                     let _ = categories.UnregisterCategory(
                         &CLSID_TEXT_SERVICE,

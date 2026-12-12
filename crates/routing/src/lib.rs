@@ -67,7 +67,8 @@ impl KeyClass {
 
 /// Whether DDSKK should receive a key-down, given the cached engine state.
 ///
-/// * Nothing composed, latin mode: only C-j (to Japanese).
+/// * Nothing composed, latin mode: only C-j (to Japanese) and C-l (does
+///   nothing, but the IME's keys never reach the application).
 /// * Nothing composed, Japanese modes: printable keys, SPC, C-j, C-l.
 ///   RET, BS, TAB, C-g and every other key go to the application.
 /// * Composing: printable keys, SPC, RET, BS, TAB, C-j, C-l, C-g.
@@ -76,7 +77,7 @@ pub fn wants_key(mode: InputMode, composing: bool, class: KeyClass) -> bool {
     use KeyClass::*;
     match (composing, mode, class) {
         (_, _, Other | Escape) => false,
-        (false, InputMode::Latin, Ctrl('j')) => true,
+        (false, InputMode::Latin, Ctrl('j' | 'l')) => true,
         (false, InputMode::Latin, _) => false,
         (false, _, Text(_) | Space | Ctrl('j' | 'l')) => true,
         (false, _, _) => false,
@@ -454,13 +455,14 @@ mod tests {
     }
 
     #[test]
-    fn latin_takes_only_cj() {
+    fn latin_takes_only_cj_and_cl() {
         let s = ready(InputMode::Latin, false);
         assert!(s.takes_key(&KeyEvent::ctrl('j')));
+        // C-l is the IME's key even when it changes nothing.
+        assert!(s.takes_key(&KeyEvent::ctrl('l')));
         for key in [
             KeyEvent::text('a'),
             KeyEvent::text('A'),
-            KeyEvent::ctrl('l'),
             KeyEvent::ctrl('g'),
             KeyEvent::named(NamedKey::Space),
             KeyEvent::named(NamedKey::Return),

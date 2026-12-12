@@ -13,6 +13,9 @@
 //!
 //! Emacs is started lazily (ADR-010): the first C-j with no server asks
 //! the connector to start one and waits for it.
+//!
+//! C-j and C-l are the IME's keys: while the IME is selected they never
+//! reach the application, even without a server (then they do nothing).
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -81,10 +84,18 @@ pub struct Frontend<C: Connector> {
     link: Option<C::Link>,
     state: State,
     last_probe: Option<Instant>,
+    /// An IME key whose key-down was taken without a server; its key-up
+    /// is taken too.
+    local_up: Option<KeyClass>,
 }
 
 fn is_ctrl_j(key: &KeyEvent) -> bool {
     key.kind == KeyKind::Down && KeyClass::of(key) == KeyClass::Ctrl('j')
+}
+
+/// C-j or C-l.
+fn is_ime_key(key: &KeyEvent) -> bool {
+    matches!(KeyClass::of(key), KeyClass::Ctrl('j' | 'l'))
 }
 
 impl<C: Connector> Frontend<C> {
@@ -94,6 +105,7 @@ impl<C: Connector> Frontend<C> {
             link: None,
             state: State::default(),
             last_probe: None,
+            local_up: None,
         }
     }
 
@@ -131,6 +143,9 @@ impl<C: Connector> Frontend<C> {
     /// Answer `OnTestKeyDown` / `OnTestKeyUp`. Changes nothing in the
     /// document; may connect to a server that is already running.
     pub fn test_key(&mut self, key: &KeyEvent) -> bool {
+        if key.kind == KeyKind::Up && self.local_up == Some(KeyClass::of(key)) {
+            return true;
+        }
         if !self.state.enabled || self.state.focus.is_none() {
             return false;
         }
@@ -140,15 +155,32 @@ impl<C: Connector> Frontend<C> {
         if self.ready() {
             self.state.takes_key(key)
         } else {
-            // C-j turns Japanese on; it starts the server if needed.
-            is_ctrl_j(key)
+            // C-j starts the server if needed; without one, C-j and C-l
+            // are taken and do nothing.
+            key.kind == KeyKind::Down && is_ime_key(key)
         }
     }
 
     /// Handle `OnKeyDown` / `OnKeyUp`.
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
-        if !self.ready() && is_ctrl_j(&key) && self.state.enabled && self.state.focus.is_some() {
+        let class = KeyClass::of(&key);
+        if key.kind == KeyKind::Up && self.local_up == Some(class) {
+            self.local_up = None;
+            return Outcome {
+                taken: true,
+                ops: Vec::new(),
+            };
+        }
+        let active = self.state.enabled && self.state.focus.is_some();
+        if active && !self.ready() && is_ctrl_j(&key) {
             self.connect(true);
+        }
+        if active && !self.ready() && key.kind == KeyKind::Down && is_ime_key(&key) {
+            self.local_up = Some(class);
+            return Outcome {
+                taken: true,
+                ops: Vec::new(),
+            };
         }
         self.handle(Event::Key(key))
     }
@@ -420,11 +452,36 @@ mod tests {
     fn without_a_server_keys_go_to_the_application() {
         let (mut f, log) = frontend(false, false, vec![]);
         ops(&log);
-        let cj = KeyEvent::ctrl('j');
-        assert!(f.test_key(&cj)); // we would like it...
-        assert_eq!(f.key(cj), Outcome::default()); // ...but cannot start one
         assert!(!f.test_key(&KeyEvent::text('a')));
+        assert_eq!(f.key(KeyEvent::text('a')), Outcome::default());
         assert_eq!(f.mode(), None);
+    }
+
+    #[test]
+    fn without_a_server_ime_keys_do_nothing() {
+        let (mut f, log) = frontend(false, false, vec![]);
+        ops(&log);
+        for key in [KeyEvent::ctrl('j'), KeyEvent::ctrl('l')] {
+            assert!(f.test_key(&key));
+            assert!(f.key(key.clone()).taken); // no server could start
+            assert!(f.test_key(&up(key.clone())));
+            assert!(f.key(up(key)).taken);
+        }
+        assert_eq!(ops(&log), ["connect+start"]); // only C-j tries
+        // Not the key-up of anything we took.
+        assert!(!f.test_key(&up(KeyEvent::ctrl('l'))));
+        assert_eq!(f.mode(), None);
+    }
+
+    #[test]
+    fn ctrl_l_in_latin_mode_is_taken() {
+        let script = vec![reply(InputMode::Latin, true, false, vec![])];
+        let (mut f, log) = frontend(true, false, script);
+        ops(&log);
+        let cl = KeyEvent::ctrl('l');
+        assert!(f.test_key(&cl));
+        assert!(f.key(cl).taken);
+        assert_eq!(ops(&log), ["key"]);
     }
 
     #[test]

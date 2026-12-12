@@ -13,17 +13,14 @@ use ddskk_ime_protocol::KeyKind;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows::Win32::UI::TextServices::{
-    IEnumTfDisplayAttributeInfo, ITfComposition, ITfCompositionSink, ITfCompositionSink_Impl,
-    ITfContext, ITfDisplayAttributeInfo, ITfDisplayAttributeProvider,
-    ITfDisplayAttributeProvider_Impl, ITfDocumentMgr, ITfEditSession, ITfKeyEventSink,
-    ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItemMgr, ITfSource,
-    ITfTextInputProcessor_Impl, ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl,
+    ITfComposition, ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfDocumentMgr,
+    ITfEditSession, ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItemMgr,
+    ITfSource, ITfTextInputProcessor_Impl, ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl,
     ITfThreadMgr, ITfThreadMgrEventSink, ITfThreadMgrEventSink_Impl, TF_CONTEXT_EDIT_CONTEXT_FLAGS,
     TF_ES_ASYNCDONTCARE, TF_ES_READWRITE, TF_INVALID_COOKIE,
 };
 use windows_core::{BOOL, ComObject, GUID, IUnknownImpl, Interface, Ref, Result, implement};
 
-use super::attributes::{EnumDisplayAttributes, info_for};
 use super::connector::ServerConnector;
 use super::edit::{ApplyOps, CompositionSlot};
 use super::keys::key_event;
@@ -35,8 +32,7 @@ use crate::frontend::{DocOp, Frontend};
     ITfTextInputProcessorEx,
     ITfKeyEventSink,
     ITfThreadMgrEventSink,
-    ITfCompositionSink,
-    ITfDisplayAttributeProvider
+    ITfCompositionSink
 )]
 pub struct TextService {
     state: ApartmentBound<State>,
@@ -263,16 +259,6 @@ impl ITfCompositionSink_Impl for TextService_Impl {
             self.state.terminated.set(true);
             Ok(())
         })
-    }
-}
-
-impl ITfDisplayAttributeProvider_Impl for TextService_Impl {
-    fn EnumDisplayAttributeInfo(&self) -> Result<IEnumTfDisplayAttributeInfo> {
-        Ok(EnumDisplayAttributes::new().into())
-    }
-
-    fn GetDisplayAttributeInfo(&self, guid: *const GUID) -> Result<ITfDisplayAttributeInfo> {
-        guard(|| info_for(guid))
     }
 }
 

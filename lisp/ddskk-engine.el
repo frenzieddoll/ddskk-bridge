@@ -33,9 +33,10 @@
   "Current input mode shared by all contexts.
 One of `latin', `hiragana', `katakana', `jisx0208-latin' or `abbrev'.")
 
-(defvar ddskk-engine-latin-keys (list ?\C-j)
+(defvar ddskk-engine-latin-keys (list ?\C-j ?\C-l)
   "Keys passed to DDSKK in latin mode when nothing is being composed.
-All other keys go to the application.")
+C-l changes nothing there, but the IME's own keys never reach the
+application.  All other keys go to the application.")
 
 (defvar ddskk-engine-composing-commands
   '(newline newline-and-indent keyboard-quit self-insert-command

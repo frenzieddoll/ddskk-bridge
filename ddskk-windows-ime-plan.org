@@ -441,7 +441,7 @@ Rust学習: 所有権、借用、enum、match、serde、Result、std::io、TcpSt
 配送規則（エンジンの ddskk-engine--wants-key-p と同じ）:
 | 状態 | DDSKKへ送るキー | それ以外 |
 |------+-----------------+----------|
-| 未確定なし・ASCII | C-j | アプリ |
+| 未確定なし・ASCII | C-j、C-l（C-lは何もしないが、IMEのキーはアプリに渡さない） | アプリ |
 | 未確定なし・日本語 | 印字可能文字、SPC、C-j、C-l | RET・BS・TAB・C-g・他の制御キーはアプリ |
 | 未確定あり | 印字可能文字、SPC、RET、BS、TAB、C-j、C-l、C-g | 他の制御キー・Alt・矢印等はアプリ |
 key-upは、対応するkey-downを取った場合だけ取る。エンジンが取ったキーを拒否した場合（不一致）、文字キーならその文字を確定し、ログに残す。
@@ -471,10 +471,10 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 ** DOING Phase 5: DDSKKとTSFの統合（MVP）
 - [X] Rust IPCクライアントとTSFを接続する（crates/windows-tsf の frontend。routingの状態機械を実行し、IPCは文書ロックの外で行う）。
 - [X] TSFコンテキストとEmacsセッションを対応付ける（テキストサービス＝UIスレッドごとに1接続・1コンテキスト。モードはEmacs側で全体に1つなので、文書の切り替えはフォーカス変更で表す）。
-- [X] C-j/C-l切替、C-g取消、キー消費判定、Composition（▽▼表示含む）、Commitを実装する（メモ帳とBraveで入力を確認。未確定文字列の下線は表示属性で実装：▽は点線、▼は太い実線。下線は実機未確認）。
+- [X] C-j/C-l切替、C-g取消、キー消費判定、Composition（▽▼表示含む）、Commitを実装する（メモ帳とBraveで入力を確認。未確定文字列の下線は、EmacsのDDSKKにないので付けない。IMEが選ばれている間、C-jとC-lはアプリに渡さない：日本語中のC-j、ASCII中のC-l、Emacs未起動時も何もしない）。
 - [X] 全体で1つのモード、ASCII開始、Emacsの遅延起動を実装する（launcher ddskk-ime-server.exe がログオン時に常駐し、最初のC-jで名前付きイベントを受けてEmacsを起動する。接続先は %LOCALAPPDATA%\ddskk-ime\server.json）。
 - [ ] 候補一覧をWindowsの候補ウィンドウで表示する。
-- [ ] タスクバーの入力モード表示（あ / ア / A）を実装する（GUID_LBI_INPUTMODEの言語バー項目。アイコンは文字から描画し、タスクバーの明暗に合わせる。実装済み・実機未確認）。
+- [X] タスクバーの入力モード表示（あ / ア / A）を実装する（GUID_LBI_INPUTMODEの言語バー項目。アイコンは文字から描画し、タスクバーの明暗に合わせる。実機で表示を確認）。
 - [ ] emacs.exeではIMEを無効にする（実装済み・実機未確認）。
 - [ ] フォーカス変更、取消、アプリによるComposition終了を扱う（実装済み・実機未確認）。
 - [X] メモ帳、Brave、Excel（利用可能なら）で基本入力を検証する（3つとも確認済み）。

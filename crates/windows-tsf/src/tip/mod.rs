@@ -1,6 +1,5 @@
 //! COM DLL entry points and shared helpers (Windows only).
 
-mod attributes;
 mod connector;
 mod edit;
 mod factory;

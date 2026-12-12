@@ -107,9 +107,18 @@ after all commits and pass-through keys."
                    (cons keys (ddskk-engine-test--reference keys))))))
 
 (ert-deftest ddskk-engine-latin-passes-through ()
-  (pcase-let ((`(,text ,_ ,results) (ddskk-engine-test--run "aB C-l C-g RET")))
+  (pcase-let ((`(,text ,_ ,results) (ddskk-engine-test--run "aB C-g RET")))
     (should (equal text "aB\n"))
     (should (cl-notany (lambda (r) (plist-get r :handled)) results))))
+
+(ert-deftest ddskk-engine-cl-consumed-in-latin ()
+  ;; ASCII モードの C-l も IME のキー。何も変えないが、アプリには渡さない。
+  (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "a C-l b")))
+    (should (equal text "ab"))
+    (should (eq (plist-get last :mode) 'latin)))
+  (pcase-let ((`(,_ ,last ,_) (ddskk-engine-test--run "C-l")))
+    (should (plist-get last :handled))
+    (should (eq (plist-get last :mode) 'latin))))
 
 (ert-deftest ddskk-engine-commit-and-preedit ()
   (pcase-let ((`(,text ,_ ,results) (ddskk-engine-test--run "C-j Kanji SPC nihon")))
