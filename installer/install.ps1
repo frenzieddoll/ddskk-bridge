@@ -41,6 +41,8 @@ $Launcher = Join-Path $InstallDir 'ddskk-ime-server.exe'
 $LispDir = Join-Path $InstallDir 'lisp'
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $RunName = 'ddskk-ime-server'
+# CLSID_TEXT_SERVICE in crates/windows-tsf/src/tip/mod.rs.
+$TipClsid = '{F496280C-36C8-4EEB-8559-173078E759E5}'
 
 function Invoke-Regsvr32([string[]]$Arguments) {
     $p = Start-Process -FilePath "$env:SystemRoot\System32\regsvr32.exe" `
@@ -110,6 +112,15 @@ if ($Uninstall) {
         # Every copy has the same CLSID; unregistering one removes the IME.
         Invoke-Regsvr32 @('/s', '/u', "`"$($copies[0].FullName)`"")
         Write-Host 'Unregistered DDSKK IME.'
+    }
+    # TSF leaves the IME's emptied keys behind (and the per-user one it
+    # made when the IME was turned on). Only our CLSID is touched.
+    foreach ($key in @("HKLM:\SOFTWARE\Microsoft\CTF\TIP\$TipClsid",
+                       "HKCU:\Software\Microsoft\CTF\TIP\$TipClsid")) {
+        if (Test-Path -LiteralPath $key) {
+            Remove-Item -LiteralPath $key -Recurse -Force
+            Write-Host "Removed $key"
+        }
     }
     Remove-OldCopies
     Remove-Item -LiteralPath $Launcher -Force -ErrorAction SilentlyContinue
