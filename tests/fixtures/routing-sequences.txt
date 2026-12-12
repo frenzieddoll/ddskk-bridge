@@ -13,3 +13,4 @@ C-j Hoge SPC SPC a
 C-j kalla xn xx z, z. la , . hhamma
 C-j Kanji C-l abc C-j Kanji SPC C-l
 C-j Kanji SPC SPC SPC SPC SPC q SPC x x DEL C-g SPC SPC SPC SPC SPC SPC SPC C-j
+C-j Hoge SPC SPC Fuga SPC SPC Ka C-g C-g a DEL C-l ab C-j C-g Kanji SPC SPC SPC SPC SPC x C-g C-g C-g

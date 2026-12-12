@@ -25,7 +25,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ddskk_ime_ipc_client::{Client, discovery};
-use ddskk_ime_protocol::{CandidateList, Effect, KeyEvent, NamedKey, RequestBody, Response};
+use ddskk_ime_protocol::{
+    CandidateList, Effect, KeyEvent, NamedKey, Registration, RequestBody, Response,
+};
 use ddskk_ime_routing::{Action, Connection, Event, State, update};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -172,6 +174,7 @@ struct Document {
     text: String,
     preedit: String,
     candidates: Option<CandidateList>,
+    registration: Option<Registration>,
 }
 
 impl Document {
@@ -183,6 +186,8 @@ impl Document {
                 Effect::ClearPreedit => self.preedit.clear(),
                 Effect::ShowCandidates(list) => self.candidates = Some(list.clone()),
                 Effect::HideCandidates => self.candidates = None,
+                Effect::ShowRegistration(r) => self.registration = Some(r.clone()),
+                Effect::HideRegistration => self.registration = None,
             }
         }
     }
@@ -219,6 +224,10 @@ fn describe(label: &str, taken: bool, response: Option<&Response>) -> String {
             Effect::ClearPreedit => {}
             Effect::ShowCandidates(list) => out += &format!(" list=[{}]", show_list(list)),
             Effect::HideCandidates => out += " list=closed",
+            Effect::ShowRegistration(r) => {
+                out += &format!(" registration=[{}]", show_registration(r))
+            }
+            Effect::HideRegistration => out += " registration=closed",
         }
     }
     if let Some(w) = &response.warning {
@@ -238,6 +247,18 @@ fn show_list(list: &CandidateList) -> String {
         if list.more { "+" } else { "" }
     ));
     out.join(" ")
+}
+
+/// `[辞書登録] かんじ: 感|じ`: the caret shown as `|`.
+fn show_registration(r: &Registration) -> String {
+    let text: Vec<u16> = r.text.encode_utf16().collect();
+    let at = (r.cursor as usize).min(text.len());
+    format!(
+        "{}{}|{}",
+        r.prompt,
+        String::from_utf16_lossy(&text[..at]),
+        String::from_utf16_lossy(&text[at..])
+    )
 }
 
 /// The CLI's stand-in for the TSF frontend.
@@ -308,6 +329,9 @@ impl Session {
             "document: {:?}  preedit: {:?}",
             self.doc.text, self.doc.preedit
         );
+        if let Some(r) = &self.doc.registration {
+            print!("  registration: {}", show_registration(r));
+        }
         match &self.doc.candidates {
             Some(list) => println!("  list: {}", show_list(list)),
             None => println!(),

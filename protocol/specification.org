@@ -53,8 +53,12 @@ effects:
 - ={"type":"clear_preedit"}=
 - ={"type":"show_candidates","keys":["A","S"],"items":["寛治","莞爾"],"rest":1,"more":true}= 候補一覧（1ページ分）を出す、または差し替える。items[i] は keys[i] で選ぶ。rest はこのページより後に見つかっている候補の数、more はさらに探せば増えうるか
 - ={"type":"hide_candidates"}= 候補一覧を閉じる（前の応答で出ていた一覧がなくなったとき）
+- ={"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3}= DDSKKの辞書登録（ミニバッファの代わり）を出す、または更新する。cursor は text の中の UTF-16 code unit。入れ子の登録では prompt が =[[辞書登録]]= になり、一番内側だけを出す
+- ={"type":"hide_registration"}= 辞書登録を閉じる
 
-commit は常に preedit より前に来る（1キーで確定と次の未確定が同時に起きる）。候補一覧の effect は最後に来る。
+commit は常に preedit より前に来る（1キーで確定と次の未確定が同時に起きる）。辞書登録、候補一覧の effect はその後に来る。
+
+辞書登録の間、キーはすべて登録欄に入る（composing は true）。RET は未確定を確定して登録を終え、入力中のものがなければ C-g で登録をやめる。preedit は登録に入る前のまま。focus 喪失・reset では登録も取消す。
 
 候補一覧の間、未確定文字列は DDSKK と同じく =▼= だけになる。一覧の間に届いたキーはすべてエンジンが受け取る（選択キー・SPC・x・C-g 以外は何もしない）。focus 喪失・reset・切断でフロントエンドは一覧も閉じる。
 

@@ -238,6 +238,16 @@ For `emacs --batch'.  Prints the port to standard error."
             `((type . "set_preedit") (text . ,preedit)
               (cursor . ,(plist-get result :cursor))))
           effects)
+    (let ((registration (plist-get result :registration)))
+      (cond
+       (registration
+        (push `((type . "show_registration")
+                (prompt . ,(plist-get registration :prompt))
+                (text . ,(plist-get registration :text))
+                (cursor . ,(plist-get registration :cursor)))
+              effects))
+       ((plist-get result :hide-registration)
+        (push '((type . "hide_registration")) effects))))
     (let ((list (plist-get result :candidates)))
       (cond
        (list

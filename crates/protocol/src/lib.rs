@@ -180,6 +180,20 @@ pub enum Effect {
     ShowCandidates(CandidateList),
     /// Close the candidate list.
     HideCandidates,
+    /// Show (or update) the dictionary registration being typed.
+    ShowRegistration(Registration),
+    /// Close the dictionary registration.
+    HideRegistration,
+}
+
+/// DDSKK's dictionary registration, shown in place of its minibuffer:
+/// `prompt` (`[辞書登録] かんじ: `) then `text` with the caret at
+/// `cursor` (UTF-16 code units into `text`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Registration {
+    pub prompt: String,
+    pub text: String,
+    pub cursor: u32,
 }
 
 /// One page of DDSKK's candidate list: `items[i]` is chosen with
@@ -360,6 +374,26 @@ mod tests {
                     more: true,
                 }),
                 Effect::HideCandidates
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_registration_effects() {
+        let r = decode_response(
+            r#"{"v":1,"id":9,"ok":true,"effects":[{"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3},{"type":"hide_registration"}]}"#
+                .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(
+            r.effects,
+            vec![
+                Effect::ShowRegistration(Registration {
+                    prompt: "[辞書登録] ほげ: ".into(),
+                    text: "▼漢字".into(),
+                    cursor: 3,
+                }),
+                Effect::HideRegistration
             ]
         );
     }

@@ -219,15 +219,16 @@ after all commits and pass-through keys."
       (should (= (plist-get list :rest) 1)))
     (should (equal (car (ddskk-engine-test--run "SPC a" c)) "カンジ"))))
 
-(ert-deftest ddskk-engine-candidate-list-exhausted-is-cancelled ()
-  ;; 最後のページで SPC を押すと DDSKK は辞書登録に入る。未対応なので取消す。
-  (pcase-let ((`(,text ,last ,_)
-               (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " SPC SPC"))))
-    (should (equal text ""))
-    (should (eq (plist-get last :error) 'interaction-unsupported))
-    (should (equal (plist-get last :preedit) ""))
-    (should (plist-get last :hide-candidates))
-    (should (eq (plist-get last :mode) 'hiragana))))
+(ert-deftest ddskk-engine-candidate-list-exhausted-registers ()
+  ;; 最後のページで SPC を押すと DDSKK と同じく辞書登録に入る。何も登録
+  ;; せずに C-g で戻ると、最後に見せたページに戻る。
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (let ((last (cadr (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " SPC SPC") c))))
+      (should (equal (plist-get (plist-get last :registration) :prompt) "[辞書登録] かんじ: "))
+      (should (plist-get last :hide-candidates)))
+    (let ((last (cadr (ddskk-engine-test--run "C-g" c))))
+      (should (plist-get last :hide-registration))
+      (should (equal (plist-get (plist-get last :candidates) :items) '("カンジ"))))))
 
 (ert-deftest ddskk-engine-candidate-list-cancelled-by-focus ()
   (let ((c (ddskk-engine-test--fresh-context)))
@@ -238,17 +239,83 @@ after all commits and pass-through keys."
     (ddskk-engine-focus c t)
     (should (equal (car (ddskk-engine-test--run "Kanji SPC C-j" c)) "漢字"))))
 
-(ert-deftest ddskk-engine-registration-is-cancelled ()
-  ;; 候補（skk-search-katakana によるホゲ）を使い切ると辞書登録（ミニバッファ）
-  ;; に入る。未対応なので取消す。
-  (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "C-j Hoge SPC SPC")))
-    (should (eq (plist-get last :error) 'interaction-unsupported))
-    (should (equal (plist-get last :preedit) ""))
-    (should (equal text ""))))
+(defun ddskk-engine-test--registration (result)
+  "Return (PROMPT TEXT CURSOR) of the registration in RESULT, or nil."
+  (when-let* ((r (plist-get result :registration)))
+    (list (plist-get r :prompt) (plist-get r :text) (plist-get r :cursor))))
 
-(ert-deftest ddskk-engine-usable-after-cancel ()
+(ert-deftest ddskk-engine-registration ()
+  ;; 候補（skk-search-katakana によるホゲ）を使い切ると辞書登録。登録欄では
+  ;; 普通に変換でき、RET で未確定を確定して登録する。登録した語で確定する。
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (let ((last (cadr (ddskk-engine-test--run "C-j Hoge SPC SPC" c))))
+      (should (equal (ddskk-engine-test--registration last)
+                     '("[辞書登録] ほげ: " "" 0)))
+      (should (plist-get last :composing))
+      (should (plist-get last :handled)))
+    (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "Kanji SPC" c)))
+      (should (equal text ""))
+      (should (equal (ddskk-engine-test--registration last)
+                     '("[辞書登録] ほげ: " "▼漢字" 3))))
+    (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "RET" c)))
+      (should (equal text "漢字"))
+      (should (null (plist-get last :registration)))
+      (should (plist-get last :hide-registration))
+      (should (not (plist-get last :composing))))
+    ;; 登録した語は次から先頭の候補になる。
+    (should (equal (plist-get (cadr (ddskk-engine-test--run "Hoge SPC" c)) :preedit)
+                   "▼漢字"))))
+
+(ert-deftest ddskk-engine-registration-ret-commits-romaji-conversion ()
+  ;; ▽ のまま RET でも、その読みで登録する（ミニバッファの DDSKK と同じ）。
+  (pcase-let ((`(,text ,_ ,_) (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga RET")))
+    (should (equal text "ふが"))))
+
+(ert-deftest ddskk-engine-registration-quit ()
+  ;; 何も入力せずに C-g で、登録に入る前の候補（▼ホゲ）に戻る。
   (let ((c (ddskk-engine-test--fresh-context)))
     (ddskk-engine-test--run "C-j Hoge SPC SPC" c)
+    ;; 入力中の C-g は DDSKK の取消（登録は続く）。
+    (should (equal (ddskk-engine-test--registration
+                    (cadr (ddskk-engine-test--run "Ka C-g" c)))
+                   '("[辞書登録] ほげ: " "" 0)))
+    (let ((last (cadr (ddskk-engine-test--run "C-g" c))))
+      (should (equal (plist-get last :preedit) "▼ホゲ"))
+      (should (plist-get last :hide-registration)))))
+
+(ert-deftest ddskk-engine-registration-nested ()
+  ;; 登録欄での変換が尽きると、さらに登録に入る。
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (should (equal (car (ddskk-engine-test--registration
+                         (cadr (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga SPC SPC" c))))
+                   "[[辞書登録]] ふが: "))
+    (should (equal (ddskk-engine-test--registration
+                    (cadr (ddskk-engine-test--run "Kanji SPC RET" c)))
+                   '("[辞書登録] ほげ: " "漢字" 2)))
+    (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "RET" c)))
+      (should (equal text "漢字"))
+      (should (null (plist-get last :registration))))
+    (should (equal (plist-get (cadr (ddskk-engine-test--run "Fuga SPC" c)) :preedit)
+                   "▼漢字"))))
+
+(ert-deftest ddskk-engine-registration-cancelled-by-focus ()
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga SPC SPC Ka" c)
+    (let ((r (ddskk-engine-focus c nil)))
+      (should (equal (plist-get r :preedit) ""))
+      (should (null (plist-get r :registration)))
+      (should (plist-get r :hide-registration)))
+    (should (null ddskk-engine--registrations))
+    (ddskk-engine-focus c t)
+    (should (equal (car (ddskk-engine-test--run "Kanji SPC C-j" c)) "漢字"))))
+
+(ert-deftest ddskk-engine-unsupported-interaction-is-cancelled ()
+  ;; ▼ で X（辞書から削除）は確認を求める。未対応なので取消す。
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "C-j Kanji SPC X" c)))
+      (should (eq (plist-get last :error) 'interaction-unsupported))
+      (should (equal (plist-get last :preedit) ""))
+      (should (equal text "")))
     (should (equal (car (ddskk-engine-test--run "Kanji SPC C-j" c)) "漢字"))))
 
 (ert-deftest ddskk-engine-global-mode-and-focus ()

@@ -184,6 +184,28 @@
       (delete-process c)
       (ddskk-server-stop))))
 
+(ert-deftest ddskk-server-registration ()
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (ddskk-server-test--hello c)
+          (ddskk-server-test--req c :op "open" :context "a")
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (let ((r (car (last (ddskk-server-test--type c "a" "C-j Hoge SPC SPC a")))))
+            ;; 元の文書には登録に入る前の候補が残る（Emacs の DDSKK と同じ）。
+            (should (equal (alist-get 'effects r)
+                           '(((type . "set_preedit") (text . "▼ホゲ") (cursor . 3))
+                             ((type . "show_registration") (prompt . "[辞書登録] ほげ: ")
+                              (text . "あ") (cursor . 1)))))
+            (should (eq (alist-get 'composing r) t)))
+          ;; 入力中のものがなければ、C-g で登録をやめる（学習させない）。
+          (let ((r (car (last (ddskk-server-test--type c "a" "C-g")))))
+            (should (equal (alist-get 'effects r)
+                           '(((type . "set_preedit") (text . "▼ホゲ") (cursor . 3))
+                             ((type . "hide_registration")))))))
+      (delete-process c)
+      (ddskk-server-stop))))
+
 (ert-deftest ddskk-server-generation ()
   (let ((c (ddskk-server-test--connect)))
     (unwind-protect

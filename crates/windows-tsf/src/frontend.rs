@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use ddskk_ime_ipc_client::Client;
 use ddskk_ime_protocol::{
-    CandidateList, Effect, InputMode, KeyEvent, KeyKind, RequestBody, Response,
+    CandidateList, Effect, InputMode, KeyEvent, KeyKind, Registration, RequestBody, Response,
 };
 use ddskk_ime_routing::{Action, Connection, Event, KeyClass, State, update};
 
@@ -68,6 +68,10 @@ pub enum DocOp {
     /// Show (or replace) the candidate list next to the composition.
     ShowCandidates(CandidateList),
     HideCandidates,
+    /// Show (or update) the dictionary registration next to the
+    /// composition.
+    ShowRegistration(Registration),
+    HideRegistration,
 }
 
 impl From<Effect> for DocOp {
@@ -78,6 +82,8 @@ impl From<Effect> for DocOp {
             Effect::ClearPreedit => DocOp::EndComposition,
             Effect::ShowCandidates(list) => DocOp::ShowCandidates(list),
             Effect::HideCandidates => DocOp::HideCandidates,
+            Effect::ShowRegistration(r) => DocOp::ShowRegistration(r),
+            Effect::HideRegistration => DocOp::HideRegistration,
         }
     }
 }

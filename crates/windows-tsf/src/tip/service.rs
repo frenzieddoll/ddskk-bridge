@@ -21,11 +21,11 @@ use windows::Win32::UI::TextServices::{
 };
 use windows_core::{BOOL, ComObject, GUID, IUnknownImpl, Interface, Ref, Result, implement};
 
-use super::candidates;
 use super::connector::ServerConnector;
 use super::edit::{ApplyOps, CompositionSlot};
 use super::keys::key_event;
 use super::langbar::{ModeButton, as_item};
+use super::panel;
 use super::{ApartmentBound, DllRef, guard};
 use crate::frontend::{DocOp, Frontend};
 
@@ -167,7 +167,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
             // End the composition while the client id is still valid.
             let ops = self.frontend().set_enabled(false);
             let _ = self.apply(ops, None);
-            candidates::destroy();
+            panel::destroy();
             self.state.composition.borrow_mut().take();
             if let Some(thread_mgr) = self.state.thread_mgr.borrow_mut().take() {
                 // SAFETY: undoes the advises of ActivateEx.
@@ -258,7 +258,7 @@ impl ITfCompositionSink_Impl for TextService_Impl {
         guard(|| {
             // We only own one composition at a time; it is gone now.
             self.state.composition.borrow_mut().take();
-            candidates::hide();
+            panel::hide();
             self.state.terminated.set(true);
             // The application ends the composition itself, e.g. when the
             // focus moves, before our own cancel arrives. Its text (▽...)

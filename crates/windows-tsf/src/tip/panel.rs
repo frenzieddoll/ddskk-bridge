@@ -1,13 +1,18 @@
-//! The candidate list window: DDSKK's list shown below the composition,
-//! one candidate per line (`A:寛治`) and the number left (`[残り 1+]`),
-//! like DDSKK's tooltip. Selection stays on the keyboard, as in DDSKK.
+//! The window below the composition that stands in for DDSKK's echo
+//! area and minibuffer:
 //!
-//! One window per thread, created on first use. It never takes the
-//! focus, so the application keeps receiving keys.
+//! * the dictionary registration being typed, `[辞書登録] かんじ: 感じ|`,
+//!   on the first line, with a caret;
+//! * the candidate list, one candidate per line (`A:寛治`) and the number
+//!   left (`[残り 1+]`), like DDSKK's tooltip.
+//!
+//! Everything stays on the keyboard, as in DDSKK. One window per thread,
+//! created on first use. It never takes the focus, so the application
+//! keeps receiving keys.
 
 use std::cell::RefCell;
 
-use ddskk_ime_protocol::CandidateList;
+use ddskk_ime_protocol::{CandidateList, Registration};
 use windows::Win32::Foundation::{
     ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
@@ -30,20 +35,31 @@ use windows_core::{PCWSTR, Result, w};
 
 use super::module;
 
-const CLASS: PCWSTR = w!("DdskkImeCandidates");
+const CLASS: PCWSTR = w!("DdskkImePanel");
 
 /// Space around the text, in pixels.
 const PADDING: i32 = 4;
 
+/// Width of the registration caret, in pixels.
+const CARET_WIDTH: i32 = 2;
+
 struct Line {
-    /// The selection key (`A`), drawn dimmed; empty for the last line.
+    /// Drawn dimmed: a selection key (`A:`) or the registration prompt.
     key: Vec<u16>,
     text: Vec<u16>,
+    /// The text starts in the column shared by the candidates.
+    aligned: bool,
+    /// Caret position in `text` (UTF-16 units), for the registration.
+    caret: Option<usize>,
 }
 
 struct Window {
     hwnd: HWND,
     font: HFONT,
+    registration: Option<Registration>,
+    list: Option<CandidateList>,
+    /// Where the window was last placed, for updates that do not know.
+    anchor: Option<RECT>,
     lines: Vec<Line>,
     line_height: i32,
     key_width: i32,
@@ -57,45 +73,98 @@ fn utf16(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
-fn lines(list: &CandidateList) -> Vec<Line> {
-    let mut lines: Vec<Line> = list
-        .keys
-        .iter()
-        .zip(&list.items)
-        .map(|(key, item)| Line {
+fn lines(registration: Option<&Registration>, list: Option<&CandidateList>) -> Vec<Line> {
+    let mut lines = Vec::new();
+    if let Some(r) = registration {
+        let text = utf16(&r.text);
+        lines.push(Line {
+            key: utf16(&r.prompt),
+            caret: Some((r.cursor as usize).min(text.len())),
+            text,
+            aligned: false,
+        });
+    }
+    if let Some(list) = list {
+        lines.extend(list.keys.iter().zip(&list.items).map(|(key, item)| Line {
             key: utf16(&format!("{key}:")),
             text: utf16(item),
-        })
-        .collect();
-    lines.push(Line {
-        key: Vec::new(),
-        text: utf16(&format!(
-            "[残り {}{}]",
-            list.rest,
-            if list.more { "+" } else { "" }
-        )),
-    });
+            aligned: true,
+            caret: None,
+        }));
+        lines.push(Line {
+            key: utf16(&format!(
+                "[残り {}{}]",
+                list.rest,
+                if list.more { "+" } else { "" }
+            )),
+            text: Vec::new(),
+            aligned: false,
+            caret: None,
+        });
+    }
     lines
 }
 
 /// Show `list` below `anchor` (the composition, in screen coordinates),
 /// or below the caret when the application cannot tell where the
 /// composition is.
-pub fn show(list: &CandidateList, anchor: Option<RECT>) -> Result<()> {
-    let anchor = anchor.or_else(caret_rect);
-    let (hwnd, width, height) = WINDOW.with(|cell| -> Result<_> {
+pub fn show_candidates(list: &CandidateList, anchor: Option<RECT>) -> Result<()> {
+    update(Some(anchor), |w| w.list = Some(list.clone()))
+}
+
+pub fn hide_candidates() -> Result<()> {
+    update(None, |w| w.list = None)
+}
+
+/// Show the dictionary registration being typed; see [`show_candidates`].
+pub fn show_registration(registration: &Registration, anchor: Option<RECT>) -> Result<()> {
+    update(Some(anchor), |w| {
+        w.registration = Some(registration.clone())
+    })
+}
+
+pub fn hide_registration() -> Result<()> {
+    update(None, |w| w.registration = None)
+}
+
+/// Change what the window shows and place it again: below `anchor` if
+/// given (`Some(None)`: the application did not say where), otherwise
+/// where it was.
+fn update(anchor: Option<Option<RECT>>, change: impl FnOnce(&mut Window)) -> Result<()> {
+    let anchor = anchor.map(|a| a.or_else(caret_rect));
+    let shown = WINDOW.with(|cell| -> Result<_> {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
+            if anchor.is_none() {
+                return Ok(None); // nothing to hide
+            }
             // SAFETY: plain window creation on this thread.
             *slot = Some(unsafe { create()? });
         }
         let window = slot.as_mut().expect("created above");
-        window.lines = lines(list);
+        change(window);
+        if let Some(anchor) = anchor {
+            window.anchor = anchor;
+        }
+        window.lines = lines(window.registration.as_ref(), window.list.as_ref());
+        if window.lines.is_empty() {
+            return Ok(Some((window.hwnd, None)));
+        }
         // SAFETY: the window and font are alive; measuring sends no
         // message to the window.
-        let (width, height) = unsafe { measure(window) };
-        Ok((window.hwnd, width, height))
+        let size = unsafe { measure(window) };
+        Ok(Some((window.hwnd, Some((window.anchor, size)))))
     })?;
+    let Some((hwnd, placement)) = shown else {
+        return Ok(());
+    };
+    let Some((anchor, (width, height))) = placement else {
+        // SAFETY: `hwnd` is our window.
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+        return Ok(());
+    };
     // SAFETY: `hwnd` is our window; no borrow of WINDOW is held while
     // the calls below send messages to it.
     unsafe {
@@ -114,13 +183,12 @@ pub fn show(list: &CandidateList, anchor: Option<RECT>) -> Result<()> {
     Ok(())
 }
 
+/// Close the registration and the candidate list.
 pub fn hide() {
-    if let Some(hwnd) = WINDOW.with(|cell| cell.borrow().as_ref().map(|w| w.hwnd)) {
-        // SAFETY: `hwnd` is our window.
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_HIDE);
-        }
-    }
+    let _ = update(None, |w| {
+        w.registration = None;
+        w.list = None;
+    });
 }
 
 /// Destroy this thread's window (when the text service is deactivated).
@@ -194,6 +262,9 @@ unsafe fn create() -> Result<Window> {
         Ok(Window {
             hwnd,
             font,
+            registration: None,
+            list: None,
+            anchor: None,
             lines: Vec::new(),
             line_height: 0,
             key_width: 0,
@@ -215,6 +286,7 @@ unsafe fn measure(window: &mut Window) -> (i32, i32) {
         let key_width = window
             .lines
             .iter()
+            .filter(|l| l.aligned)
             .map(|l| width_of(&l.key).cx)
             .max()
             .unwrap_or(0);
@@ -223,11 +295,13 @@ unsafe fn measure(window: &mut Window) -> (i32, i32) {
             .lines
             .iter()
             .map(|l| {
-                if l.key.is_empty() {
-                    width_of(&l.text).cx
+                let key = if l.aligned {
+                    key_width
                 } else {
-                    key_width + width_of(&l.text).cx
-                }
+                    width_of(&l.key).cx
+                };
+                // Room for the caret after the last character.
+                key + width_of(&l.text).cx + CARET_WIDTH
             })
             .max()
             .unwrap_or(0);
@@ -335,16 +409,32 @@ unsafe fn draw(dc: HDC, window: &Window, area: &RECT) {
         SetBkMode(dc, TRANSPARENT);
         let text_color = windows::Win32::Foundation::COLORREF(GetSysColor(COLOR_WINDOWTEXT));
         let key_color = windows::Win32::Foundation::COLORREF(GetSysColor(COLOR_GRAYTEXT));
+        let width_of = |text: &[u16]| {
+            let mut size = Default::default();
+            let _ = GetTextExtentPoint32W(dc, text, &mut size);
+            size.cx
+        };
         for (i, line) in window.lines.iter().enumerate() {
             let y = PADDING + i as i32 * line_height;
-            if line.key.is_empty() {
-                SetTextColor(dc, key_color);
-                let _ = TextOutW(dc, PADDING, y, &line.text);
-            } else {
-                SetTextColor(dc, key_color);
-                let _ = TextOutW(dc, PADDING, y, &line.key);
-                SetTextColor(dc, text_color);
-                let _ = TextOutW(dc, PADDING + key_width, y, &line.text);
+            SetTextColor(dc, key_color);
+            let _ = TextOutW(dc, PADDING, y, &line.key);
+            let x = PADDING
+                + if line.aligned {
+                    key_width
+                } else {
+                    width_of(&line.key)
+                };
+            SetTextColor(dc, text_color);
+            let _ = TextOutW(dc, x, y, &line.text);
+            if let Some(caret) = line.caret {
+                let left = x + width_of(&line.text[..caret]);
+                let bar = RECT {
+                    left,
+                    top: y,
+                    right: left + CARET_WIDTH,
+                    bottom: y + line_height,
+                };
+                FillRect(dc, &bar, GetSysColorBrush(COLOR_WINDOWTEXT));
             }
         }
         SelectObject(dc, old);
@@ -380,12 +470,34 @@ mod tests {
             rest: 1,
             more: true,
         };
-        let lines = lines(&list);
+        let lines = lines(None, Some(&list));
         assert_eq!(lines.len(), 3);
         assert_eq!(String::from_utf16_lossy(&lines[0].key), "A:");
         assert_eq!(String::from_utf16_lossy(&lines[1].text), "莞爾");
-        assert!(lines[2].key.is_empty());
-        assert_eq!(String::from_utf16_lossy(&lines[2].text), "[残り 1+]");
+        assert!(lines[1].aligned);
+        assert!(!lines[2].aligned);
+        assert_eq!(String::from_utf16_lossy(&lines[2].key), "[残り 1+]");
+    }
+
+    #[test]
+    fn registration_comes_first_with_a_caret() {
+        let registration = Registration {
+            prompt: "[辞書登録] ほげ: ".into(),
+            text: "▼漢字".into(),
+            cursor: 9, // past the end: clamped
+        };
+        let list = CandidateList {
+            keys: vec!["A".into()],
+            items: vec!["寛治".into()],
+            rest: 0,
+            more: false,
+        };
+        let lines = lines(Some(&registration), Some(&list));
+        assert_eq!(lines.len(), 3);
+        assert_eq!(String::from_utf16_lossy(&lines[0].key), "[辞書登録] ほげ: ");
+        assert_eq!(lines[0].caret, Some(3));
+        assert!(!lines[0].aligned);
+        assert_eq!(String::from_utf16_lossy(&lines[1].text), "寛治");
     }
 
     #[test]
@@ -403,7 +515,7 @@ mod tests {
             right: 140,
             bottom: 120,
         };
-        show(&list, Some(anchor)).unwrap();
+        show_candidates(&list, Some(anchor)).unwrap();
         let hwnd = WINDOW.with(|c| c.borrow().as_ref().unwrap().hwnd);
         let mut rect = RECT::default();
         // SAFETY: our window, alive until destroy().
@@ -413,6 +525,15 @@ mod tests {
         }
         assert_eq!((rect.left, rect.top), (100, 122)); // just below
         assert!(rect.right > rect.left && rect.bottom > rect.top);
+        let registration = Registration {
+            prompt: "[辞書登録] ほげ: ".into(),
+            text: String::new(),
+            cursor: 0,
+        };
+        show_registration(&registration, None).unwrap();
+        hide_candidates().unwrap();
+        // SAFETY: as above.
+        assert!(unsafe { IsWindowVisible(hwnd) }.as_bool());
         hide();
         // SAFETY: as above.
         assert!(!unsafe { IsWindowVisible(hwnd) }.as_bool());

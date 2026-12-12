@@ -17,7 +17,7 @@ use windows::Win32::UI::TextServices::{
 };
 use windows_core::{BOOL, Interface, Result, implement};
 
-use super::{ApartmentBound, candidates, guard, wide};
+use super::{ApartmentBound, guard, panel, wide};
 use crate::frontend::DocOp;
 
 /// The composition the text service owns, and the context it lives in.
@@ -80,12 +80,15 @@ impl Inner {
             DocOp::ShowCandidates(list) => {
                 // SAFETY: see DoEditSession.
                 let anchor = unsafe { self.composition_rect(ec) };
-                return candidates::show(list, anchor);
+                return panel::show_candidates(list, anchor);
             }
-            DocOp::HideCandidates => {
-                candidates::hide();
-                return Ok(());
+            DocOp::HideCandidates => return panel::hide_candidates(),
+            DocOp::ShowRegistration(registration) => {
+                // SAFETY: see DoEditSession.
+                let anchor = unsafe { self.composition_rect(ec) };
+                return panel::show_registration(registration, anchor);
             }
+            DocOp::HideRegistration => return panel::hide_registration(),
             _ => {}
         }
         // The slot is never borrowed across a COM call, so a sink called
@@ -129,14 +132,17 @@ impl Inner {
                     *self.slot.borrow_mut() = Some(c);
                 }
                 DocOp::EndComposition => {
-                    candidates::hide();
+                    panel::hide();
                     if let Some(c) = current {
                         let range = c.composition.GetRange()?;
                         range.SetText(ec, 0, &[])?;
                         c.composition.EndComposition(ec)?;
                     }
                 }
-                DocOp::ShowCandidates(_) | DocOp::HideCandidates => unreachable!(),
+                DocOp::ShowCandidates(_)
+                | DocOp::HideCandidates
+                | DocOp::ShowRegistration(_)
+                | DocOp::HideRegistration => unreachable!(),
             }
         }
         Ok(())
