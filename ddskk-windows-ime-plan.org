@@ -463,7 +463,7 @@ fn update(state: State, event: Event) -> (State, Vec<Action>) {
 - [X] 日本語入力プロファイルの登録・解除を実装する（COMはHKLM、TSFは日本語プロファイルとキーボードTIP・Immersive・Systrayのカテゴリ。セキュアモードは宣言しない）。installer/install.ps1で登録・解除する。
 - [X] Activate/Deactivate、sink登録解除を実装する。
 - [X] 固定のテストキーでメモ帳へ固定文字列をEdit Session経由で挿入する（テストキーCtrl+J、文字列「DDSKK 漢字テスト」。Windows 11のメモ帳で確認）。
-- [ ] IME切替、アプリ終了、アンインストール後も通常IMEが利用できることを確認する（Win+SpaceでMicrosoft IMEへ戻れることは確認済み。アンインストールは未確認）。
+- [X] IME切替、アプリ終了、アンインストール後も通常IMEが利用できることを確認する（Win+SpaceでMicrosoft IMEへ戻れること、アンインストール後に元のIMEで入力でき、再インストールできることを実機で確認。使用中のDLLはサインアウト後に消える。TSFが残す空のレジストリキーもアンインストールで消す）。
 判明した点: windows-rs 0.101はCOM実装にSend + Syncを要求する。TIPはapartment-threadedでUIスレッドからしか呼ばれないので、状態を ApartmentBound（作成スレッド以外からの参照をdebugビルドで検出）に包む。panicはCOMメソッドごとにcatch_unwindでE_UNEXPECTEDに変換する。
 終了条件: WindowsのIME一覧に現れ、選択して固定文字列を入力でき、安全に登録解除できる。
 Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
