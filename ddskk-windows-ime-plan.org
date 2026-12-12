@@ -226,6 +226,12 @@ DDSKKの辞書登録はミニバッファで再帰的に入力する仕組みの
 
 init.el のうち isearch 用フック、find-file-hook による latin モード化、C-x j / C-\ のキー、EXWM/fcitx-skk 用のキー変換はIMEでは使わない。
 
+*** 個人設定の分離（2026-12-13）
+- lisp/ddskk-ime-init.el（配布物）には IME として必要な設定だけを置く：DDSKKと辞書の置き場所、skk-large-jisyo の文字コード、skk-inhibit-ja-dic-search、skk-server-host nil、C-j（基本規則 skk-rom-kana-base-rule-list の skk-kakutei を ddskk-ime-hiragana-set に置き換え。個人設定で skk-rom-kana-rule-list を書き換えても消えない）、C-l、初回の辞書ファイル作成。
+- 個人の設定（上表のローマ字規則・動作・変換タイミング・辞書の文字コード判定・入力の正規化・skk-initial-search-jisyo）は DDSKK 標準の skk-init-file、つまり ~/.ddskk-ime/user/init に書く。DDSKK が最初の skk-mode 起動時、ローマ字規則を組み立てる前に読み込む。作者の設定を examples/user-init.el に置き、テスト用 HOME もこれを使う。
+- 設定変更のフロントエンド（設定画面）は持たない。設定は init（と必要なら ddskk-ime-init.el）を編集し、常駐Emacsを再起動して反映する。
+- record（統計）は Emacs 終了時（kill-emacs-hook）にだけ書かれるので、強制終了される常駐Emacsでは書かれない。study（skk-study）は使っていない。候補の順番の学習は個人辞書そのものに入り、更新の3秒後に保存される。record を残すかは未決（残すならランチャーが Emacs を正常終了させる必要がある）。
+
 *** 方針
 - 辞書の置き場所・文字コード・ファイル名は、サーバー用設定ファイルで通常のDDSKKと同じ変数（skk-user-directory、skk-jisyo、skk-large-jisyo等）を設定して決める。本プロジェクト独自の辞書設定は設けない。Rust側・ランチャー・IPCは辞書パスを知らない、扱わない。
 - 上表の設定がサーバー用Emacsで同じ結果になることを回帰テストで確認する。標準DDSKKの挙動と独自設定を混同しない。
@@ -510,6 +516,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 - [ ] 保護入力欄、アクセス権限、COM寿命、IPCエラーのテストを整備する。
 - [ ] ランチャー（遅延起動・単一起動・再起動）、登録解除、アンインストーラーを作成する。
 - [ ] x86/ARM64の必要性を評価し、対応する場合は各バイナリでテストする。
+- [ ] 配布用の専用Emacsを用意する（2026-12-13の方針）。DDSKKサーバーとして不要なGUIやElispライブラリを落として軽くする。利用者がEmacsを別途入れなくてよい形にする。
 - [ ] CI、配布手順、バージョン固定、GPLのライセンス表示とソース公開を整備する。
 終了条件: 対応範囲・測定結果・既知の制約を明記して配布できる。
 

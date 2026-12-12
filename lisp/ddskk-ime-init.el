@@ -6,8 +6,15 @@
 ;;; Commentary:
 
 ;; IME 専用 Emacs（emacs -Q ... -l ddskk-ime-init.el）が読み込む DDSKK 設定。
-;; ~/.emacs.d/init.el の `leaf ddskk' を素の setq 等で書き直したもの。
-;; 変数は通常の DDSKK 設定と同じで、本プロジェクト独自の辞書設定は持たない。
+;; ここには IME として必要な設定だけを置く。変数は通常の DDSKK 設定と同じで、
+;; 本プロジェクト独自の設定形式は持たない。
+;;
+;; 個人の設定（ローマ字規則、変換の挙動、辞書の追加など）は DDSKK 標準の
+;; `skk-init-file'、つまり ~/.ddskk-ime/user/init に、通常の DDSKK と同じ
+;; 書き方で書く。DDSKK が最初の skk-mode 起動時（ローマ字規則を組み立てる前）
+;; に読み込む。書き換えたら常駐 Emacs を再起動する（ランチャーを再起動するか、
+;; タスクマネージャーで emacs.exe を終了して C-j）。設定画面は設けない。
+;; 例: examples/user-init.el
 ;;
 ;; 通常の Emacs との違い:
 ;; - skk-user-directory をサーバー専用にする。ユーザー辞書・バックアップ・
@@ -45,64 +52,6 @@
 ;; 設定した場合は、DDSKK がそちらを使う。
 (setq skk-server-host nil)
 
-;;;; 辞書
-
-;; init.el と同じく、ユーザー辞書を最初に検索する辞書にも指定する。
-(setq skk-initial-search-jisyo
-      (expand-file-name "jisyo" skk-user-directory))
-
-;;;; 基本動作
-
-(setq skk-egg-like-newline               t
-      skk-delete-implies-kakutei         t
-      skk-henkan-strict-okuri-precedence t
-      skk-search-katakana                t)
-
-;;;; 変換タイミング
-
-(setq skk-process-okuri-early nil
-      skk-kakutei-early       t
-      skk-auto-okuri-process  nil)
-
-;;;; ローマ字変換ルール
-
-(setq skk-rom-kana-rule-list
-      '(;; 撥音・促音
-        ("hh" "h" ("ッ" . "っ"))
-        ("mm" "m" ("ン" . "ん"))
-        ("ll" nil "っ")
-        ("xn" nil "ん")
-        ("xx" nil "っ")
-
-        ;; 半角記号
-        ("z," nil ",")
-        ("z." nil ".")
-        ("z[" nil "[")
-        ("z]" nil "]")
-        ("z-" nil "-")
-
-        ;; 句読点・記号
-        ("!"  nil "!")
-        ("."  nil "。")
-        (","  nil "、")
-        (":"  nil ":")
-        (";"  nil ";")
-        ("?"  nil "?")
-        ("@"  nil "@")
-        ("\\" nil "\\")
-
-        ;; 小書き文字
-        ("la" nil "ぁ")
-        ("li" nil "ぃ")
-        ("lu" nil "ぅ")
-        ("le" nil "ぇ")
-        ("lo" nil "ぉ")
-
-        ;; C-j（skk-kakutei-key）。DDSKK 標準の (skk-kakutei-key nil skk-kakutei)
-        ;; を置き換える。日本語モードの C-j はキーマップではなくこの規則で処理
-        ;; されるため、global-set-key だけでは効かない。
-        ("\C-j" nil ddskk-ime-hiragana-set)))
-
 ;;;; DDSKK の読み込み
 
 (add-to-list 'load-path ddskk-ime-ddskk-directory)
@@ -130,8 +79,7 @@
 
 ;;;; 入力モードの切り替え
 
-;; init.el の my/skk-hiragana-set は skk-toggle-kana を呼ぶが、固定した
-;; DDSKK には存在しない（init.el でも C-j は規則に隠されて呼ばれていない）。
+;; C-j は「確定し、カタカナならひらがなへ」。
 (defun ddskk-ime-hiragana-set (&optional _arg)
   "Commit conversion; in katakana mode, also switch to hiragana mode."
   (interactive "P")
@@ -139,55 +87,25 @@
   (when skk-katakana
     (skk-j-mode-on)))
 
+;; 日本語モードの C-j はキーマップではなく DDSKK 標準のローマ字規則
+;; (skk-kakutei-key nil skk-kakutei) で処理されるので、その規則を置き換える。
+;; 個人設定の `skk-rom-kana-rule-list' ではなく基本規則を変えるので、個人設定で
+;; ローマ字規則を書き換えても消えない。
+(setq skk-rom-kana-base-rule-list
+      (mapcar (lambda (rule)
+                (if (eq (nth 2 rule) 'skk-kakutei)
+                    (list (car rule) nil 'ddskk-ime-hiragana-set)
+                  rule))
+              skk-rom-kana-base-rule-list))
+
 ;; IME として扱う制御キーは C-j / C-l / C-g のみ（C-g は DDSKK 標準）。
-;; 日本語モードの C-j は上のローマ字規則、ASCII モードの C-j は DDSKK 標準の
-;; skk-latin-mode-map（skk-kakutei でひらがなへ）が先に効く。
+;; ASCII モードの C-j は DDSKK 標準の skk-latin-mode-map（skk-kakutei で
+;; ひらがなへ）が先に効く。
 (global-set-key (kbd "C-j") #'ddskk-ime-hiragana-set)
 (global-set-key (kbd "C-l") #'skk-latin-mode)
 ;; 辞書登録をミニバッファで行うとき用。
 (define-key minibuffer-local-map (kbd "C-j") #'skk-kakutei)
 (define-key minibuffer-local-map (kbd "C-l") #'skk-latin-mode)
-
-;;;; 辞書の文字コード
-
-(defun ddskk-ime-guess-jisyo-code (&optional file)
-  "Detect the coding system of FILE."
-  (let ((file (or file skk-initial-search-jisyo)))
-    (when (and file (file-readable-p file))
-      (with-temp-buffer
-        (insert-file-contents file nil 0 2048)
-        (if (eq (coding-system-base buffer-file-coding-system)
-                'japanese-iso-8bit)
-            'euc-jp
-          'utf-8)))))
-
-(defun ddskk-ime-ensure-jisyo-code ()
-  "Set the dictionary coding system if necessary."
-  (unless skk-jisyo-code
-    (setq skk-jisyo-code (ddskk-ime-guess-jisyo-code))))
-
-(add-hook 'skk-mode-hook #'ddskk-ime-ensure-jisyo-code)
-
-;;;; ローマ字入力の正規化
-
-(defun ddskk-ime-normalize-input (orig &rest args)
-  "Normalize uppercase vowels and X in okuri input.
-Call ORIG with ARGS."
-  (let ((last-command-event
-         (cond
-          ;; NI -> Ni
-          ((and (equal skk-prefix "n")
-                (memq last-command-event '(?A ?I ?U ?E ?O)))
-           (downcase last-command-event))
-          ;; Xn -> Nn in okuri input
-          ((and (eq skk-henkan-mode 'on)
-                (equal skk-prefix "")
-                (eq last-command-event ?X))
-           ?N)
-          (t last-command-event))))
-    (apply orig args)))
-
-(advice-add 'skk-insert :around #'ddskk-ime-normalize-input)
 
 (provide 'ddskk-ime-init)
 ;;; ddskk-ime-init.el ends here

@@ -7,8 +7,10 @@ setup_test_home() {
   _ddskk=$(cd "$2" && pwd)
   home=$(mktemp -d)
   trap 'rm -rf "$home"' EXIT
-  # No .ddskk-ime/user: the server settings must create it (first start).
-  mkdir -p "$home/.ddskk-ime"
+  # 個人設定は作者の例（テストはそのローマ字規則などを前提にする）。
+  # ユーザー辞書はまだないので、サーバーの設定が作る（初回起動）。
+  mkdir -p "$home/.ddskk-ime/user"
+  cp "$_root/examples/user-init.el" "$home/.ddskk-ime/user/init"
   ln -s "$_ddskk" "$home/.ddskk-ime/ddskk"
   if [ -n "${3:-}" ]; then
     _jisyo=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")

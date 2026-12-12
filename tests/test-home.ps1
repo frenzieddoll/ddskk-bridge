@@ -16,8 +16,11 @@ $ErrorActionPreference = 'Stop'
 function New-TestHome([string]$Root, [string]$DdskkDir, [string]$Jisyo = '') {
     $testHome = Join-Path ([IO.Path]::GetTempPath()) ('ddskk-ime-test-' + [guid]::NewGuid())
     $base = Join-Path $testHome '.ddskk-ime'
-    # No .ddskk-ime\user: the server settings must create it (first start).
-    New-Item -ItemType Directory -Path $base | Out-Null
+    # Personal settings: the author's example (the tests rely on its
+    # romaji rules). No user dictionary yet: the server settings make it.
+    New-Item -ItemType Directory -Path (Join-Path $base 'user') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Root 'examples\user-init.el') `
+        -Destination (Join-Path $base 'user\init')
     $ddskk = Join-Path $base 'ddskk'
     New-Item -ItemType Directory -Path $ddskk | Out-Null
     Get-ChildItem -LiteralPath $DdskkDir -Force |
