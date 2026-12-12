@@ -69,6 +69,30 @@ function Remove-OldCopies([string]$Keep = '') {
     }
 }
 
+# Tell which applications still run an older copy of the DLL: they keep
+# the old behaviour until they are restarted (some, like browsers, keep
+# running in the background after their windows are closed).
+function Show-StaleUsers([string]$Current) {
+    $currentName = Split-Path $Current -Leaf
+    $stale = foreach ($p in Get-Process) {
+        try {
+            foreach ($m in $p.Modules) {
+                if ($m.ModuleName -like $Pattern -and $m.ModuleName -ne $currentName) {
+                    '{0} (pid {1})' -f $p.ProcessName, $p.Id
+                    break
+                }
+            }
+        } catch {
+            # Processes we may not inspect.
+        }
+    }
+    if ($stale) {
+        Write-Host 'These applications still use an older DLL; quit them completely'
+        Write-Host '(or sign out) to use the new one:'
+        $stale | Sort-Object | ForEach-Object { Write-Host "  $_" }
+    }
+}
+
 function Stop-Launcher {
     $running = @(Get-Process -Name 'ddskk-ime-server' -ErrorAction SilentlyContinue)
     if ($running.Count -gt 0) {
@@ -124,6 +148,7 @@ Copy-Item -LiteralPath $Dll -Destination $target
 Invoke-Regsvr32 @('/s', "`"$target`"")
 Write-Host "Registered DDSKK IME: $target"
 Remove-OldCopies $target
+Show-StaleUsers $target
 
 Set-ItemProperty -Path $RunKey -Name $RunName -Value "`"$Launcher`""
 # Explorer starts it unelevated, as the logged-on user.
