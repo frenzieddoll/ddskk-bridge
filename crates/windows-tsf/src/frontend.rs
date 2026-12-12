@@ -1,0 +1,544 @@
+//! Runs the routing state machine against the Emacs server
+//! (OS-independent, so that it can be tested without Windows).
+//!
+//! The TSF layer turns Windows key events into [`KeyEvent`]s, asks
+//! [`Frontend::test_key`] in `OnTestKeyDown`, calls [`Frontend::key`] in
+//! `OnKeyDown`, and applies the returned [`DocOp`]s in an edit session.
+//! IPC happens here, never while the TSF layer holds a document lock.
+//!
+//! Each text service (one per UI thread) has its own connection and one
+//! server context, [`CONTEXT`]. The input mode is global in Emacs, so
+//! switching documents only needs a focus change on that context, which
+//! cancels the composition as ADR-005 requires.
+//!
+//! Emacs is started lazily (ADR-010): the first C-j with no server asks
+//! the connector to start one and waits for it.
+
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+use ddskk_ime_ipc_client::Client;
+use ddskk_ime_protocol::{Effect, InputMode, KeyEvent, KeyKind, RequestBody, Response};
+use ddskk_ime_routing::{Action, Connection, Event, KeyClass, State, update};
+
+/// The server context of a text service.
+pub const CONTEXT: &str = "c";
+
+/// How often to look for a server started by someone else.
+const PROBE_INTERVAL: Duration = Duration::from_secs(1);
+
+/// One request/reply exchange with the server.
+pub trait Link {
+    /// `Err` means the connection can no longer be used.
+    fn call(&mut self, body: RequestBody) -> Result<Response, String>;
+}
+
+impl Link for Client {
+    fn call(&mut self, body: RequestBody) -> Result<Response, String> {
+        Client::call(self, body).map_err(|e| e.to_string())
+    }
+}
+
+/// Finds (and on request starts) the server.
+pub trait Connector {
+    type Link: Link;
+    /// Connect to a running server and authenticate. With `start`, ask
+    /// for a server to be started if there is none, and wait for it.
+    fn connect(&mut self, start: bool) -> Option<Self::Link>;
+}
+
+/// A change to the document, applied in order in one edit session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocOp {
+    /// Insert text (ending the composition, if any, with this text).
+    Commit(String),
+    /// Show `text` as the composition, caret at `cursor` (UTF-16 units).
+    SetPreedit { text: String, cursor: u32 },
+    /// Remove the composition text and end the composition.
+    EndComposition,
+}
+
+impl From<Effect> for DocOp {
+    fn from(effect: Effect) -> Self {
+        match effect {
+            Effect::Commit { text } => DocOp::Commit(text),
+            Effect::SetPreedit { text, cursor } => DocOp::SetPreedit { text, cursor },
+            Effect::ClearPreedit => DocOp::EndComposition,
+        }
+    }
+}
+
+/// What to do with one key event.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Outcome {
+    /// The application must not see the key.
+    pub taken: bool,
+    pub ops: Vec<DocOp>,
+}
+
+pub struct Frontend<C: Connector> {
+    connector: C,
+    link: Option<C::Link>,
+    state: State,
+    last_probe: Option<Instant>,
+}
+
+fn is_ctrl_j(key: &KeyEvent) -> bool {
+    key.kind == KeyKind::Down && KeyClass::of(key) == KeyClass::Ctrl('j')
+}
+
+impl<C: Connector> Frontend<C> {
+    pub fn new(connector: C) -> Self {
+        Frontend {
+            connector,
+            link: None,
+            state: State::default(),
+            last_probe: None,
+        }
+    }
+
+    fn ready(&self) -> bool {
+        self.state.connection == Connection::Ready
+    }
+
+    /// The mode to show, or `None` when there is no server.
+    pub fn mode(&self) -> Option<InputMode> {
+        self.ready().then_some(self.state.mode)
+    }
+
+    /// The IME was activated (`true`) or deactivated.
+    pub fn set_enabled(&mut self, enabled: bool) -> Vec<DocOp> {
+        let ops = self.handle(Event::SetEnabled(enabled)).ops;
+        if !enabled {
+            // Free the server connection; its context goes with it.
+            self.disconnect();
+            self.state.focus = None;
+        }
+        ops
+    }
+
+    /// The document focus moved: away from the current document, and to a
+    /// document if `focused`.
+    pub fn set_focus(&mut self, focused: bool) -> Vec<DocOp> {
+        let mut ops = self.handle(Event::FocusChanged(None)).ops;
+        if focused {
+            self.probe();
+            ops.extend(self.handle(Event::FocusChanged(Some(CONTEXT.into()))).ops);
+        }
+        ops
+    }
+
+    /// Answer `OnTestKeyDown` / `OnTestKeyUp`. Changes nothing in the
+    /// document; may connect to a server that is already running.
+    pub fn test_key(&mut self, key: &KeyEvent) -> bool {
+        if !self.state.enabled || self.state.focus.is_none() {
+            return false;
+        }
+        if !self.ready() && key.kind == KeyKind::Down {
+            self.probe();
+        }
+        if self.ready() {
+            self.state.takes_key(key)
+        } else {
+            // C-j turns Japanese on; it starts the server if needed.
+            is_ctrl_j(key)
+        }
+    }
+
+    /// Handle `OnKeyDown` / `OnKeyUp`.
+    pub fn key(&mut self, key: KeyEvent) -> Outcome {
+        if !self.ready() && is_ctrl_j(&key) && self.state.enabled && self.state.focus.is_some() {
+            self.connect(true);
+        }
+        self.handle(Event::Key(key))
+    }
+
+    /// The application ended our composition by itself.
+    pub fn composition_terminated(&mut self) -> Vec<DocOp> {
+        self.handle(Event::CompositionTerminated {
+            context: CONTEXT.into(),
+        })
+        .ops
+    }
+
+    /// Connect if a server is running, at most once per `PROBE_INTERVAL`.
+    fn probe(&mut self) {
+        if self.link.is_some() {
+            return;
+        }
+        if self
+            .last_probe
+            .is_some_and(|t| t.elapsed() < PROBE_INTERVAL)
+        {
+            return;
+        }
+        self.last_probe = Some(Instant::now());
+        self.connect(false);
+    }
+
+    fn connect(&mut self, start: bool) {
+        if self.link.is_some() {
+            return;
+        }
+        let Some(mut link) = self.connector.connect(start) else {
+            return;
+        };
+        if link
+            .call(RequestBody::Open {
+                context: CONTEXT.into(),
+            })
+            .is_err()
+        {
+            return;
+        }
+        self.link = Some(link);
+        self.handle(Event::ConnectionUp);
+        // Re-enter the focused document so that the server learns about
+        // the focus (and we learn the global mode).
+        if self.state.focus.take().is_some() {
+            self.handle(Event::FocusChanged(Some(CONTEXT.into())));
+        }
+    }
+
+    fn disconnect(&mut self) {
+        if self.link.take().is_some() {
+            self.handle(Event::ConnectionDown);
+        }
+    }
+
+    fn call(&mut self, body: RequestBody) -> Option<Response> {
+        let result = self.link.as_mut()?.call(body);
+        match result {
+            Ok(response) => Some(response),
+            Err(_) => {
+                self.link = None;
+                None
+            }
+        }
+    }
+
+    /// Run `event` and everything it leads to.
+    fn handle(&mut self, event: Event) -> Outcome {
+        let mut outcome = Outcome::default();
+        let mut queue = VecDeque::from([event]);
+        while let Some(event) = queue.pop_front() {
+            let (state, actions) = update(std::mem::take(&mut self.state), event);
+            self.state = state;
+            for action in actions {
+                match action {
+                    Action::PassThrough | Action::ShowMode(_) | Action::Log(_) => {}
+                    Action::Swallow => outcome.taken = true,
+                    Action::SendKey {
+                        context,
+                        generation,
+                        key,
+                    } => {
+                        outcome.taken = true;
+                        let body = RequestBody::Key {
+                            context: context.clone(),
+                            generation: Some(generation),
+                            key: key.clone(),
+                        };
+                        queue.push_back(match self.call(body) {
+                            Some(response) => Event::KeyReply {
+                                context,
+                                key,
+                                response,
+                            },
+                            None => Event::KeyFailed { context },
+                        });
+                    }
+                    Action::SendFocus { context, focused } => {
+                        let body = RequestBody::Focus {
+                            context: context.clone(),
+                            focused,
+                        };
+                        queue.push_back(self.control_reply(context, body));
+                    }
+                    Action::SendReset { context } => {
+                        let body = RequestBody::Reset {
+                            context: context.clone(),
+                        };
+                        queue.push_back(self.control_reply(context, body));
+                    }
+                    Action::ApplyEffects { effects, .. } => {
+                        outcome.ops.extend(effects.into_iter().map(DocOp::from));
+                    }
+                    Action::CancelComposition { .. } => outcome.ops.push(DocOp::EndComposition),
+                    Action::Reconnect => self.link = None,
+                }
+            }
+        }
+        outcome
+    }
+
+    fn control_reply(&mut self, context: String, body: RequestBody) -> Event {
+        match self.call(body) {
+            Some(response) => Event::ControlReply { context, response },
+            None => Event::ConnectionDown,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ddskk_ime_protocol::{NamedKey, PROTOCOL_VERSION};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// Requests seen by the fake server, as op names.
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    /// A server that answers `key` from a script and everything else
+    /// with the current mode.
+    struct FakeLink {
+        log: Log,
+        mode: InputMode,
+        script: VecDeque<Result<Response, String>>,
+    }
+
+    fn reply(mode: InputMode, handled: bool, composing: bool, effects: Vec<Effect>) -> Response {
+        Response {
+            v: PROTOCOL_VERSION,
+            id: Some(1),
+            ok: true,
+            error: None,
+            server: None,
+            context: Some(CONTEXT.into()),
+            generation: Some(1),
+            seq: None,
+            handled: Some(handled),
+            mode: Some(mode),
+            composing: Some(composing),
+            effects,
+            warning: None,
+        }
+    }
+
+    impl Link for FakeLink {
+        fn call(&mut self, body: RequestBody) -> Result<Response, String> {
+            let op = match &body {
+                RequestBody::Hello { .. } => "hello",
+                RequestBody::Ping => "ping",
+                RequestBody::Open { .. } => "open",
+                RequestBody::Key { .. } => "key",
+                RequestBody::Focus { focused: true, .. } => "focus",
+                RequestBody::Focus { focused: false, .. } => "blur",
+                RequestBody::Reset { .. } => "reset",
+                RequestBody::Close { .. } => "close",
+            };
+            self.log.borrow_mut().push(op.into());
+            if op == "key" {
+                let r = self.script.pop_front().expect("unexpected key request");
+                if let Ok(r) = &r
+                    && let Some(mode) = r.mode
+                {
+                    self.mode = mode;
+                }
+                r
+            } else {
+                Ok(reply(self.mode, true, false, vec![]))
+            }
+        }
+    }
+
+    struct FakeConnector {
+        log: Log,
+        /// Is a server running before anyone asks for one?
+        running: bool,
+        /// Can one be started?
+        startable: bool,
+        script: Vec<Result<Response, String>>,
+    }
+
+    impl Connector for FakeConnector {
+        type Link = FakeLink;
+        fn connect(&mut self, start: bool) -> Option<FakeLink> {
+            self.log
+                .borrow_mut()
+                .push(if start { "connect+start" } else { "connect" }.into());
+            if !(self.running || (start && self.startable)) {
+                return None;
+            }
+            self.running = true;
+            Some(FakeLink {
+                log: Rc::clone(&self.log),
+                mode: InputMode::Latin,
+                script: std::mem::take(&mut self.script).into(),
+            })
+        }
+    }
+
+    fn frontend(
+        running: bool,
+        startable: bool,
+        script: Vec<Response>,
+    ) -> (Frontend<FakeConnector>, Log) {
+        let log = Log::default();
+        let connector = FakeConnector {
+            log: Rc::clone(&log),
+            running,
+            startable,
+            script: script.into_iter().map(Ok).collect(),
+        };
+        let mut f = Frontend::new(connector);
+        f.set_enabled(true);
+        f.set_focus(true);
+        (f, log)
+    }
+
+    fn up(mut key: KeyEvent) -> KeyEvent {
+        key.kind = KeyKind::Up;
+        key
+    }
+
+    fn ops(log: &Log) -> Vec<String> {
+        std::mem::take(&mut *log.borrow_mut())
+    }
+
+    #[test]
+    fn first_ctrl_j_starts_the_server() {
+        let (mut f, log) = frontend(
+            false,
+            true,
+            vec![reply(InputMode::Hiragana, true, false, vec![])],
+        );
+        assert_eq!(ops(&log), ["connect"]); // focus probes; nothing running
+        let cj = KeyEvent::ctrl('j');
+        assert!(f.test_key(&cj));
+        let outcome = f.key(cj.clone());
+        assert!(outcome.taken);
+        assert_eq!(ops(&log), ["connect+start", "open", "focus", "key"]);
+        assert_eq!(f.mode(), Some(InputMode::Hiragana));
+        // Its key-up is taken too.
+        assert!(f.test_key(&up(cj.clone())));
+        assert!(f.key(up(cj)).taken);
+    }
+
+    #[test]
+    fn without_a_server_keys_go_to_the_application() {
+        let (mut f, log) = frontend(false, false, vec![]);
+        ops(&log);
+        let cj = KeyEvent::ctrl('j');
+        assert!(f.test_key(&cj)); // we would like it...
+        assert_eq!(f.key(cj), Outcome::default()); // ...but cannot start one
+        assert!(!f.test_key(&KeyEvent::text('a')));
+        assert_eq!(f.mode(), None);
+    }
+
+    #[test]
+    fn a_running_server_is_found_on_focus() {
+        let (mut f, log) = frontend(true, false, vec![]);
+        assert_eq!(ops(&log), ["connect", "open", "focus"]);
+        assert_eq!(f.mode(), Some(InputMode::Latin));
+        // Latin mode: plain letters are the application's.
+        assert!(!f.test_key(&KeyEvent::text('a')));
+        assert_eq!(f.key(KeyEvent::text('a')), Outcome::default());
+    }
+
+    #[test]
+    fn effects_become_document_operations() {
+        let script = vec![
+            reply(InputMode::Hiragana, true, false, vec![]),
+            reply(
+                InputMode::Hiragana,
+                true,
+                true,
+                vec![Effect::SetPreedit {
+                    text: "▽か".into(),
+                    cursor: 2,
+                }],
+            ),
+            reply(
+                InputMode::Hiragana,
+                true,
+                false,
+                vec![Effect::Commit { text: "か".into() }, Effect::ClearPreedit],
+            ),
+        ];
+        let (mut f, _log) = frontend(true, false, script);
+        f.key(KeyEvent::ctrl('j'));
+        let outcome = f.key(KeyEvent::text('K'));
+        assert_eq!(
+            outcome.ops,
+            [DocOp::SetPreedit {
+                text: "▽か".into(),
+                cursor: 2
+            }]
+        );
+        // Composing: RET goes to DDSKK.
+        let ret = KeyEvent::named(NamedKey::Return);
+        assert!(f.test_key(&ret));
+        let outcome = f.key(ret);
+        assert!(outcome.taken);
+        assert_eq!(
+            outcome.ops,
+            [DocOp::Commit("か".into()), DocOp::EndComposition]
+        );
+    }
+
+    #[test]
+    fn losing_the_server_ends_the_composition() {
+        let script = vec![
+            reply(InputMode::Hiragana, true, false, vec![]),
+            reply(
+                InputMode::Hiragana,
+                true,
+                true,
+                vec![Effect::SetPreedit {
+                    text: "▽".into(),
+                    cursor: 1,
+                }],
+            ),
+        ];
+        let (mut f, log) = frontend(true, false, script);
+        f.key(KeyEvent::ctrl('j'));
+        f.key(KeyEvent::text('K'));
+        ops(&log);
+        // The script is exhausted: the next key request fails.
+        f.link
+            .as_mut()
+            .unwrap()
+            .script
+            .push_back(Err("gone".into()));
+        let outcome = f.key(KeyEvent::text('a'));
+        assert!(outcome.taken); // already taken; it cannot be given back
+        assert_eq!(outcome.ops, [DocOp::EndComposition]);
+        assert_eq!(f.mode(), None);
+        assert!(f.link.is_none());
+    }
+
+    #[test]
+    fn focus_change_cancels_the_composition() {
+        let script = vec![
+            reply(InputMode::Hiragana, true, false, vec![]),
+            reply(
+                InputMode::Hiragana,
+                true,
+                true,
+                vec![Effect::SetPreedit {
+                    text: "▽".into(),
+                    cursor: 1,
+                }],
+            ),
+        ];
+        let (mut f, log) = frontend(true, false, script);
+        f.key(KeyEvent::ctrl('j'));
+        f.key(KeyEvent::text('K'));
+        ops(&log);
+        let ops_ = f.set_focus(true);
+        assert_eq!(ops_, [DocOp::EndComposition]);
+        assert_eq!(ops(&log), ["blur", "focus"]);
+    }
+
+    #[test]
+    fn disabled_takes_nothing() {
+        let (mut f, log) = frontend(true, false, vec![]);
+        f.set_enabled(false);
+        ops(&log);
+        assert!(!f.test_key(&KeyEvent::ctrl('j')));
+        assert_eq!(f.key(KeyEvent::ctrl('j')), Outcome::default());
+        assert!(ops(&log).is_empty());
+    }
+}

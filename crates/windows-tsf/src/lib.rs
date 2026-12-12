@@ -1,9 +1,8 @@
 //! Windows TSF text input processor (TIP) for ddskk-ime.
 //!
-//! Phase 4 is a minimal TIP: it registers itself as a Japanese input
-//! profile, receives keys, and inserts a fixed string through an edit
-//! session when the test key (Ctrl+J) is pressed. It does not talk to
-//! Emacs yet.
+//! It registers itself as a Japanese input profile, routes keys to the
+//! DDSKK engine in Emacs (`frontend`), and shows the engine's composition
+//! and commits in the document through edit sessions (`tip`).
 //!
 //! The DLL is loaded into every application that uses the IME, so it must
 //! never take the host process down:
@@ -12,11 +11,10 @@
 //!   into `E_UNEXPECTED` instead of unwinding into the host.
 //! - `unsafe` stays in the `tip` module, at the Windows boundary.
 //!
-//! On other systems the crate builds as an empty library, so that the
-//! workspace (and the OS-independent `key` module's tests) still build on
-//! Linux.
+//! On other systems only the OS-independent `frontend` is built, so that
+//! the workspace and its tests still build on Linux.
 
-pub mod key;
+pub mod frontend;
 
 #[cfg(windows)]
 mod tip;

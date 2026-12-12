@@ -23,7 +23,17 @@ name = "ddskk-ime-ipc-client"
 version = "0.1.0"
 dependencies = [
  "ddskk-ime-protocol",
+ "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ddskk-ime-launcher"
+version = "0.1.0"
+dependencies = [
+ "ddskk-ime-ipc-client",
+ "getrandom",
+ "windows",
 ]
 
 [[package]]
@@ -45,6 +55,9 @@ dependencies = [
 name = "ddskk-ime-tsf"
 version = "0.1.0"
 dependencies = [
+ "ddskk-ime-ipc-client",
+ "ddskk-ime-protocol",
+ "ddskk-ime-routing",
  "windows",
  "windows-core",
 ]

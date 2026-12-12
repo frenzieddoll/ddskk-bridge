@@ -1,0 +1,24 @@
+[package]
+name = "ddskk-ime-launcher"
+description = "Per-user launcher that starts the ddskk-ime Emacs server on demand"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "ddskk-ime-server"
+path = "src/main.rs"
+
+[dependencies]
+ddskk-ime-ipc-client.workspace = true
+getrandom.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.101"
+features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+]

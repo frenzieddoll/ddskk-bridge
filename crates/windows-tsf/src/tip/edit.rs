@@ -1,57 +1,159 @@
-//! Edit session that inserts text at the selection.
+//! Edit sessions: apply [`DocOp`]s to a document.
+//!
+//! The composition (DDSKK's ▽/▼ text) is a TSF composition: the
+//! application shows it as unconfirmed text and keeps it out of undo.
+//! Committed text replaces the composition (or is inserted at the
+//! selection when there is none) and ends it.
 
+use std::cell::RefCell;
 use std::mem::ManuallyDrop;
+use std::rc::Rc;
 
 use windows::Win32::UI::TextServices::{
-    INSERT_TEXT_AT_SELECTION_FLAGS, ITfContext, ITfEditSession, ITfEditSession_Impl,
-    ITfInsertAtSelection, TF_AE_END, TF_ANCHOR_END, TF_SELECTION, TF_SELECTIONSTYLE,
+    INSERT_TEXT_AT_SELECTION_FLAGS, ITfComposition, ITfCompositionSink, ITfContext,
+    ITfContextComposition, ITfEditSession, ITfEditSession_Impl, ITfInsertAtSelection, ITfRange,
+    TF_AE_END, TF_ANCHOR_END, TF_ANCHOR_START, TF_IAS_QUERYONLY, TF_SELECTION, TF_SELECTIONSTYLE,
 };
 use windows_core::{Interface, Result, implement};
 
-use super::{ApartmentBound, guard};
+use super::{ApartmentBound, guard, wide};
+use crate::frontend::DocOp;
 
-#[implement(ITfEditSession)]
-pub struct InsertText {
-    context: ApartmentBound<ITfContext>,
-    text: Vec<u16>,
+/// The composition the text service owns, and the context it lives in.
+pub struct Composition {
+    pub composition: ITfComposition,
+    pub context: ITfContext,
 }
 
-impl InsertText {
-    pub fn new(context: ITfContext, text: Vec<u16>) -> Self {
-        InsertText {
-            context: ApartmentBound::new(context),
-            text,
+/// Shared between the text service and its edit sessions.
+pub type CompositionSlot = Rc<RefCell<Option<Composition>>>;
+
+#[implement(ITfEditSession)]
+pub struct ApplyOps {
+    inner: ApartmentBound<Inner>,
+}
+
+struct Inner {
+    context: ITfContext,
+    ops: Vec<DocOp>,
+    slot: CompositionSlot,
+    sink: ITfCompositionSink,
+}
+
+impl ApplyOps {
+    /// `context` must be the composition's context if there is one.
+    pub fn new(
+        context: ITfContext,
+        ops: Vec<DocOp>,
+        slot: CompositionSlot,
+        sink: ITfCompositionSink,
+    ) -> Self {
+        ApplyOps {
+            inner: ApartmentBound::new(Inner {
+                context,
+                ops,
+                slot,
+                sink,
+            }),
         }
     }
 }
 
-impl ITfEditSession_Impl for InsertText_Impl {
+impl ITfEditSession_Impl for ApplyOps_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
         guard(|| {
-            let insert: ITfInsertAtSelection = self.context.cast()?;
-            // SAFETY: `ec` is the edit cookie TSF passed to this session;
-            // it is valid for the duration of this call.
-            unsafe {
-                let range = insert.InsertTextAtSelection(
-                    ec,
-                    INSERT_TEXT_AT_SELECTION_FLAGS(0),
-                    &self.text,
-                )?;
-                // Put the caret after the inserted text.
-                range.Collapse(ec, TF_ANCHOR_END)?;
-                let selection = TF_SELECTION {
-                    range: ManuallyDrop::new(Some(range)),
-                    style: TF_SELECTIONSTYLE {
-                        ase: TF_AE_END,
-                        fInterimChar: false.into(),
-                    },
-                };
-                let result = self
-                    .context
-                    .SetSelection(ec, std::slice::from_ref(&selection));
-                drop(ManuallyDrop::into_inner(selection.range));
-                result
+            let inner = &*self.inner;
+            for op in &inner.ops {
+                // SAFETY: `ec` is the write cookie TSF passed to this
+                // session; it is valid for the duration of this call.
+                unsafe { inner.apply(ec, op)? };
             }
+            Ok(())
         })
     }
+}
+
+impl Inner {
+    unsafe fn apply(&self, ec: u32, op: &DocOp) -> Result<()> {
+        // The slot is never borrowed across a COM call, so a sink called
+        // back from TSF can still use it.
+        let current = self.slot.borrow_mut().take();
+        // SAFETY: see DoEditSession.
+        unsafe {
+            match op {
+                DocOp::Commit(text) => match current {
+                    Some(c) => {
+                        let range = c.composition.GetRange()?;
+                        range.SetText(ec, 0, &wide(text))?;
+                        range.Collapse(ec, TF_ANCHOR_END)?;
+                        set_caret(&c.context, ec, range)?;
+                        c.composition.EndComposition(ec)?;
+                    }
+                    None => {
+                        let insert: ITfInsertAtSelection = self.context.cast()?;
+                        let range = insert.InsertTextAtSelection(
+                            ec,
+                            INSERT_TEXT_AT_SELECTION_FLAGS(0),
+                            &wide(text),
+                        )?;
+                        range.Collapse(ec, TF_ANCHOR_END)?;
+                        set_caret(&self.context, ec, range)?;
+                    }
+                },
+                DocOp::SetPreedit { text, cursor } => {
+                    let c = match current {
+                        Some(c) => c,
+                        None => self.start(ec)?,
+                    };
+                    let range = c.composition.GetRange()?;
+                    range.SetText(ec, 0, &wide(text))?;
+                    let caret = range.Clone()?;
+                    caret.Collapse(ec, TF_ANCHOR_START)?;
+                    let mut moved = 0;
+                    caret.ShiftStart(ec, *cursor as i32, &mut moved, std::ptr::null())?;
+                    caret.Collapse(ec, TF_ANCHOR_START)?;
+                    set_caret(&c.context, ec, caret)?;
+                    *self.slot.borrow_mut() = Some(c);
+                }
+                DocOp::EndComposition => {
+                    if let Some(c) = current {
+                        let range = c.composition.GetRange()?;
+                        range.SetText(ec, 0, &[])?;
+                        c.composition.EndComposition(ec)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Start a composition at the selection.
+    unsafe fn start(&self, ec: u32) -> Result<Composition> {
+        // SAFETY: see DoEditSession.
+        unsafe {
+            let insert: ITfInsertAtSelection = self.context.cast()?;
+            let range = insert.InsertTextAtSelection(ec, TF_IAS_QUERYONLY, &[])?;
+            let compositions: ITfContextComposition = self.context.cast()?;
+            let composition = compositions.StartComposition(ec, &range, &self.sink)?;
+            Ok(Composition {
+                composition,
+                context: self.context.clone(),
+            })
+        }
+    }
+}
+
+/// Put the caret at `range` (collapsed).
+unsafe fn set_caret(context: &ITfContext, ec: u32, range: ITfRange) -> Result<()> {
+    let selection = TF_SELECTION {
+        range: ManuallyDrop::new(Some(range)),
+        style: TF_SELECTIONSTYLE {
+            ase: TF_AE_END,
+            fInterimChar: false.into(),
+        },
+    };
+    // SAFETY: see DoEditSession.
+    let result = unsafe { context.SetSelection(ec, std::slice::from_ref(&selection)) };
+    drop(ManuallyDrop::into_inner(selection.range));
+    result
 }

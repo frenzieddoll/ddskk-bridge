@@ -1,0 +1,133 @@
+//! How frontends find the running Emacs server.
+//!
+//! The launcher (`ddskk-ime-server`) starts Emacs and writes the port and
+//! token to a file only the user can read (by default
+//! `%LOCALAPPDATA%\ddskk-ime\server.json` on Windows). Frontends read it
+//! to connect. The launcher deletes the file when Emacs exits; the pid
+//! lets a frontend tell a stale file (left by a crash) from a live server
+//! without trying to connect, which on Windows takes seconds to fail.
+
+use std::fs;
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// Contents of the discovery file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerInfo {
+    /// Port on 127.0.0.1.
+    pub port: u16,
+    /// Shared secret for `hello`.
+    pub token: String,
+    /// Process id of Emacs.
+    pub pid: u32,
+}
+
+impl ServerInfo {
+    pub fn addr(&self) -> SocketAddr {
+        SocketAddr::from((Ipv4Addr::LOCALHOST, self.port))
+    }
+
+    /// Read the file at `path`. A missing or unreadable file is `None`:
+    /// either way there is no server to connect to.
+    pub fn read(path: &Path) -> Option<ServerInfo> {
+        let bytes = fs::read(path).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    /// Write the file at `path` so that readers never see half of it.
+    pub fn write(&self, path: &Path) -> io::Result<()> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        let json = serde_json::to_vec(self).map_err(io::Error::other)?;
+        fs::write(&tmp, json)?;
+        fs::rename(&tmp, path)
+    }
+
+    /// Delete the file at `path` if it still describes this server.
+    pub fn remove_if_current(&self, path: &Path) -> io::Result<()> {
+        if ServerInfo::read(path).as_ref() == Some(self) {
+            fs::remove_file(path)?;
+        }
+        Ok(())
+    }
+}
+
+/// Directory for the discovery file and the Emacs log.
+///
+/// `%LOCALAPPDATA%\ddskk-ime` on Windows, `$XDG_RUNTIME_DIR/ddskk-ime` or
+/// `~/.cache/ddskk-ime` elsewhere.
+pub fn state_dir() -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".cache")))
+    };
+    base.map(|b| b.join("ddskk-ime"))
+}
+
+/// Default path of the discovery file.
+pub fn default_path() -> Option<PathBuf> {
+    state_dir().map(|d| d.join("server.json"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("ddskk-ime-discovery-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn info(port: u16) -> ServerInfo {
+        ServerInfo {
+            port,
+            token: "x".repeat(64),
+            pid: 42,
+        }
+    }
+
+    #[test]
+    fn write_then_read() {
+        let dir = temp_dir("rw");
+        let path = dir.join("sub").join("server.json");
+        assert_eq!(ServerInfo::read(&path), None);
+        info(5000).write(&path).unwrap();
+        assert_eq!(ServerInfo::read(&path), Some(info(5000)));
+        assert_eq!(info(5000).addr().to_string(), "127.0.0.1:5000");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn remove_only_the_current_server() {
+        let dir = temp_dir("rm");
+        let path = dir.join("server.json");
+        info(5001).write(&path).unwrap();
+        // An older server exiting must not remove its successor's file.
+        info(5000).remove_if_current(&path).unwrap();
+        assert!(path.exists());
+        info(5001).remove_if_current(&path).unwrap();
+        assert!(!path.exists());
+        info(5001).remove_if_current(&path).unwrap(); // already gone: fine
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn garbage_is_no_server() {
+        let dir = temp_dir("bad");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("server.json");
+        fs::write(&path, b"{not json").unwrap();
+        assert_eq!(ServerInfo::read(&path), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

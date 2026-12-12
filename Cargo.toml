@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/protocol", "crates/routing", "crates/ipc-client", "crates/cli", "crates/windows-tsf"]
+members = ["crates/protocol", "crates/routing", "crates/ipc-client", "crates/cli", "crates/windows-tsf", "crates/launcher"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,23 +1,30 @@
-# Install or uninstall the ddskk-ime TSF DLL (text input processor).
+# Install or uninstall ddskk-ime: the TSF DLL, the launcher
+# (ddskk-ime-server.exe) and the Emacs Lisp files.
 #
 # Build first, as your normal user (not elevated):
-#   cargo build --release -p ddskk-ime-tsf
+#   cargo build --release -p ddskk-ime-tsf -p ddskk-ime-launcher
 # Then, from an elevated PowerShell in the repository:
 #   powershell -ExecutionPolicy Bypass -File installer\install.ps1
 #   powershell -ExecutionPolicy Bypass -File installer\install.ps1 -Uninstall
 #
-# The DLL is copied to "C:\Program Files\ddskk-ime" under a new name on
-# every install: applications that use the IME keep the DLL they loaded
-# open, so it cannot be overwritten. Older copies are deleted when no
-# process uses them any more (otherwise on the next install/uninstall).
-# Program Files is also readable from sandboxed (AppContainer) apps.
+# Files go to "C:\Program Files\ddskk-ime" (readable from sandboxed apps).
+# The DLL is copied under a new name on every install: applications that
+# use the IME keep the DLL they loaded open, so it cannot be overwritten.
+# Older copies are deleted when no process uses them any more (otherwise
+# on the next install/uninstall).
+#
+# The launcher is started at logon (HKCU Run) and, after installing, right
+# away through Explorer so that it runs as the normal (not elevated)
+# user: applications must be able to signal it and read what it writes.
+# Stopping the launcher also stops the Emacs it started.
 #
 # Keep this file ASCII: Windows PowerShell 5.1 reads BOM-less UTF-8 as the
 # ANSI code page.
 param(
     [switch]$Uninstall,
-    # The DLL to install. Default: target\release of this workspace.
-    [string]$Dll = ''
+    # Directory with the built DLL and launcher. Default: target\release
+    # of this workspace.
+    [string]$BuildDir = ''
 )
 $ErrorActionPreference = 'Stop'
 
@@ -27,8 +34,13 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     throw 'Run this script from an elevated PowerShell (Run as administrator).'
 }
 
+$Root = Split-Path $PSScriptRoot -Parent
 $InstallDir = Join-Path $env:ProgramFiles 'ddskk-ime'
 $Pattern = 'ddskk_ime_tsf*.dll'
+$Launcher = Join-Path $InstallDir 'ddskk-ime-server.exe'
+$LispDir = Join-Path $InstallDir 'lisp'
+$RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$RunName = 'ddskk-ime-server'
 
 function Invoke-Regsvr32([string[]]$Arguments) {
     $p = Start-Process -FilePath "$env:SystemRoot\System32\regsvr32.exe" `
@@ -45,7 +57,7 @@ function Get-InstalledCopies {
     }
 }
 
-# Delete copies except $Keep; report the ones still in use.
+# Delete DLL copies except $Keep; report the ones still in use.
 function Remove-OldCopies([string]$Keep = '') {
     foreach ($f in Get-InstalledCopies) {
         if ($f.FullName -eq $Keep) { continue }
@@ -57,40 +69,63 @@ function Remove-OldCopies([string]$Keep = '') {
     }
 }
 
-if ($Uninstall) {
-    $copies = @(Get-InstalledCopies)
-    if ($copies.Count -eq 0) {
-        Write-Host "Nothing installed in $InstallDir"
-        exit 0
+function Stop-Launcher {
+    $running = @(Get-Process -Name 'ddskk-ime-server' -ErrorAction SilentlyContinue)
+    if ($running.Count -gt 0) {
+        $running | Stop-Process -Force
+        $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+        Write-Host 'Stopped the running launcher (and its Emacs).'
     }
-    # Every copy has the same CLSID; unregistering one removes the IME.
-    Invoke-Regsvr32 @('/s', '/u', "`"$($copies[0].FullName)`"")
-    Write-Host 'Unregistered DDSKK IME.'
+}
+
+if ($Uninstall) {
+    Stop-Launcher
+    Remove-ItemProperty -Path $RunKey -Name $RunName -ErrorAction SilentlyContinue
+    $copies = @(Get-InstalledCopies)
+    if ($copies.Count -gt 0) {
+        # Every copy has the same CLSID; unregistering one removes the IME.
+        Invoke-Regsvr32 @('/s', '/u', "`"$($copies[0].FullName)`"")
+        Write-Host 'Unregistered DDSKK IME.'
+    }
     Remove-OldCopies
-    if (-not (Get-InstalledCopies)) {
+    Remove-Item -LiteralPath $Launcher -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $LispDir -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not (Get-ChildItem -LiteralPath $InstallDir -ErrorAction SilentlyContinue)) {
         Remove-Item -LiteralPath $InstallDir -Force -ErrorAction SilentlyContinue
     }
     exit 0
 }
 
-if (-not $Dll) {
-    $root = Split-Path $PSScriptRoot -Parent
-    Push-Location $root
+if (-not $BuildDir) {
+    Push-Location $Root
     try {
         $meta = & cargo metadata -q --format-version 1 --no-deps | ConvertFrom-Json
     } finally {
         Pop-Location
     }
-    $Dll = Join-Path $meta.target_directory 'release\ddskk_ime_tsf.dll'
+    $BuildDir = Join-Path $meta.target_directory 'release'
 }
-if (-not (Test-Path -LiteralPath $Dll)) {
-    throw "DLL not found: $Dll (build it with: cargo build --release -p ddskk-ime-tsf)"
+$Dll = Join-Path $BuildDir 'ddskk_ime_tsf.dll'
+$Exe = Join-Path $BuildDir 'ddskk-ime-server.exe'
+foreach ($f in @($Dll, $Exe)) {
+    if (-not (Test-Path -LiteralPath $f)) {
+        throw "Not found: $f (build with: cargo build --release -p ddskk-ime-tsf -p ddskk-ime-launcher)"
+    }
 }
 
+Stop-Launcher
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+New-Item -ItemType Directory -Force -Path $LispDir | Out-Null
+Copy-Item -LiteralPath $Exe -Destination $Launcher -Force
+Copy-Item -Path (Join-Path $Root 'lisp\*.el') -Destination $LispDir -Force
 $stamp = Get-Date -Format 'yyyyMMddHHmmss'
 $target = Join-Path $InstallDir "ddskk_ime_tsf-$stamp.dll"
 Copy-Item -LiteralPath $Dll -Destination $target
 Invoke-Regsvr32 @('/s', "`"$target`"")
 Write-Host "Registered DDSKK IME: $target"
 Remove-OldCopies $target
+
+Set-ItemProperty -Path $RunKey -Name $RunName -Value "`"$Launcher`""
+# Explorer starts it unelevated, as the logged-on user.
+Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$Launcher`""
+Write-Host "Started $Launcher (also starts at logon)."

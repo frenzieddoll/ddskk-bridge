@@ -32,7 +32,9 @@
 (defvar ddskk-server-max-line-bytes (* 64 1024)
   "Maximum size of one request line in bytes.")
 
-(defvar ddskk-server-max-connections 16)
+(defvar ddskk-server-max-connections 128
+  "Maximum number of client connections.
+The TSF DLL opens one per UI thread of each application using the IME.")
 
 (defvar ddskk-server-max-contexts-per-connection 256)
 

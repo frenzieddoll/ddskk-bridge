@@ -6,6 +6,8 @@
 //! processed the request. The caller then reconnects and resets its
 //! contexts instead of resending.
 
+pub mod discovery;
+
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;

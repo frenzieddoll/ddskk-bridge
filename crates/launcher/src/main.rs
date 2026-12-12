@@ -1,0 +1,222 @@
+//! `ddskk-ime-server`: starts the ddskk-ime Emacs server for the current
+//! user, on demand, and tells frontends how to reach it.
+//!
+//! On Windows it runs from logon without a window, one per session
+//! (named mutex `Local\ddskk-ime-server`). The TSF DLL sets the named
+//! event `Local\ddskk-ime-start` when the user first turns Japanese input
+//! on; the launcher then starts Emacs and writes the discovery file (see
+//! `ddskk_ime_ipc_client::discovery`). Emacs runs in a job object that
+//! is closed with the launcher, so the two always exit together.
+//!
+//! Emacs is started by the launcher rather than by the DLL because the
+//! DLL runs inside applications: a process started from a packaged app
+//! (such as Notepad on Windows 11) would stay in that app's package, with
+//! its own view of AppData.
+//!
+//! ```text
+//! ddskk-ime-server               # Windows: wait for requests (default)
+//! ddskk-ime-server --foreground  # start Emacs now; exit when it exits
+//! ```
+//!
+//! Settings (environment variables):
+//! - `DDSKK_IME_EMACS`: Emacs executable (default `emacs` on PATH).
+//! - `DDSKK_IME_LISP`: directory with ddskk-ime-init.el and
+//!   ddskk-server.el (default: `lisp` next to this executable).
+//! - `HOME` is set to the user profile for Emacs if it is not set, so that
+//!   `~/.ddskk-ime` means the same directory as in the tests.
+//!
+//! Emacs's messages go to `emacs.log` next to the discovery file.
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+use std::fs::File;
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Child, Command, ExitCode, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use ddskk_ime_ipc_client::discovery::{self, ServerInfo};
+
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
+
+#[cfg(windows)]
+mod windows_main;
+
+/// Where things are, resolved once at startup.
+struct Config {
+    emacs: String,
+    lisp_dir: PathBuf,
+    discovery: PathBuf,
+    log: PathBuf,
+}
+
+impl Config {
+    fn resolve() -> Result<Config, String> {
+        let emacs = std::env::var("DDSKK_IME_EMACS").unwrap_or_else(|_| "emacs".into());
+        let lisp_dir = match std::env::var_os("DDSKK_IME_LISP") {
+            Some(dir) => PathBuf::from(dir),
+            None => std::env::current_exe()
+                .map_err(|e| format!("cannot find this executable: {e}"))?
+                .with_file_name("lisp"),
+        };
+        let state = discovery::state_dir().ok_or("cannot find the state directory")?;
+        Ok(Config {
+            emacs,
+            lisp_dir,
+            discovery: state.join("server.json"),
+            log: state.join("emacs.log"),
+        })
+    }
+}
+
+fn random_token() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| format!("cannot generate token: {e}"))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// A running Emacs server and what the discovery file says about it.
+struct Running {
+    child: Child,
+    info: ServerInfo,
+}
+
+/// Start Emacs, wait for its port and write the discovery file.
+fn start_emacs(config: &Config) -> Result<Running, String> {
+    if let Some(dir) = config.log.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {dir:?}: {e}"))?;
+    }
+    let token = random_token()?;
+    let lisp = |name: &str| config.lisp_dir.join(name);
+    let mut command = Command::new(&config.emacs);
+    command
+        .args(["-Q", "--batch", "-L"])
+        .arg(&config.lisp_dir)
+        .arg("-l")
+        .arg(lisp("ddskk-ime-init.el"))
+        .arg("-l")
+        .arg(lisp("ddskk-server.el"))
+        .args(["-f", "ddskk-server-run-batch"])
+        .env("DDSKK_IME_TOKEN", &token)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    if std::env::var_os("HOME").is_none()
+        && let Some(profile) = std::env::var_os("USERPROFILE")
+    {
+        command.env("HOME", profile);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("cannot start {}: {e}", config.emacs))?;
+
+    // Emacs reports the port on stderr; the rest goes to the log. Keep
+    // reading so that Emacs never blocks on a full pipe.
+    let stderr = child.stderr.take().expect("stderr is piped");
+    let mut log = File::create(&config.log).ok();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut sent = false;
+        for line in BufReader::new(stderr).lines() {
+            let Ok(line) = line else { break };
+            if !sent && let Some(port) = line.strip_prefix("DDSKK-IME-PORT ") {
+                let _ = tx.send(port.trim().parse::<u16>().ok());
+                sent = true;
+            } else if let Some(log) = log.as_mut() {
+                let _ = writeln!(log, "{line}");
+            }
+        }
+    });
+    let port = match rx.recv_timeout(STARTUP_TIMEOUT) {
+        Ok(Some(port)) => port,
+        Ok(None) => {
+            let _ = child.kill();
+            return Err("Emacs printed an invalid port".into());
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "Emacs did not start the server; see {}",
+                config.log.display()
+            ));
+        }
+    };
+    let info = ServerInfo {
+        port,
+        token,
+        pid: child.id(),
+    };
+    if let Err(e) = info.write(&config.discovery) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("cannot write {}: {e}", config.discovery.display()));
+    }
+    Ok(Running { child, info })
+}
+
+/// Wait for Emacs to exit, then remove its discovery file.
+fn wait_for_exit(config: &Config, mut running: Running) {
+    let _ = running.child.wait();
+    let _ = running.info.remove_if_current(&config.discovery);
+}
+
+/// Append a launcher message to the log (there is no console).
+fn report(config: &Config, message: &str) {
+    if let Ok(mut log) = File::options().create(true).append(true).open(&config.log) {
+        let _ = writeln!(log, "ddskk-ime-server: {message}");
+    }
+    eprintln!("ddskk-ime-server: {message}");
+}
+
+fn main() -> ExitCode {
+    let config = match Config::resolve() {
+        Ok(config) => config,
+        Err(e) => {
+            eprintln!("ddskk-ime-server: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let foreground = match std::env::args().nth(1).as_deref() {
+        None => false,
+        Some("--foreground") => true,
+        Some(arg) => {
+            eprintln!("usage: ddskk-ime-server [--foreground]  (unknown argument {arg})");
+            return ExitCode::FAILURE;
+        }
+    };
+    if foreground {
+        return match start_emacs(&config) {
+            Ok(running) => {
+                eprintln!(
+                    "Emacs server on {} (pid {})",
+                    running.info.addr(),
+                    running.info.pid
+                );
+                wait_for_exit(&config, running);
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                report(&config, &e);
+                ExitCode::FAILURE
+            }
+        };
+    }
+    #[cfg(windows)]
+    {
+        windows_main::serve(config)
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("ddskk-ime-server: without --foreground this runs on Windows only");
+        ExitCode::FAILURE
+    }
+}
