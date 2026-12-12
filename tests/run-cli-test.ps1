@@ -30,6 +30,9 @@ $cases = @(
 )
 
 $TestHome = New-TestHome $Root (Resolve-Path $DdskkDir).Path
+# From here on, native commands write to stderr; with 'Stop', Windows
+# PowerShell 5.1 would treat each such line as a terminating error.
+$ErrorActionPreference = 'Continue'
 $oldHome = $env:HOME
 $oldEncoding = [Console]::OutputEncoding
 $failures = 0

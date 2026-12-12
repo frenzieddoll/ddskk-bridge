@@ -27,6 +27,8 @@ function New-TestHome([string]$Root, [string]$DdskkDir, [string]$Jisyo = '') {
         Copy-Item -LiteralPath $Jisyo -Destination $target
     } else {
         # No double quotes in native arguments: PowerShell 5.1 drops them.
+        # 'Stop' would turn any stderr line of a native command into an error.
+        $ErrorActionPreference = 'Continue'
         & emacs -Q --batch -l (Join-Path $Root 'tests\convert-jisyo.el') `
             (Join-Path $Root 'tests\fixtures\SKK-JISYO.test') $target 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'cannot convert the test dictionary' }
