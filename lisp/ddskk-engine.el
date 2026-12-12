@@ -466,7 +466,8 @@ Return its value if it is an error kind, or the kind of the failure."
 ;; 未確定文字列はアプリの文書の中にあり、エンジンのバッファには未確定の
 ;; 部分しかない。DDSKK は ▽・▼ の外へもカーソルを動かせるが、IME では
 ;; 外の文字が見えない。そこで ▽ の読みの中だけ DDSKK と同じに動かし、
-;; 外へ出る移動と ▼ での移動は、確定してからアプリにキーを渡す。
+;; 読みの外へは出さない。▼ での移動は何もしない（▼ の中で動かしても、
+;; 確定後のカーソルの位置をアプリに伝えられない）。
 
 (defun ddskk-engine--motion (event)
   "Return the cursor motion EVENT stands for, or nil.
@@ -480,22 +481,18 @@ and the keys Windows sends for them (AutoHotkey) mean the same."
     ((or 'delete 'deletechar ?\C-d) 'delete)))
 
 (defun ddskk-engine--composition-motion (motion)
-  "Do MOTION inside the ▽ reading of the current buffer.
-Return `done' if it was done there, `ignored' if it was swallowed
-\(← at the start of the reading), or nil if it would leave the reading."
+  "Do MOTION inside the ▽ reading of the current buffer, if possible.
+The cursor never leaves the reading; elsewhere MOTION does nothing."
   (when (and (eq skk-henkan-mode 'on)
              (string-empty-p (ddskk-engine--prefix))
              (markerp skk-henkan-start-point))
-    (pcase motion
-      ('left (if (> (point) skk-henkan-start-point)
-                 (progn (backward-char) 'done)
-               'ignored))
-      ('right (when (< (point) (point-max))
-                (forward-char)
-                'done))
-      ('delete (when (< (point) (point-max))
-                 (delete-char 1)
-                 'done)))))
+    (let ((start (marker-position skk-henkan-start-point)))
+      (pcase motion
+        ('left (when (> (point) start) (backward-char)))
+        ('right (unless (eobp) (forward-char)))
+        ('home (goto-char start))
+        ('end (goto-char (point-max)))
+        ('delete (unless (eobp) (delete-char 1)))))))
 
 (defun ddskk-engine--field-motion (motion)
   "Do MOTION in an input field (the whole buffer)."
@@ -778,19 +775,15 @@ Return a plist:
              (or (null event) (ddskk-engine--motion event)))
         (ddskk-engine--result t ""))
        ((and (not ddskk-engine--list)
-             (ddskk-engine--motion event)
-             (ddskk-engine--composition-motion (ddskk-engine--motion event)))
+             (not (ddskk-engine--idle-p))
+             (ddskk-engine--motion event))
+        (ddskk-engine--composition-motion (ddskk-engine--motion event))
         (ddskk-engine--result t ""))
        ((not (or ddskk-engine--list
                  (and event (ddskk-engine--wants-key-p event))))
-        (if (ddskk-engine--idle-p)
-            (ddskk-engine--result nil "")
-          ;; 変換中に DDSKK の使わないキー（▽の外への移動、▼での移動、
-          ;; ↑↓、Ctrl+Z など）：確定してから、キーはアプリに渡す。
-          (ddskk-engine--run #'skk-kakutei)
-          (let ((commit (ddskk-engine--take-commit)))
-            (setq ddskk-engine-mode (ddskk-engine--current-mode))
-            (ddskk-engine--result nil commit))))
+        ;; 変換中に DDSKK の使わないキー（↑↓、Ctrl+Z など）は何もしない。
+        ;; 変換中でなければアプリへ。
+        (ddskk-engine--result (not (ddskk-engine--idle-p)) ""))
        (t
         (let ((error-kind (ddskk-engine--run
                            (lambda ()

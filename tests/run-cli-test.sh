@@ -30,9 +30,9 @@ check "C-j Kanji SPC RET"     'document: "漢字"  preedit: ""'
 check "C-j KiNInaru"          'document: "気になる"  preedit: ""'
 check "C-j Kanji SPC"         'document: ""  preedit: "▼漢字"'
 check "C-j kalla C-l ok RET"  'document: "かっあok\n"  preedit: ""'
-# ▽の読みの中は矢印・Delete で編集できる。▼での移動は確定してアプリへ。ESC は C-g。
+# ▽の読みの中は矢印・Delete で編集できる（外へは出ない）。▼での移動は何もしない。ESC は C-g。
 check "C-j Kanji <left> <left> <delete>" 'document: ""  preedit: "▽かじ"'
-check "C-j Kanji SPC <left>"  'document: "漢字"  preedit: ""'
+check "C-j Kanji SPC <left> <up>" 'document: ""  preedit: "▼漢字"'
 check "C-j Kanji SPC <escape>" 'document: ""  preedit: "▽かんじ"'
 check "C-j Hoge SPC SPC C-l abc <left> <home> <delete>" 'document: ""  preedit: "▼ホゲ"  registration: [辞書登録] ほげ: |bc'
 # 5 回目の SPC で候補一覧。選択キーで確定する（学習するので最後に置く）。
