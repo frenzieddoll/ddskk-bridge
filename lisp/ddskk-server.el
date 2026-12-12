@@ -97,6 +97,34 @@ For `emacs --batch'.  Prints the port to standard error."
     (while (process-live-p ddskk-server--process)
       (accept-process-output nil 60))))
 
+;;;; Saving the personal dictionary
+;;
+;; DDSKK は個人辞書を `skk-jisyo-save-count' 回の更新ごとか Emacs の終了時に
+;; 保存するが、`skk-save-jisyo' は --batch では何もしない。また常駐 Emacs は
+;; ランチャーのジョブごと強制終了されるので（ログオフ・ランチャーの停止）、
+;; 終了時の保存も動かない。更新から少し待ってまとめて、保存の本体
+;; （`skk-save-jisyo-function'）を呼ぶ。
+
+(defvar ddskk-server-jisyo-save-delay 3
+  "Seconds after a dictionary update before the personal dictionary is saved.")
+
+(defvar ddskk-server--save-timer nil)
+
+(defun ddskk-server--save-jisyo ()
+  "Save DDSKK's personal dictionary, also under --batch."
+  (setq ddskk-server--save-timer nil)
+  (when (file-exists-p (skk-jisyo))
+    (funcall skk-save-jisyo-function 'quiet)))
+
+(defun ddskk-server--schedule-save (&rest _)
+  "Save the personal dictionary soon, once for a burst of updates."
+  (unless (timerp ddskk-server--save-timer)
+    (setq ddskk-server--save-timer
+          (run-at-time ddskk-server-jisyo-save-delay nil
+                       #'ddskk-server--save-jisyo))))
+
+(advice-add 'skk-update-jisyo :after #'ddskk-server--schedule-save)
+
 ;;;; Connections
 
 (defun ddskk-server--live-connections ()
