@@ -7,7 +7,8 @@ setup_test_home() {
   _ddskk=$(cd "$2" && pwd)
   home=$(mktemp -d)
   trap 'rm -rf "$home"' EXIT
-  mkdir -p "$home/.ddskk-ime/user"
+  # No .ddskk-ime/user: the server settings must create it (first start).
+  mkdir -p "$home/.ddskk-ime"
   ln -s "$_ddskk" "$home/.ddskk-ime/ddskk"
   if [ -n "${3:-}" ]; then
     _jisyo=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")

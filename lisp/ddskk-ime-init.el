@@ -123,6 +123,8 @@
 ;; DDSKK はユーザー辞書と record ファイルを初めて作るとき、知らせるために
 ;; 3 秒ずつ待つ（skk-create-file の sit-for）。IME では最初の入力が止まるので、
 ;; メッセージなしで先に作っておく（ファイルモードは後で DDSKK が設定する）。
+;; 初回起動ではユーザーディレクトリもまだないので作る。
+(make-directory skk-user-directory t)
 (skk-create-file (skk-jisyo))
 (skk-create-file skk-record-file)
 

@@ -16,7 +16,8 @@ $ErrorActionPreference = 'Stop'
 function New-TestHome([string]$Root, [string]$DdskkDir, [string]$Jisyo = '') {
     $testHome = Join-Path ([IO.Path]::GetTempPath()) ('ddskk-ime-test-' + [guid]::NewGuid())
     $base = Join-Path $testHome '.ddskk-ime'
-    New-Item -ItemType Directory -Path (Join-Path $base 'user') | Out-Null
+    # No .ddskk-ime\user: the server settings must create it (first start).
+    New-Item -ItemType Directory -Path $base | Out-Null
     $ddskk = Join-Path $base 'ddskk'
     New-Item -ItemType Directory -Path $ddskk | Out-Null
     Get-ChildItem -LiteralPath $DdskkDir -Force |
