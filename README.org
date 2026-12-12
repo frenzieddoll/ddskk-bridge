@@ -29,5 +29,21 @@ cargo run -p ddskk-ime-cli -- "C-j Kanji SPC RET"
 cargo run -p ddskk-ime-cli                            # 1 行ずつ対話的に入力
 #+end_src
 
+* TSF DLL（Windows、Phase 4 の試験版）
+まだ Emacs とはつながっていない。IME 一覧に「DDSKK IME」として現れ、選択中に
+Ctrl+J を押すと固定文字列「DDSKK 漢字テスト」を挿入するだけ。
+
+事前に、復元ポイントを作り、Microsoft IME など別の IME が使えることを確かめておく。
+#+begin_src powershell
+cargo build --release -p ddskk-ime-tsf                 # 普段のユーザーで
+# 管理者の PowerShell で
+powershell -ExecutionPolicy Bypass -File installer\install.ps1
+powershell -ExecutionPolicy Bypass -File installer\install.ps1 -Uninstall
+#+end_src
+
+登録後、設定の「時刻と言語 → 言語と地域 → 日本語 → 言語のオプション → キーボード」に
+DDSKK IME が加わる（現れなければ「キーボードの追加」から選ぶ）。Win+Space で切り替える。
+不具合が出たら Win+Space で Microsoft IME に戻し、-Uninstall で登録を解除する。
+
 * ライセンス
 GPL-3.0-or-later。[[file:LICENSE][LICENSE]] を参照。

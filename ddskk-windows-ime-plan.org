@@ -457,13 +457,14 @@ fn update(state: State, event: Event) -> (State, Vec<Action>) {
 }
 #+end_src
 
-** TODO Phase 4: 最小TSF DLL
-- [ ] Microsoft SampleIME / ime-rsを読み、COMとTSFの基本フローを理解する。
-- [ ] cdylibをビルドし、クラスファクトリ・DLLエクスポートを実装する。
-- [ ] 日本語入力プロファイルの登録・解除を実装する。
-- [ ] Activate/Deactivate、sink登録解除を実装する。
-- [ ] 固定のテストキーでメモ帳へ固定文字列をEdit Session経由で挿入する。
-- [ ] IME切替、アプリ終了、アンインストール後も通常IMEが利用できることを確認する。
+** DOING Phase 4: 最小TSF DLL
+- [ ] Microsoft SampleIME / ime-rsを読み、COMとTSFの基本フローを理解する（未読。最小版はwindows-rs 0.101の定義とTSFのAPI文書から実装した。実機で問題が出たら突き合わせる）。
+- [X] cdylibをビルドし、クラスファクトリ・DLLエクスポートを実装する（crates/windows-tsf。DllGetClassObject、DllCanUnloadNow、DllRegisterServer、DllUnregisterServer、DllMain）。
+- [X] 日本語入力プロファイルの登録・解除を実装する（COMはHKLM、TSFは日本語プロファイルとキーボードTIP・Immersive・Systrayのカテゴリ。セキュアモードは宣言しない）。installer/install.ps1で登録・解除する。
+- [X] Activate/Deactivate、sink登録解除を実装する。
+- [X] 固定のテストキーでメモ帳へ固定文字列をEdit Session経由で挿入する（テストキーCtrl+J、文字列「DDSKK 漢字テスト」。Windows 11のメモ帳で確認）。
+- [ ] IME切替、アプリ終了、アンインストール後も通常IMEが利用できることを確認する（Win+SpaceでMicrosoft IMEへ戻れることは確認済み。アンインストールは未確認）。
+判明した点: windows-rs 0.101はCOM実装にSend + Syncを要求する。TIPはapartment-threadedでUIスレッドからしか呼ばれないので、状態を ApartmentBound（作成スレッド以外からの参照をdebugビルドで検出）に包む。panicはCOMメソッドごとにcatch_unwindでE_UNEXPECTEDに変換する。
 終了条件: WindowsのIME一覧に現れ、選択して固定文字列を入力でき、安全に登録解除できる。
 Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 
