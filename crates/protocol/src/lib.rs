@@ -253,6 +253,22 @@ pub struct Response {
     /// `interaction-unsupported`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// The user's frontend settings, in the reply to `open`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frontend: Option<FrontendSettings>,
+}
+
+/// Frontend settings written in the user's DDSKK settings
+/// (`ddskk-ime-panel-font`...). A missing field means the default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrontendSettings {
+    /// Font name for the candidate list and the registration; default:
+    /// Windows's message font.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_font: Option<String>,
+    /// Text size relative to Windows's message font, in percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_font_percent: Option<u32>,
 }
 
 #[derive(Debug)]
@@ -386,6 +402,22 @@ mod tests {
                 Effect::HideCandidates
             ]
         );
+    }
+
+    #[test]
+    fn decodes_frontend_settings() {
+        let line = r#"{"v":1,"id":2,"ok":true,"context":"c","generation":1,"seq":0,"handled":false,"mode":"latin","composing":false,"effects":[],"frontend":{"panel_font":"BIZ UDGothic","panel_font_percent":175}}"#;
+        let r: Response = serde_json::from_str(line).unwrap();
+        assert_eq!(
+            r.frontend,
+            Some(FrontendSettings {
+                panel_font: Some("BIZ UDGothic".into()),
+                panel_font_percent: Some(175),
+            })
+        );
+        let r: Response =
+            serde_json::from_str(r#"{"v":1,"id":2,"ok":true,"frontend":{}}"#).unwrap();
+        assert_eq!(r.frontend, Some(FrontendSettings::default()));
     }
 
     #[test]

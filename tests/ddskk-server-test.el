@@ -159,6 +159,24 @@
       (delete-process c)
       (ddskk-server-stop))))
 
+(ert-deftest ddskk-server-open-sends-frontend-settings ()
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (ddskk-server-test--hello c)
+          ;; 既定値は送らない（フロントエンドの既定値を使う）。
+          (let ((r (ddskk-server-test--req c :op "open" :context "a")))
+            (should (assq 'frontend r))
+            (should-not (alist-get 'frontend r)))
+          (let ((ddskk-ime-panel-font "BIZ UDGothic")
+                (ddskk-ime-panel-font-percent 175))
+            (should (equal (alist-get 'frontend
+                                      (ddskk-server-test--req c :op "open" :context "b"))
+                           '((panel_font . "BIZ UDGothic")
+                             (panel_font_percent . 175))))))
+      (delete-process c)
+      (ddskk-server-stop))))
+
 (ert-deftest ddskk-server-candidate-list ()
   (let ((c (ddskk-server-test--connect)))
     (unwind-protect

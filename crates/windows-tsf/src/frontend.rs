@@ -22,7 +22,8 @@ use std::time::{Duration, Instant};
 
 use ddskk_ime_ipc_client::Client;
 use ddskk_ime_protocol::{
-    CandidateList, Effect, InputMode, KeyEvent, KeyKind, Registration, RequestBody, Response,
+    CandidateList, Effect, FrontendSettings, InputMode, KeyEvent, KeyKind, Registration,
+    RequestBody, Response,
 };
 use ddskk_ime_routing::{Action, Connection, Event, KeyClass, State, update};
 
@@ -104,6 +105,8 @@ pub struct Frontend<C: Connector> {
     /// An IME key whose key-down was taken without a server; its key-up
     /// is taken too.
     local_up: Option<KeyClass>,
+    /// Frontend settings received from a new server, not yet applied.
+    settings: Option<FrontendSettings>,
 }
 
 fn is_ctrl_j(key: &KeyEvent) -> bool {
@@ -123,6 +126,7 @@ impl<C: Connector> Frontend<C> {
             state: State::default(),
             last_probe: None,
             local_up: None,
+            settings: None,
         }
     }
 
@@ -202,6 +206,12 @@ impl<C: Connector> Frontend<C> {
         self.handle(Event::Key(key))
     }
 
+    /// Frontend settings from the server connected since the last call:
+    /// the user's settings are read when Emacs starts.
+    pub fn take_settings(&mut self) -> Option<FrontendSettings> {
+        self.settings.take()
+    }
+
     /// The application ended our composition by itself.
     pub fn composition_terminated(&mut self) -> Vec<DocOp> {
         self.handle(Event::CompositionTerminated {
@@ -232,14 +242,12 @@ impl<C: Connector> Frontend<C> {
         let Some(mut link) = self.connector.connect(start) else {
             return;
         };
-        if link
-            .call(RequestBody::Open {
-                context: CONTEXT.into(),
-            })
-            .is_err()
-        {
+        let Ok(opened) = link.call(RequestBody::Open {
+            context: CONTEXT.into(),
+        }) else {
             return;
-        }
+        };
+        self.settings = Some(opened.frontend.unwrap_or_default());
         self.link = Some(link);
         self.handle(Event::ConnectionUp);
         // Re-enter the focused document so that the server learns about
@@ -363,6 +371,7 @@ mod tests {
             composing: Some(composing),
             effects,
             warning: None,
+            frontend: None,
         }
     }
 
@@ -388,7 +397,14 @@ mod tests {
                 }
                 r
             } else {
-                Ok(reply(self.mode, true, false, vec![]))
+                let mut r = reply(self.mode, true, false, vec![]);
+                if op == "open" {
+                    r.frontend = Some(FrontendSettings {
+                        panel_font: None,
+                        panel_font_percent: Some(175),
+                    });
+                }
+                Ok(r)
             }
         }
     }
@@ -445,6 +461,18 @@ mod tests {
 
     fn ops(log: &Log) -> Vec<String> {
         std::mem::take(&mut *log.borrow_mut())
+    }
+
+    #[test]
+    fn settings_come_once_per_server() {
+        let (mut f, _) = frontend(false, true, vec![]);
+        assert_eq!(f.take_settings(), None); // nothing running yet
+        let (mut f, _) = frontend(true, false, vec![]);
+        assert_eq!(
+            f.take_settings().and_then(|s| s.panel_font_percent),
+            Some(175)
+        );
+        assert_eq!(f.take_settings(), None);
     }
 
     #[test]

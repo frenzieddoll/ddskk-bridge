@@ -118,9 +118,14 @@ impl TextService_Impl {
     }
 
     /// Show the mode the frontend knows of in the taskbar.
+    /// Also applies the frontend settings of a newly connected server.
     fn sync_mode(&self) {
         let mode = self.state.frontend.borrow().mode();
         self.state.mode_button.set_mode(mode);
+        let settings = self.frontend().take_settings();
+        if let Some(settings) = settings {
+            let _ = panel::configure(&settings);
+        }
     }
 
     /// Tell the frontend about a composition the application ended.

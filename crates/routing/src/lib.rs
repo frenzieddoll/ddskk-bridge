@@ -453,6 +453,7 @@ mod tests {
             composing: Some(composing),
             effects: Vec::new(),
             warning: None,
+            frontend: None,
         }
     }
 

@@ -11,6 +11,13 @@
 ;; ddskk-ime-init.el にあるので、ここには書かなくてよい。C-j は基本規則で
 ;; 割り当てているので、`skk-rom-kana-rule-list' を書き換えても消えない。
 
+;;;; IME の画面（候補一覧・辞書登録）
+
+;; フォント名（nil なら Windows のメッセージ用フォント）と、文字の大きさ
+;; （Windows のメッセージ用フォントに対する百分率。50〜400、nil なら 150）。
+;; (setq ddskk-ime-panel-font "BIZ UDGothic")
+;; (setq ddskk-ime-panel-font-percent 175)
+
 ;;;; 辞書
 
 ;; ユーザー辞書を最初に検索する辞書にも指定する。

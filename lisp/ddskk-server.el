@@ -125,6 +125,30 @@ For `emacs --batch'.  Prints the port to standard error."
 
 (advice-add 'skk-update-jisyo :after #'ddskk-server--schedule-save)
 
+;;;; Frontend settings
+;;
+;; IME の画面（候補一覧・辞書登録）の設定。個人設定（~/.ddskk-ime/user/init）
+;; に setq で書く。open の応答で各アプリの IME に渡すので、変えたら常駐
+;; Emacs を再起動する。
+
+(defvar ddskk-ime-panel-font nil
+  "Font name for the candidate list and the registration, or nil.
+nil uses Windows's message font.")
+
+(defvar ddskk-ime-panel-font-percent nil
+  "Text size of the candidate list and the registration, or nil.
+In percent of Windows's message font (9 pt at 100% scaling), from 50 to
+400.  nil uses the IME's default (150).")
+
+(defun ddskk-server--frontend-settings ()
+  "Return the frontend settings for the reply to `open'."
+  (append
+   (when (and (stringp ddskk-ime-panel-font)
+              (not (string-empty-p ddskk-ime-panel-font)))
+     `((panel_font . ,ddskk-ime-panel-font)))
+   (when (natnump ddskk-ime-panel-font-percent)
+     `((panel_font_percent . ,ddskk-ime-panel-font-percent)))))
+
 ;;;; Connections
 
 (defun ddskk-server--live-connections ()
@@ -344,7 +368,12 @@ the engine still sees it, to commit before the application gets it."
         (t
          (setq state (list :generation 1 :seq 0))
          (puthash context state (ddskk-server--conn-contexts conn))
-         (ddskk-server--result-reply id context state (ddskk-engine-open eid)))))
+         ;; 個人設定は最初の open（DDSKK の起動）で読まれるので、その後で。
+         (let ((reply (ddskk-server--result-reply id context state
+                                                  (ddskk-engine-open eid))))
+           (append reply
+                   `((frontend . ,(or (ddskk-server--frontend-settings)
+                                      (make-hash-table)))))))))
       ((guard (null state))
        (ddskk-server--error-reply id "unknown_context" "Unknown context"))
       ("close"

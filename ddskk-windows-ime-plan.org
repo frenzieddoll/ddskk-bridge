@@ -230,6 +230,7 @@ init.el のうち isearch 用フック、find-file-hook による latin モー�
 - lisp/ddskk-ime-init.el（配布物）には IME として必要な設定だけを置く：DDSKKと辞書の置き場所、skk-large-jisyo の文字コード、skk-inhibit-ja-dic-search、skk-server-host nil、C-j（基本規則 skk-rom-kana-base-rule-list の skk-kakutei を ddskk-ime-hiragana-set に置き換え。個人設定で skk-rom-kana-rule-list を書き換えても消えない）、C-l、初回の辞書ファイル作成。
 - 個人の設定（上表のローマ字規則・動作・変換タイミング・辞書の文字コード判定・入力の正規化・skk-initial-search-jisyo）は DDSKK 標準の skk-init-file、つまり ~/.ddskk-ime/user/init に書く。DDSKK が最初の skk-mode 起動時、ローマ字規則を組み立てる前に読み込む。作者の設定を examples/user-init.el に置き、テスト用 HOME もこれを使う。
 - 設定変更のフロントエンド（設定画面）は持たない。設定は init（と必要なら ddskk-ime-init.el）を編集し、常駐Emacsを再起動して反映する。
+- IME側（フロントエンド）の設定も個人設定に書く。ddskk-ime- で始まる変数を setq し、サーバーが open の応答（frontend）で各アプリのIMEに渡す（ファイルに書き出す案もあったが、アプリごとの読み直しの管理やアクセス権が要らない応答方式を採用）。最初はパネルのフォント名（ddskk-ime-panel-font）と大きさ（ddskk-ime-panel-font-percent）だけ。Emacsの起動前に必要な設定（起動キー等）が要るようになったら、最後に受け取った値を保存する仕組みを足す。
 - record（統計）は Emacs 終了時（kill-emacs-hook）にだけ書かれるので、強制終了される常駐Emacsでは書かれない。study（skk-study）は使っていない。候補の順番の学習は個人辞書そのものに入り、更新の3秒後に保存される。record・study は作らない方針（2026-12-13決定、skk-keep-record nil）。
 
 *** 方針

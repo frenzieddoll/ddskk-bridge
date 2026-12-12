@@ -12,7 +12,7 @@
 
 use std::cell::RefCell;
 
-use ddskk_ime_protocol::{CandidateList, Registration};
+use ddskk_ime_protocol::{CandidateList, FrontendSettings, Registration};
 use windows::Win32::Foundation::{
     ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
@@ -31,7 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     UnregisterClassW, WM_MOUSEACTIVATE, WM_PAINT, WNDCLASSEXW, WS_BORDER, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
-use windows_core::{PCWSTR, Result, w};
+use windows_core::{Error, PCWSTR, Result, w};
 
 use super::module;
 
@@ -40,9 +40,35 @@ const CLASS: PCWSTR = w!("DdskkImePanel");
 /// Space around the text, in pixels.
 const PADDING: i32 = 4;
 
-/// Size of the text relative to Windows's message font (9 pt at 100%),
-/// in percent. That font is meant for dialog text and reads small here.
-const FONT_SCALE_PERCENT: i32 = 150;
+/// Default size of the text relative to Windows's message font (9 pt at
+/// 100%), in percent. That font is meant for dialog text and reads small
+/// here. The user can change it (`ddskk-ime-panel-font-percent`).
+const DEFAULT_FONT_PERCENT: u32 = 150;
+/// Limits for the user's size, in percent.
+const FONT_PERCENT_RANGE: std::ops::RangeInclusive<u32> = 50..=400;
+
+/// The user's font settings, from the server.
+struct FontConfig {
+    /// Font name (fits LOGFONT's lfFaceName), or Windows's message font.
+    face: Option<Vec<u16>>,
+    percent: u32,
+}
+
+impl FontConfig {
+    fn new(settings: &FrontendSettings) -> Self {
+        FontConfig {
+            face: settings
+                .panel_font
+                .as_deref()
+                .map(utf16)
+                .filter(|f| !f.is_empty() && f.len() < 32),
+            percent: settings
+                .panel_font_percent
+                .unwrap_or(DEFAULT_FONT_PERCENT)
+                .clamp(*FONT_PERCENT_RANGE.start(), *FONT_PERCENT_RANGE.end()),
+        }
+    }
+}
 
 /// Width of the registration caret, in pixels.
 const CARET_WIDTH: i32 = 2;
@@ -71,6 +97,66 @@ struct Window {
 
 thread_local! {
     static WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
+    static FONT: RefCell<Option<FontConfig>> = const { RefCell::new(None) };
+}
+
+/// Use the user's font settings; the window, if any, changes its font.
+pub fn configure(settings: &FrontendSettings) -> Result<()> {
+    FONT.with(|cell| *cell.borrow_mut() = Some(FontConfig::new(settings)));
+    let changed = WINDOW.with(|cell| -> Result<bool> {
+        let mut slot = cell.borrow_mut();
+        let Some(window) = slot.as_mut() else {
+            return Ok(false);
+        };
+        // SAFETY: the old font is only used by this window, under this
+        // borrow; nothing draws while it is replaced.
+        unsafe {
+            let old = std::mem::replace(&mut window.font, make_font()?);
+            let _ = DeleteObject(old.into());
+        }
+        Ok(true)
+    })?;
+    if changed {
+        update(None, |_| {})?;
+    }
+    Ok(())
+}
+
+/// The font to draw with: Windows's message font, scaled, with the
+/// user's font name if any.
+unsafe fn make_font() -> Result<HFONT> {
+    let mut metrics = NONCLIENTMETRICSW {
+        cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `metrics` is a valid NONCLIENTMETRICSW of the given size.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETNONCLIENTMETRICS,
+            metrics.cbSize,
+            Some(&mut metrics as *mut _ as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )?;
+    }
+    let mut logfont = metrics.lfMessageFont;
+    FONT.with(|cell| {
+        let config = cell.borrow();
+        let (face, percent) = match config.as_ref() {
+            Some(c) => (c.face.as_deref(), c.percent),
+            None => (None, DEFAULT_FONT_PERCENT),
+        };
+        logfont.lfHeight = logfont.lfHeight * percent as i32 / 100;
+        if let Some(face) = face {
+            logfont.lfFaceName = [0; 32];
+            logfont.lfFaceName[..face.len()].copy_from_slice(face);
+        }
+    });
+    // SAFETY: a plain font creation from a valid LOGFONT.
+    let font = unsafe { CreateFontIndirectW(&logfont) };
+    if font.is_invalid() {
+        return Err(Error::from_thread());
+    }
+    Ok(font)
 }
 
 fn utf16(s: &str) -> Vec<u16> {
@@ -231,19 +317,7 @@ unsafe fn create() -> Result<Window> {
                 return Err(error.into());
             }
         }
-        let mut metrics = NONCLIENTMETRICSW {
-            cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
-            ..Default::default()
-        };
-        SystemParametersInfoW(
-            SPI_GETNONCLIENTMETRICS,
-            metrics.cbSize,
-            Some(&mut metrics as *mut _ as *mut _),
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
-        )?;
-        let mut logfont = metrics.lfMessageFont;
-        logfont.lfHeight = logfont.lfHeight * FONT_SCALE_PERCENT / 100;
-        let font = CreateFontIndirectW(&logfont);
+        let font = make_font()?;
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
             CLASS,
@@ -507,6 +581,23 @@ mod tests {
     }
 
     #[test]
+    fn font_settings_are_checked() {
+        let c = FontConfig::new(&FrontendSettings::default());
+        assert_eq!((c.face, c.percent), (None, DEFAULT_FONT_PERCENT));
+        let c = FontConfig::new(&FrontendSettings {
+            panel_font: Some("BIZ UDGothic".into()),
+            panel_font_percent: Some(1000),
+        });
+        assert_eq!(c.face, Some(utf16("BIZ UDGothic")));
+        assert_eq!(c.percent, 400);
+        let c = FontConfig::new(&FrontendSettings {
+            panel_font: Some("x".repeat(32)),
+            panel_font_percent: Some(10),
+        });
+        assert_eq!((c.face, c.percent), (None, 50));
+    }
+
+    #[test]
     fn window_is_shown_hidden_and_destroyed() {
         use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindowVisible};
         let list = CandidateList {
@@ -540,6 +631,19 @@ mod tests {
         hide_candidates().unwrap();
         // SAFETY: as above.
         assert!(unsafe { IsWindowVisible(hwnd) }.as_bool());
+        // A new font while shown: the window is measured again.
+        let mut before = RECT::default();
+        // SAFETY: as above.
+        unsafe { GetWindowRect(hwnd, &mut before).unwrap() };
+        configure(&FrontendSettings {
+            panel_font: None,
+            panel_font_percent: Some(300),
+        })
+        .unwrap();
+        let mut after = RECT::default();
+        // SAFETY: as above.
+        unsafe { GetWindowRect(hwnd, &mut after).unwrap() };
+        assert!(after.bottom - after.top > before.bottom - before.top);
         hide();
         // SAFETY: as above.
         assert!(!unsafe { IsWindowVisible(hwnd) }.as_bool());
