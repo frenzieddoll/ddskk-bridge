@@ -309,14 +309,37 @@ after all commits and pass-through keys."
     (ddskk-engine-focus c t)
     (should (equal (car (ddskk-engine-test--run "Kanji SPC C-j" c)) "漢字"))))
 
-(ert-deftest ddskk-engine-unsupported-interaction-is-cancelled ()
-  ;; ▼ で X（辞書から削除）は確認を求める。未対応なので取消す。
+(defconst ddskk-engine-test--purge-prompt
+  "Really purge \"かんじ /漢字/ \"? (yes or no) ")
+
+(ert-deftest ddskk-engine-purge-asks ()
+  ;; ▼ で X（辞書から削除）は yes-or-no-p で確かめる。答えは入力欄で。
   (let ((c (ddskk-engine-test--fresh-context)))
-    (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "C-j Kanji SPC X" c)))
-      (should (eq (plist-get last :error) 'interaction-unsupported))
+    (let ((last (cadr (ddskk-engine-test--run "C-j Kanji SPC X" c))))
+      (should (equal (ddskk-engine-test--registration last)
+                     (list ddskk-engine-test--purge-prompt "" 0)))
+      (should (equal (plist-get last :preedit) "▼漢字"))
+      (should (eq (plist-get last :mode) 'hiragana)))
+    (should (equal (ddskk-engine-test--registration
+                    (cadr (ddskk-engine-test--run "yes" c)))
+                   (list ddskk-engine-test--purge-prompt "yes" 3)))
+    (let ((last (cadr (ddskk-engine-test--run "RET" c))))
       (should (equal (plist-get last :preedit) ""))
-      (should (equal text "")))
-    (should (equal (car (ddskk-engine-test--run "Kanji SPC C-j" c)) "漢字"))))
+      (should (plist-get last :hide-registration))
+      (should (not (plist-get last :composing))))
+    ;; 削除した候補は出なくなる。
+    (should (equal (plist-get (cadr (ddskk-engine-test--run "Kanji SPC" c)) :preedit)
+                   "▼幹事"))))
+
+(ert-deftest ddskk-engine-purge-declined ()
+  ;; yes 以外、または C-g では何もしない。
+  (dolist (answer '("no RET" "y RET" "ye C-g"))
+    (let ((c (ddskk-engine-test--fresh-context)))
+      (ddskk-engine-test--run "C-j Kanji SPC X" c)
+      (let ((last (cadr (ddskk-engine-test--run answer c))))
+        (should (equal (plist-get last :preedit) "▼漢字"))
+        (should (null (plist-get last :registration))))
+      (should (equal (car (ddskk-engine-test--run "C-j" c)) "漢字")))))
 
 (ert-deftest ddskk-engine-global-mode-and-focus ()
   (let ((a (ddskk-engine-test--fresh-context))

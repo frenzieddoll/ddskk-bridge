@@ -106,9 +106,26 @@ the engine."
   (advice-add f :around #'ddskk-engine--guard-read))
 ;; C で実装された関数は互いに直接呼び合い、`read-from-minibuffer' の
 ;; advice を通らないので、それぞれに付ける。
-(dolist (f '(read-from-minibuffer read-string completing-read yes-or-no-p
+(dolist (f '(read-from-minibuffer read-string completing-read
              read-no-blanks-input))
   (advice-add f :around #'ddskk-engine--guard-minibuffer))
+
+(defun ddskk-engine--guard-yes-or-no (orig &rest args)
+  "Ask DDSKK's `yes-or-no-p' question in a question level inside the engine.
+Call ORIG with ARGS outside the engine."
+  (cond
+   ((not ddskk-engine--running) (apply orig args))
+   (ddskk-engine--answer
+    ;; 答えが出て、DDSKK のコマンドをもう一度動かしている。
+    (prog1 (eq ddskk-engine--answer 'yes)
+      (setq ddskk-engine--answer nil)))
+   ((not ddskk-engine--key-event)
+    (signal 'ddskk-engine-interaction (list orig)))
+   (t
+    (ddskk-engine--push-question (car args) ddskk-engine--key-event)
+    (signal 'ddskk-engine-register nil))))
+
+(advice-add 'yes-or-no-p :around #'ddskk-engine--guard-yes-or-no)
 
 ;;;; Candidate list
 ;;
@@ -262,9 +279,59 @@ Return nil, or an error kind for the result."
   "The word to return from DDSKK's registration minibuffer, or nil.")
 
 (defvar ddskk-engine--registrations nil
-  "Registration levels, innermost first.
-Each is a plist: :buffer where the word is typed, :requester the buffer
-whose conversion asked for it, :key the reading being registered.")
+  "Registration and question levels, innermost first.
+Each is a plist: :buffer where the answer is typed, :requester the
+buffer whose command asked for it, and either :key, the reading being
+registered, or :question, the prompt of DDSKK's `yes-or-no-p' with
+:event, the key whose command asked it.")
+
+(defvar ddskk-engine--answer nil
+  "`yes' or `no': the answer to give DDSKK's `yes-or-no-p', or nil.")
+
+(defvar ddskk-engine--key-event nil
+  "The key being executed by the engine, or nil.")
+
+(defun ddskk-engine--push-question (prompt event)
+  "Start a question level for DDSKK's `yes-or-no-p' PROMPT asked by EVENT.
+The answer is typed as plain text (yes or no), as in Emacs."
+  (let ((buf (generate-new-buffer
+              (format " *ddskk-ime question %d*"
+                      (cl-incf ddskk-engine--registration-counter)))))
+    (push (list :buffer buf :requester (current-buffer)
+                :question prompt :event event)
+          ddskk-engine--registrations)
+    (with-current-buffer buf
+      (setq buffer-undo-list t))))
+
+(defun ddskk-engine--finish-question (answer)
+  "Leave the innermost question level with ANSWER (non-nil for yes).
+The asking key runs again in the requesting buffer and gets ANSWER."
+  (let* ((level (pop ddskk-engine--registrations))
+         (requester (plist-get level :requester))
+         (event (plist-get level :event)))
+    (kill-buffer (plist-get level :buffer))
+    (when (buffer-live-p requester)
+      (ddskk-engine--in-buffer requester
+        (let ((ddskk-engine--answer (if answer 'yes 'no)))
+          (ddskk-engine--run
+           (lambda ()
+             (let ((ddskk-engine--key-event event))
+               (execute-kbd-macro (vector event))
+               nil))))))))
+
+(defun ddskk-engine--question-key (event)
+  "Handle EVENT in the innermost question level."
+  (cond
+   ((eq event ?\r)
+    (ddskk-engine--finish-question
+     (string= (string-trim (buffer-string)) "yes")))
+   ((eq event ?\C-g)
+    (ddskk-engine--finish-question nil))
+   ((eq event ?\d)
+    (unless (bobp) (delete-char -1)))
+   ((and (characterp event) (<= 32 event 126))
+    (insert event)))
+  nil)
 
 (defvar ddskk-engine--registration-counter 0)
 
@@ -297,13 +364,16 @@ whose conversion asked for it, :key the reading being registered.")
               (buf (plist-get level :buffer))
               ((buffer-live-p buf)))
     (with-current-buffer buf
-      (let* ((depth (length ddskk-engine--registrations))
+      (let* ((depth (cl-count-if (lambda (l) (plist-get l :key))
+                                 ddskk-engine--registrations))
              (before (concat (buffer-substring-no-properties (point-min) (point))
-                             (ddskk-engine--prefix))))
-        (list :prompt (format "%s辞書登録%s %s: "
-                              (make-string depth ?\[)
-                              (make-string depth ?\])
-                              (plist-get level :key))
+                             (if (plist-get level :key) (ddskk-engine--prefix) ""))))
+        (list :prompt (if (plist-get level :key)
+                          (format "%s辞書登録%s %s: "
+                                  (make-string depth ?\[)
+                                  (make-string depth ?\])
+                                  (plist-get level :key))
+                        (concat (plist-get level :question) "(yes or no) "))
               :text (concat before (buffer-substring-no-properties (point) (point-max)))
               :cursor (ddskk-engine--utf16-length before))))))
 
@@ -325,6 +395,8 @@ Return nil, or an error kind for the result."
          (buf (plist-get level :buffer)))
     (ddskk-engine--in-buffer buf
       (cond
+       ((plist-get level :question)
+        (ddskk-engine--question-key event))
        ((and (eq event ?\r) (not ddskk-engine--list))
         ;; DDSKK のミニバッファと同じく、RET は未確定を確定して登録を終える。
         (unless (ddskk-engine--idle-p)
@@ -337,10 +409,11 @@ Return nil, or an error kind for the result."
         (ddskk-engine--finish-registration ""))
        (t
         (let ((error-kind (ddskk-engine--run (lambda ()
-                                               (if ddskk-engine--list
-                                                   (ddskk-engine--list-key event)
-                                                 (execute-kbd-macro (vector event))
-                                                 nil)))))
+                                               (let ((ddskk-engine--key-event event))
+                                                 (if ddskk-engine--list
+                                                     (ddskk-engine--list-key event)
+                                                   (execute-kbd-macro (vector event))
+                                                   nil))))))
           (when (eq error-kind 'interaction-unsupported)
             (ddskk-engine--cancel))
           error-kind))))))
@@ -462,7 +535,8 @@ gone.  During a registration, :mode is the registration's mode."
               :commit commit
               :preedit (car preedit)
               :cursor (cdr preedit)
-              :mode (if registration
+              :mode (if (and registration
+                             (plist-get (car ddskk-engine--registrations) :key))
                         (with-current-buffer active (ddskk-engine--current-mode))
                       ddskk-engine-mode)
               :composing (or (and registration t) (not (ddskk-engine--idle-p)))
@@ -621,10 +695,11 @@ Return a plist:
        (t
         (let ((error-kind (ddskk-engine--run
                            (lambda ()
-                             (if ddskk-engine--list
-                                 (ddskk-engine--list-key event)
-                               (execute-kbd-macro (vector event))
-                               nil))))
+                             (let ((ddskk-engine--key-event event))
+                               (if ddskk-engine--list
+                                   (ddskk-engine--list-key event)
+                                 (execute-kbd-macro (vector event))
+                                 nil)))))
               (commit ""))
           (if (eq error-kind 'interaction-unsupported)
               (ddskk-engine--cancel)
