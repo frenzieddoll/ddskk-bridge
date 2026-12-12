@@ -517,6 +517,12 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 - [ ] ランチャー（遅延起動・単一起動・再起動）、登録解除、アンインストーラーを作成する。
 - [ ] x86/ARM64の必要性を評価し、対応する場合は各バイナリでテストする。
 - [ ] 配布用の専用Emacsを用意する（2026-12-13の方針）。DDSKKサーバーとして不要なGUIやElispライブラリを落として軽くする。利用者がEmacsを別途入れなくてよい形にする。
+  検討（2026-12-13、Windows・Emacs 31.1・SKK-JISYO.L）:
+  - 現状（素のEmacsで毎回読み込み）: 起動〜待受 0.12秒、最初の変換 0.12秒（共通辞書の読み込み）、2回目以降 1ミリ秒前後。常駐時の使用メモリ 約47MB。
+  - DDSKK・ddskk-ime・共通辞書のバッファを読み込んだ状態を dump-emacs-portable で pdmp にすると（25.9MB、標準は15.6MB）、起動〜待受 3〜12ミリ秒、最初の変換 約10ミリ秒。辞書のバッファも pdmp に入る。全体の起動時間は素の emacs -Q --batch と同じ（約0.15秒）。
+  - 注意点: ①ビルド時のパスが焼き込まれる（skk-jisyo 等は defcustom の時点で展開される）ので、利用者ごとのパス・ユーザーディレクトリ作成・個人設定の読み込みは起動時に行う。dump の前に skk-mode を起動してはいけない（skk-init-file が読まれてしまう）。②autoload で後から読まれるDDSKKのファイル（ccc 等）は、dump 前にすべて読み込むか、load-path を起動時に設定する。③pdmp は同じ emacs.exe のビルドでしか読めない（fingerprint）。
+  - 配布物の大きさ: scoop の Emacs 31.1 は全体 804MB（native-lisp 256MB、lisp 146MB、emacs.exe はデバッグ情報付きで143MB）。emacs.exe が起動時に必須とするDLLは libgmp と libwinpthread だけ（ほかは画像・TLS等で必要になったときに読む）。native compile なしでビルドして strip し、pdmp に必要なものを全部入れれば、emacs.exe・DLL 2つ・pdmp で数十MBに収まる見込み。WindowsのEmacsはw32のGUIコードを外せないが、--batch では初期化されないので大きさだけの問題。
+  - 方針案: MSYS2でEmacsを --without-native-compilation と画像・TLS・tree-sitter・sqlite等なしでビルドし、DDSKK・共通辞書・ddskk-ime-init.el を pdmp に入れる。利用者は ~/.ddskk-ime/user/init だけを編集する。GPLなのでEmacs・DDSKKのソースも配布する。
 - [ ] CI、配布手順、バージョン固定、GPLのライセンス表示とソース公開を整備する。
 終了条件: 対応範囲・測定結果・既知の制約を明記して配布できる。
 
