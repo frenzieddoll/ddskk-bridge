@@ -77,9 +77,29 @@ pub fn default_path() -> Option<PathBuf> {
     state_dir().map(|d| d.join("server.json"))
 }
 
+/// Lines of Emacs's stderr. Not all of it is UTF-8 (Windows Emacs writes
+/// some messages in the ANSI code page), so lines are decoded lossily
+/// instead of ending the stream at the first invalid one.
+pub fn lossy_lines(reader: impl std::io::BufRead) -> impl Iterator<Item = String> {
+    reader.split(b'\n').map_while(|line| {
+        let line = line.ok()?;
+        let line = String::from_utf8_lossy(&line);
+        Some(line.strip_suffix('\r').unwrap_or(&line).to_string())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lossy_lines_survive_other_encodings() {
+        let input: &[u8] = b"Starting\r\n\x81\x65quote\x81\x66\nDDSKK-IME-PORT 1\n";
+        let lines: Vec<String> = lossy_lines(input).collect();
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0], "Starting");
+        assert_eq!(lines[2], "DDSKK-IME-PORT 1");
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir =

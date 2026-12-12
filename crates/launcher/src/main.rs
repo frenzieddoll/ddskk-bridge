@@ -30,7 +30,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::mpsc;
@@ -125,8 +125,7 @@ fn start_emacs(config: &Config) -> Result<Running, String> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut sent = false;
-        for line in BufReader::new(stderr).lines() {
-            let Ok(line) = line else { break };
+        for line in discovery::lossy_lines(BufReader::new(stderr)) {
             if !sent && let Some(port) = line.strip_prefix("DDSKK-IME-PORT ") {
                 let _ = tx.send(port.trim().parse::<u16>().ok());
                 sent = true;

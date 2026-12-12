@@ -24,7 +24,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ddskk_ime_ipc_client::Client;
+use ddskk_ime_ipc_client::{Client, discovery};
 use ddskk_ime_protocol::{CandidateList, Effect, KeyEvent, NamedKey, RequestBody, Response};
 use ddskk_ime_routing::{Action, Connection, Event, State, update};
 
@@ -135,8 +135,7 @@ impl EmacsServer {
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let mut sent = false;
-            for line in BufReader::new(stderr).lines() {
-                let Ok(line) = line else { break };
+            for line in discovery::lossy_lines(BufReader::new(stderr)) {
                 if !sent && let Some(port) = line.strip_prefix("DDSKK-IME-PORT ") {
                     let _ = tx.send(port.trim().parse::<u16>().ok());
                     sent = true;
