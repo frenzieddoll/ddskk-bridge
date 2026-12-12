@@ -1,10 +1,13 @@
 //! Windows key events to protocol [`KeyEvent`]s.
 
 use ddskk_ime_protocol::{KeyEvent, KeyKind, Modifier, NamedKey};
+use ddskk_ime_routing::MODIFIER_SYMBOL;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardLayout, GetKeyboardState, ToUnicodeEx, VK_BACK, VK_CONTROL, VK_ESCAPE, VK_LCONTROL,
-    VK_LMENU, VK_MENU, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_SHIFT, VK_SPACE, VK_TAB,
+    GetKeyboardLayout, GetKeyboardState, ToUnicodeEx, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE,
+    VK_END, VK_ESCAPE, VK_HOME, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
+    VK_NUMLOCK, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL,
+    VK_SHIFT, VK_SPACE, VK_TAB,
 };
 
 /// ToUnicodeEx flag: do not change the keyboard state (dead keys).
@@ -55,8 +58,19 @@ fn translate(
         v if v == VK_SPACE.0 => Some(NamedKey::Space),
         v if v == VK_TAB.0 => Some(NamedKey::Tab),
         v if v == VK_ESCAPE.0 => Some(NamedKey::Escape),
+        v if v == VK_LEFT.0 => Some(NamedKey::Left),
+        v if v == VK_RIGHT.0 => Some(NamedKey::Right),
+        v if v == VK_HOME.0 => Some(NamedKey::Home),
+        v if v == VK_END.0 => Some(NamedKey::End),
+        v if v == VK_DELETE.0 => Some(NamedKey::Delete),
         _ => None,
     };
+    if is_modifier(vk) {
+        let mut key = KeyEvent::named(NamedKey::Escape);
+        key.symbol = Some(MODIFIER_SYMBOL.into());
+        key.modifiers = modifiers;
+        return key;
+    }
     // Shift with a named key or a Ctrl letter is not something DDSKK is
     // asked to handle (the routing does not tell them apart): leave those
     // to the application as "other" keys.
@@ -81,6 +95,21 @@ fn translate(
     // Function keys, arrows, Alt combinations, modifier keys themselves:
     // the routing passes these to the application.
     other(vk, modifiers, shift)
+}
+
+/// Keys that only modify others or switch input methods: Shift, Ctrl,
+/// Alt, Windows, the lock keys and the Japanese keyboard's IME keys.
+fn is_modifier(vk: u16) -> bool {
+    [
+        VK_SHIFT, VK_CONTROL, VK_MENU, VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU,
+        VK_RMENU, VK_LWIN, VK_RWIN, VK_CAPITAL, VK_NUMLOCK, VK_SCROLL,
+    ]
+    .iter()
+    .any(|k| k.0 == vk)
+        // VK_KANA..VK_KANJI, VK_CONVERT..VK_MODECHANGE, VK_OEM_ATTN..VK_OEM_BACKTAB
+        || (0x15..=0x19).contains(&vk)
+        || (0x1C..=0x1F).contains(&vk)
+        || (0xF0..=0xF6).contains(&vk)
 }
 
 fn other(vk: u16, mut modifiers: Vec<Modifier>, shift: bool) -> KeyEvent {

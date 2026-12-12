@@ -492,11 +492,14 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 - [X] サーバー用ユーザー辞書の文字コード・保存・再起動後の永続化を検証する（個人辞書は一度も保存されていなかった：skk-save-jisyo は --batch では何もせず、常駐Emacsは強制終了されるので終了時の保存も動かない。更新の3秒後にまとめて skk-save-jisyo-function を直接呼ぶよう修正。Emacs再起動後も登録語が残ることを実機で確認）。
 - [ ] USキーボードの修飾キー・特殊キー、複数アプリを検証する。JISは必要になってから。
 - [ ] AutoHotkeyによるEmacs風キーバインドとの整合性を決める（利用者の環境ではC-gをESCに置き換えているため、IMEにはC-gが届かずESCがアプリに渡り、未確定文字列も登録もすべて消える）。
-  方針（2026-12-13決定、実装はAutoHotkeyの設定を確認してから）:
+  方針（2026-12-13決定・実装、実機未確認）:
   - koyubiのようにEmacs風のキー（C-f等）をIMEが奪うことはしない。Emacs風のキーはAutoHotkeyだけが受け持ち、IMEは変換後のWindows標準キー（矢印・Home・End・Delete・BS・ESC・Enter）を受け取る。AutoHotkeyはTSFより先にキーを受け取るので、IMEには変換後のキーしか届かない。
   - C-gだけは特別で、C-gまたはESCにEmacsのC-gの働きを持たせる。ESCは、IMEが状態（未確定・登録欄・候補一覧）を持っている間だけC-gとして扱い、何もないときはアプリへ渡す。
   - 変換中（▽・▼）の左右矢印キーはカーソルを動かし、DDSKKと同じ動作を目指す。実装に問題があれば、まずは「確定してからアプリへ渡す」でよい。
-  - 登録欄では矢印・Home・End・Delete・BSで編集する。貼り付けは、AutoHotkeyの割り当てを確認してから決める。
+    → DDSKKは▽・▼の外へもカーソルを動かし、印を残したまま外で編集できる（WSLのDDSKKで確認）。IMEからはアプリの文書の外側が見えないので、▽の読みの中だけDDSKKと同じに移動・削除し（読みの先頭での←は何もしない）、外へ出る移動と▼での移動は確定してからアプリへ渡す。
+  - 変換中に↑↓・PgUp/PgDn・DDSKKの使わないCtrlキー（C-/→Ctrl+Zなど）は、確定してからアプリへ渡す。候補一覧・登録欄では飲み込む。
+  - 登録欄では←→・Home・End・Delete・BSで編集し（DDSKKのミニバッファと同じく▽・▼のままでも動ける）、Ctrl+V（AutoHotkeyのC-y）でクリップボードの1行目を貼り付ける。
+  - 利用者のAutoHotkey（emacsForVaio.ahk）の本来の設定はC-g→ESC、C-j→^]、C-l→^\（CorvusSKK用）。ddskk-imeではC-j・C-lをそのまま送る設定で使う前提。
   - IMEが奪うキーはC-j・C-lのままとし、増やさない。
 終了条件: 実用的なDDSKK操作が可能で、未対応機能が明記されている。
 

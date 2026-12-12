@@ -81,11 +81,25 @@ fn parse_keys(notation: &str) -> Result<Vec<(String, KeyEvent)>, String> {
             "RET" => Some(NamedKey::Return),
             "DEL" | "BS" => Some(NamedKey::Backspace),
             "TAB" => Some(NamedKey::Tab),
-            "ESC" => Some(NamedKey::Escape),
+            "ESC" | "<escape>" => Some(NamedKey::Escape),
+            "<left>" => Some(NamedKey::Left),
+            "<right>" => Some(NamedKey::Right),
+            "<home>" => Some(NamedKey::Home),
+            "<end>" => Some(NamedKey::End),
+            "<delete>" => Some(NamedKey::Delete),
             _ => None,
         };
         if let Some(named) = named {
             keys.push((word.to_owned(), KeyEvent::named(named)));
+        } else if let Some(vk) = match word {
+            // Keys DDSKK does not use, sent as Windows sends them.
+            "<up>" => Some("vk26"),
+            "<down>" => Some("vk28"),
+            _ => None,
+        } {
+            let mut key = KeyEvent::named(NamedKey::Escape);
+            key.symbol = Some(vk.into());
+            keys.push((word.to_owned(), key));
         } else if let Some(letter) = word.strip_prefix("C-") {
             let mut chars = letter.chars();
             match (chars.next(), chars.next()) {
@@ -271,14 +285,19 @@ struct Session {
 }
 
 impl Session {
-    fn handle(&mut self, event: Event) {
+    /// Run `event`; return whether a taken key was given back.
+    fn handle(&mut self, event: Event) -> bool {
         let (state, actions) = update(std::mem::take(&mut self.state), event);
         self.state = state;
+        let mut given_back = false;
         for action in actions {
-            if let Action::ApplyEffects { effects, .. } = action {
-                self.doc.apply_effects(&effects);
+            match action {
+                Action::ApplyEffects { effects, .. } => self.doc.apply_effects(&effects),
+                Action::GiveBack => given_back = true,
+                _ => {}
             }
         }
+        given_back
     }
 
     fn type_keys(&mut self, notation: &str) -> Result<(), String> {
@@ -305,17 +324,26 @@ impl Session {
                 describe(&label, taken, Some(&response)),
                 elapsed.as_secs_f64() * 1e3
             );
-            if taken != handled {
+            // A taken key the engine declines is given back to the
+            // application (after its commit); a key the engine wants must
+            // have been taken.
+            if handled && !taken {
                 self.mismatches += 1;
                 line += &format!("  MISMATCH: routing={taken} engine={handled}");
             }
+            if taken && !handled {
+                line += "  (given back)";
+            }
             println!("{line}");
             if taken {
-                self.handle(Event::KeyReply {
+                let key_copy = key.clone();
+                if self.handle(Event::KeyReply {
                     context: CONTEXT.into(),
                     key,
                     response,
-                });
+                }) {
+                    self.doc.pass_through(&key_copy);
+                }
             } else {
                 self.doc.pass_through(&key);
                 self.doc.apply_effects(&response.effects);

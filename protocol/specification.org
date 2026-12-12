@@ -32,16 +32,18 @@ key の generation が現在の世代と違えば =stale_generation= で拒否�
 {"text":"K"}                                  // Ctrl/Alt なしの印字可能文字（Shift 適用済み）
 {"symbol":"j","modifiers":["ctrl"]}           // C-j
 {"symbol":"return"}                           // return backspace space tab escape
+                                              // left right home end delete
+{"symbol":"vk26"}                             // そのほかのキー（Windows の仮想キー）
 {"kind":"up","symbol":"return"}               // 解放。常に handled=false
 #+end_src
-modifiers は ctrl / shift / alt。repeat は将来用。
+modifiers は ctrl / shift / alt。repeat は将来用。Emacs のイベントにならないキー（vkXX、Shift+矢印など）も送ってよい。エンジンは、変換中なら確定してから handled=false を返す。
 
 * 応答
 成功: ="ok": true=。キー系（open/key/focus/reset）の応答は次を持つ。
 | フィールド | 意味 |
 |------------+------|
 | context, generation, seq | seq は key ごとに増える |
-| handled | false ならアプリにキーを渡す |
+| handled | false ならアプリにキーを渡す（effects に確定があれば、それを適用してから） |
 | mode | latin / hiragana / katakana / jisx0208-latin / abbrev |
 | composing | 未確定（▽▼・ローマ字途中）があるか |
 | effects | 順に適用する変更 |
@@ -58,7 +60,13 @@ effects:
 
 commit は常に preedit より前に来る（1キーで確定と次の未確定が同時に起きる）。辞書登録、候補一覧の effect はその後に来る。
 
-辞書登録・確認の間、キーはすべて入力欄に入る（composing は true）。確認では RET で答え（yes のときだけ肯定）、C-g は否定。RET は未確定を確定して登録を終え、入力中のものがなければ C-g で登録をやめる。preedit は登録に入る前のまま。focus 喪失・reset では登録も取消す。
+composing の間、フロントエンドは修飾キー単独以外のすべてのキーを送る。エンジンは:
+- ESC を C-g として扱う（何もないときの ESC は handled=false）。
+- ▽の読みの中では left/right/delete（と C-b/C-f/C-d）で DDSKK と同じに移動・削除する。読みの先頭での left は何もしない。
+- 読みの外へ出る移動（末尾での right・delete、home、end）、▼での移動、DDSKK の使わないキー（上下矢印、Ctrl+Z など）は、確定（commit）して handled=false を返す。アプリはその後でキーを処理する。
+- 候補一覧ではこれらのキーを飲み込む。
+
+辞書登録・確認の間、キーはすべて入力欄に入る（composing は true）。入力欄では left/right/home/end/delete（と C-b/C-f/C-a/C-e/C-d）で DDSKK のミニバッファと同じく移動・削除し（▽・▼ のままでもよい）、C-v でクリップボードの1行目を貼り付ける。DDSKK の使わないキーは飲み込む。確認では RET で答え（yes のときだけ肯定）、C-g は否定。RET は未確定を確定して登録を終え、入力中のものがなければ C-g で登録をやめる。preedit は登録に入る前のまま。focus 喪失・reset では登録も取消す。
 
 候補一覧の間、未確定文字列は DDSKK と同じく =▼= だけになる。一覧の間に届いたキーはすべてエンジンが受け取る（選択キー・SPC・x・C-g 以外は何もしない）。focus 喪失・reset・切断でフロントエンドは一覧も閉じる。
 

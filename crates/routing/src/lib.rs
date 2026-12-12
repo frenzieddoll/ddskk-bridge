@@ -6,7 +6,9 @@
 //! state machine in the style of `update(state, event) -> (state, actions)`:
 //! it performs no I/O, it only says what to do.
 //!
-//! The rules mirror `ddskk-engine--wants-key-p` in lisp/ddskk-engine.el;
+//! The rules mirror `ddskk-engine--wants-key-p` in lisp/ddskk-engine.el
+//! (while composing, every key is taken and the engine gives back what
+//! DDSKK does not use);
 //! `tests/run-cli-test.sh` checks the two against each other with the
 //! real engine.
 
@@ -25,11 +27,23 @@ pub enum KeyClass {
     Backspace,
     Tab,
     Escape,
+    /// The cursor keys DDSKK uses (as Windows or AutoHotkey send them).
+    Left,
+    Right,
+    Home,
+    End,
+    Delete,
     /// Ctrl + a letter (lowercase).
     Ctrl(char),
-    /// Anything else: Alt combinations, function keys, arrows...
+    /// Shift, Ctrl, Alt, Windows, Caps Lock and IME keys pressed alone:
+    /// never taken, so that holding Ctrl to type Ctrl+V changes nothing.
+    Modifier,
+    /// Anything else: Alt combinations, function keys, up/down arrows...
     Other,
 }
+
+/// The symbol of a key pressed alone that only modifies other keys.
+pub const MODIFIER_SYMBOL: &str = "modifier";
 
 impl KeyClass {
     pub fn of(key: &KeyEvent) -> KeyClass {
@@ -51,6 +65,12 @@ impl KeyClass {
             (Some("backspace"), false) => KeyClass::Backspace,
             (Some("tab"), false) => KeyClass::Tab,
             (Some("escape"), false) => KeyClass::Escape,
+            (Some("left"), false) => KeyClass::Left,
+            (Some("right"), false) => KeyClass::Right,
+            (Some("home"), false) => KeyClass::Home,
+            (Some("end"), false) => KeyClass::End,
+            (Some("delete"), false) => KeyClass::Delete,
+            (Some(MODIFIER_SYMBOL), _) => KeyClass::Modifier,
             (Some(s), true) => {
                 let mut chars = s.chars();
                 match (chars.next(), chars.next()) {
@@ -71,18 +91,18 @@ impl KeyClass {
 ///   nothing, but the IME's keys never reach the application).
 /// * Nothing composed, Japanese modes: printable keys, SPC, C-j, C-l.
 ///   RET, BS, TAB, C-g and every other key go to the application.
-/// * Composing: printable keys, SPC, RET, BS, TAB, C-j, C-l, C-g.
-///   Other control keys go to the application.
+/// * Composing (or a candidate list or registration is shown): every
+///   key but modifiers. The engine gives back the keys DDSKK does not use
+///   (see [`Action::GiveBack`]), after committing; ESC is C-g there.
 pub fn wants_key(mode: InputMode, composing: bool, class: KeyClass) -> bool {
     use KeyClass::*;
     match (composing, mode, class) {
-        (_, _, Other | Escape) => false,
+        (_, _, Modifier) => false,
+        (true, _, _) => true,
         (false, InputMode::Latin, Ctrl('j' | 'l')) => true,
         (false, InputMode::Latin, _) => false,
         (false, _, Text(_) | Space | Ctrl('j' | 'l')) => true,
         (false, _, _) => false,
-        (true, _, Text(_) | Space | Return | Backspace | Tab | Ctrl('j' | 'l' | 'g')) => true,
-        (true, _, _) => false,
     }
 }
 
@@ -191,6 +211,10 @@ pub enum Action {
     PassThrough,
     /// Take the key; nothing else to do (e.g. the key-up of a taken key).
     Swallow,
+    /// The key was taken to ask the server, which did not want it: let
+    /// the application have it after all, after the effects (a commit).
+    /// The key-down is still being handled, so this is possible.
+    GiveBack,
     /// Take the key and send it to the server.
     SendKey {
         context: ContextId,
@@ -312,27 +336,23 @@ pub fn update(mut state: State, event: Event) -> (State, Vec<Action>) {
                 actions.push(Action::Log("stale reply"));
                 return (state, actions);
             }
-            let mut effects = response.effects.clone();
-            if response.handled != Some(true) {
-                // We took a key the engine did not want. It cannot be given
-                // back to the application; insert its text if it has any.
-                actions.push(Action::Log("routing mismatch"));
-                if let KeyClass::Text(c) = KeyClass::of(&key) {
-                    effects.insert(
-                        0,
-                        Effect::Commit {
-                            text: c.to_string(),
-                        },
-                    );
-                }
+            let given_back = response.handled != Some(true);
+            if given_back {
+                // The engine did not want the key (e.g. an arrow that leaves
+                // the composition): the application gets it.
+                let class = KeyClass::of(&key);
+                focus.taken_downs.retain(|c| *c != class);
             }
-            if !effects.is_empty() {
+            if !response.effects.is_empty() {
                 actions.push(Action::ApplyEffects {
                     context: context.clone(),
-                    effects,
+                    effects: response.effects.clone(),
                 });
             }
             apply_reply_state(&mut state, &response, &mut actions);
+            if given_back {
+                actions.push(Action::GiveBack);
+            }
         }
         Event::KeyFailed { context } => {
             if let Some(focus) = state.focus.as_mut().filter(|f| f.context == context) {
@@ -452,6 +472,13 @@ mod tests {
         let mut alt_a = KeyEvent::text('a');
         alt_a.modifiers.push(Modifier::Alt);
         assert_eq!(KeyClass::of(&alt_a), KeyClass::Other);
+        assert_eq!(
+            KeyClass::of(&KeyEvent::named(NamedKey::Left)),
+            KeyClass::Left
+        );
+        let mut ctrl_left = KeyEvent::named(NamedKey::Left);
+        ctrl_left.modifiers.push(Modifier::Ctrl);
+        assert_eq!(KeyClass::of(&ctrl_left), KeyClass::Other);
     }
 
     #[test]
@@ -487,18 +514,27 @@ mod tests {
             KeyEvent::ctrl('v'),
             KeyEvent::named(NamedKey::Return),
             KeyEvent::named(NamedKey::Backspace),
+            KeyEvent::named(NamedKey::Escape),
+            KeyEvent::named(NamedKey::Left),
         ] {
             assert!(!idle.takes_key(&key), "{key:?}");
         }
+        // Composing: everything but modifiers; the engine gives back what
+        // DDSKK does not use.
         let composing = ready(InputMode::Hiragana, true);
         for key in [
             KeyEvent::ctrl('g'),
+            KeyEvent::ctrl('c'),
             KeyEvent::named(NamedKey::Return),
             KeyEvent::named(NamedKey::Backspace),
+            KeyEvent::named(NamedKey::Escape),
+            KeyEvent::named(NamedKey::Left),
         ] {
             assert!(composing.takes_key(&key), "{key:?}");
         }
-        assert!(!composing.takes_key(&KeyEvent::ctrl('c')));
+        let mut shift = KeyEvent::named(NamedKey::Escape);
+        shift.symbol = Some(MODIFIER_SYMBOL.into());
+        assert!(!composing.takes_key(&shift));
     }
 
     #[test]
@@ -570,25 +606,36 @@ mod tests {
     }
 
     #[test]
-    fn mismatch_commits_text() {
-        let (_, a) = update(
-            ready(InputMode::Hiragana, false),
+    fn declined_key_is_given_back_after_the_commit() {
+        let left = KeyEvent::named(NamedKey::Left);
+        let (s, _) = update(ready(InputMode::Hiragana, true), Event::Key(left.clone()));
+        let mut r = reply(1, false, InputMode::Hiragana, false);
+        r.effects = vec![
+            Effect::Commit {
+                text: "漢字".into(),
+            },
+            Effect::ClearPreedit,
+        ];
+        let (s, a) = update(
+            s,
             Event::KeyReply {
                 context: "c".into(),
-                key: KeyEvent::text('a'),
-                response: reply(1, false, InputMode::Hiragana, false),
+                key: left.clone(),
+                response: r.clone(),
             },
         );
         assert_eq!(
             a,
             [
-                Action::Log("routing mismatch"),
                 Action::ApplyEffects {
                     context: "c".into(),
-                    effects: vec![Effect::Commit { text: "a".into() }]
-                }
+                    effects: r.effects
+                },
+                Action::GiveBack
             ]
         );
+        // Its key-up goes to the application too.
+        assert!(!s.takes_key(&up(left)));
     }
 
     #[test]

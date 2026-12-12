@@ -300,7 +300,9 @@ For `emacs --batch'.  Prints the port to standard error."
           `((warning . ,(symbol-name (plist-get result :error))))))))
 
 (defun ddskk-server--key-event (key)
-  "Convert the protocol KEY object to an Emacs event, or nil."
+  "Convert the protocol KEY object to an Emacs event.
+Return nil for a key with no Emacs event (an IME key, Shift+arrow...):
+the engine still sees it, to commit before the application gets it."
   (let ((text (alist-get 'text key))
         (symbol (alist-get 'symbol key))
         (mods (alist-get 'modifiers key)))
@@ -310,7 +312,9 @@ For `emacs --batch'.  Prints the port to standard error."
      ((stringp symbol)
       (let ((base (pcase symbol
                     ("return" ?\r) ("backspace" ?\d) ("space" ?\s)
-                    ("tab" ?\t) ("escape" ?\e)
+                    ("tab" ?\t) ("escape" 'escape)
+                    ("left" 'left) ("right" 'right) ("home" 'home)
+                    ("end" 'end) ("delete" 'delete)
                     ((pred (lambda (s) (= (length s) 1))) (aref symbol 0))))
             (emods (delq nil (mapcar (lambda (m) (pcase m
                                                    ("ctrl" 'control)
@@ -353,8 +357,6 @@ For `emacs --batch'.  Prints the port to standard error."
       ("key"
        (let ((event (ddskk-server--key-event (alist-get 'key req))))
          (cond
-          ((null event)
-           (ddskk-server--error-reply id "bad_key" "Unsupported key"))
           ((equal (alist-get 'kind (alist-get 'key req)) "up")
            (ddskk-server--result-reply id context state
                                        (list :handled nil :commit "" :preedit ""

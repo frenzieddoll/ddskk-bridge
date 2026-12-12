@@ -100,6 +100,11 @@ pub enum NamedKey {
     Space,
     Tab,
     Escape,
+    Left,
+    Right,
+    Home,
+    End,
+    Delete,
 }
 
 impl NamedKey {
@@ -110,6 +115,11 @@ impl NamedKey {
             NamedKey::Space => "space",
             NamedKey::Tab => "tab",
             NamedKey::Escape => "escape",
+            NamedKey::Left => "left",
+            NamedKey::Right => "right",
+            NamedKey::Home => "home",
+            NamedKey::End => "end",
+            NamedKey::Delete => "delete",
         }
     }
 }

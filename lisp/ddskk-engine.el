@@ -329,6 +329,8 @@ The asking key runs again in the requesting buffer and gets ANSWER."
     (ddskk-engine--finish-question nil))
    ((eq event ?\d)
     (unless (bobp) (delete-char -1)))
+   ((ddskk-engine--motion event)
+    (ddskk-engine--field-motion (ddskk-engine--motion event)))
    ((and (characterp event) (<= 32 event 126))
     (insert event)))
   nil)
@@ -397,6 +399,23 @@ Return nil, or an error kind for the result."
       (cond
        ((plist-get level :question)
         (ddskk-engine--question-key event))
+       ((or (null event)
+            (and ddskk-engine--list (ddskk-engine--motion event)))
+        ;; 知らないキー、候補一覧での移動キーは飲み込む。
+        nil)
+       ((and (eq event ?\C-v) (not ddskk-engine--list))
+        (ddskk-engine--paste))
+       ((and (ddskk-engine--motion event) (not ddskk-engine--list))
+        ;; 入力欄はエンジンのバッファそのものなので、DDSKK のミニバッファと
+        ;; 同じく ▽・▼ のままでも欄の中を動ける。
+        (ddskk-engine--field-motion (ddskk-engine--motion event))
+        nil)
+       ((not (or ddskk-engine--list
+                 (ddskk-engine--wants-key-p event)
+                 (memq event '(?\r ?\C-g ?\d ?\t ?\s))
+                 (and (characterp event) (<= 32 event 126))))
+        ;; そのほかのキー（DDSKK が使わない Ctrl キーなど）は飲み込む。
+        nil)
        ((and (eq event ?\r) (not ddskk-engine--list))
         ;; DDSKK のミニバッファと同じく、RET は未確定を確定して登録を終える。
         (unless (ddskk-engine--idle-p)
@@ -441,6 +460,65 @@ Return its value if it is an error kind, or the kind of the failure."
     (quit nil)
     ;; DDSKK の `skk-error' 等。状態はそのまま残す。
     (error 'command-error)))
+
+;;;; Moving the cursor
+;;
+;; 未確定文字列はアプリの文書の中にあり、エンジンのバッファには未確定の
+;; 部分しかない。DDSKK は ▽・▼ の外へもカーソルを動かせるが、IME では
+;; 外の文字が見えない。そこで ▽ の読みの中だけ DDSKK と同じに動かし、
+;; 外へ出る移動と ▼ での移動は、確定してからアプリにキーを渡す。
+
+(defun ddskk-engine--motion (event)
+  "Return the cursor motion EVENT stands for, or nil.
+One of `left', `right', `home', `end' or `delete'.  Emacs keys (C-b...)
+and the keys Windows sends for them (AutoHotkey) mean the same."
+  (pcase event
+    ((or 'left ?\C-b) 'left)
+    ((or 'right ?\C-f) 'right)
+    ((or 'home ?\C-a) 'home)
+    ((or 'end ?\C-e) 'end)
+    ((or 'delete 'deletechar ?\C-d) 'delete)))
+
+(defun ddskk-engine--composition-motion (motion)
+  "Do MOTION inside the ▽ reading of the current buffer.
+Return `done' if it was done there, `ignored' if it was swallowed
+\(← at the start of the reading), or nil if it would leave the reading."
+  (when (and (eq skk-henkan-mode 'on)
+             (string-empty-p (ddskk-engine--prefix))
+             (markerp skk-henkan-start-point))
+    (pcase motion
+      ('left (if (> (point) skk-henkan-start-point)
+                 (progn (backward-char) 'done)
+               'ignored))
+      ('right (when (< (point) (point-max))
+                (forward-char)
+                'done))
+      ('delete (when (< (point) (point-max))
+                 (delete-char 1)
+                 'done)))))
+
+(defun ddskk-engine--field-motion (motion)
+  "Do MOTION in an input field (the whole buffer)."
+  (pcase motion
+    ('left (unless (bobp) (backward-char)))
+    ('right (unless (eobp) (forward-char)))
+    ('home (goto-char (point-min)))
+    ('end (goto-char (point-max)))
+    ('delete (unless (eobp) (delete-char 1)))))
+
+(defvar ddskk-engine-clipboard-function
+  (lambda ()
+    (if (fboundp 'w32-get-clipboard-data)
+        (w32-get-clipboard-data)
+      (ignore-errors (gui-get-selection 'CLIPBOARD 'UTF8_STRING))))
+  "Function returning the clipboard text, or nil.")
+
+(defun ddskk-engine--paste ()
+  "Insert the first line of the clipboard text into the input field."
+  (let ((text (funcall ddskk-engine-clipboard-function)))
+    (when (stringp text)
+      (insert (car (split-string (substring-no-properties text) "[\r\n]")))))
+  nil)
 
 ;;;; State
 
@@ -667,9 +745,10 @@ Losing the focus cancels the uncommitted input.  Return the key result."
 
 (defun ddskk-engine-key (context-id event)
   "Process the Emacs input EVENT in CONTEXT-ID.
+EVENT nil stands for a key Emacs has no event for (an IME key, ...).
 Return a plist:
   :handled    non-nil if the engine consumed EVENT; nil means the
-              application should receive it
+              application should receive it (after :commit)
   :commit     text to insert into the document
   :preedit    uncommitted text, including ▽/▼ and romaji in progress
   :cursor     cursor position in :preedit in UTF-16 code units
@@ -681,6 +760,11 @@ Return a plist:
     (ddskk-engine-focus context-id t))
   (let ((session (ddskk-engine--buffer context-id)))
     (ddskk-engine--with-session context-id
+      (when (and (eq event 'escape)
+                 (or ddskk-engine--registrations ddskk-engine--list
+                     (not (ddskk-engine--idle-p))))
+        ;; 何か入力中なら ESC は C-g（AutoHotkey で C-g を ESC にしていても使える）。
+        (setq event ?\C-g))
       (cond
        (ddskk-engine--registrations
         ;; 登録中のキーはすべて登録のレベルへ。
@@ -690,8 +774,23 @@ Return a plist:
               (let ((commit (ddskk-engine--take-commit)))
                 (setq ddskk-engine-mode (ddskk-engine--current-mode))
                 (ddskk-engine--result t commit error-kind))))))
-       ((not (or ddskk-engine--list (ddskk-engine--wants-key-p event)))
-        (ddskk-engine--result nil ""))
+       ((and ddskk-engine--list
+             (or (null event) (ddskk-engine--motion event)))
+        (ddskk-engine--result t ""))
+       ((and (not ddskk-engine--list)
+             (ddskk-engine--motion event)
+             (ddskk-engine--composition-motion (ddskk-engine--motion event)))
+        (ddskk-engine--result t ""))
+       ((not (or ddskk-engine--list
+                 (and event (ddskk-engine--wants-key-p event))))
+        (if (ddskk-engine--idle-p)
+            (ddskk-engine--result nil "")
+          ;; 変換中に DDSKK の使わないキー（▽の外への移動、▼での移動、
+          ;; ↑↓、Ctrl+Z など）：確定してから、キーはアプリに渡す。
+          (ddskk-engine--run #'skk-kakutei)
+          (let ((commit (ddskk-engine--take-commit)))
+            (setq ddskk-engine-mode (ddskk-engine--current-mode))
+            (ddskk-engine--result nil commit))))
        (t
         (let ((error-kind (ddskk-engine--run
                            (lambda ()

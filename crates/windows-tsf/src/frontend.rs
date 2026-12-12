@@ -277,6 +277,7 @@ impl<C: Connector> Frontend<C> {
                 match action {
                     Action::PassThrough | Action::ShowMode(_) | Action::Log(_) => {}
                     Action::Swallow => outcome.taken = true,
+                    Action::GiveBack => outcome.taken = false,
                     Action::SendKey {
                         context,
                         generation,

@@ -15,3 +15,5 @@ C-j Kanji C-l abc C-j Kanji SPC C-l
 C-j Kanji SPC SPC SPC SPC SPC q SPC x x DEL C-g SPC SPC SPC SPC SPC SPC SPC C-j
 C-j Hoge SPC SPC Fuga SPC SPC Ka C-g C-g a DEL C-l ab C-j C-g Kanji SPC SPC SPC SPC SPC x C-g C-g C-g
 C-j Kanji SPC X ab DEL C-j C-l no RET Kanji SPC X C-g C-j
+C-j Kanji <left> <left> <delete> <right> <right> Kanji SPC <left> Ka <home> <escape> Kanji SPC ESC ESC <escape> a <up> C-l
+C-j Hoge SPC SPC C-l abc <left> <home> <delete> <end> C-z <up> <escape> Kanji SPC SPC SPC SPC SPC <left> <down> x C-g C-g
