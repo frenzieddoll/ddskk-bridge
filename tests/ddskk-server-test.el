@@ -1,0 +1,195 @@
+;;; ddskk-server-test.el --- Tests for ddskk-server.el  -*- lexical-binding: t; -*-
+
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;;; Commentary:
+
+;; 同じ Emacs 内でサーバーを起動し、TCP で接続して JSON Lines をやり取りする。
+
+;;; Code:
+
+(require 'ert)
+(require 'ddskk-server)
+
+(defconst ddskk-server-test--token (make-string 40 ?x))
+
+(defun ddskk-server-test--connect ()
+  "Start a server and return a connected client process."
+  (setq ddskk-engine-mode 'latin)
+  (let* ((port (ddskk-server-start ddskk-server-test--token))
+         (client (make-network-process
+                  :name "ddskk-test-client" :host "127.0.0.1" :service port
+                  :family 'ipv4 :coding 'binary :noquery t
+                  :filter (lambda (p s) (process-put p 'out (concat (process-get p 'out) s))))))
+    (process-put client 'out "")
+    client))
+
+(defun ddskk-server-test--recv (client)
+  "Wait for one reply line from CLIENT and return it parsed, or :closed."
+  (let ((deadline (+ (float-time) 5)) nl)
+    (while (and (not (setq nl (string-search "\n" (process-get client 'out))))
+                (process-live-p client)
+                (< (float-time) deadline))
+      (accept-process-output nil 0.05))
+    (if (not nl)
+        :closed
+      (let ((line (substring (process-get client 'out) 0 nl)))
+        (process-put client 'out (substring (process-get client 'out) (1+ nl)))
+        (json-parse-string (decode-coding-string line 'utf-8)
+                           :object-type 'alist :array-type 'list
+                           :false-object nil :null-object nil)))))
+
+(defun ddskk-server-test--raw (client string)
+  (process-send-string client string)
+  (ddskk-server-test--recv client))
+
+(defvar ddskk-server-test--id 0)
+
+(defun ddskk-server-test--req (client &rest fields)
+  "Send a request built from FIELDS (a plist) and return the reply."
+  (let ((alist `((v . 1) (id . ,(cl-incf ddskk-server-test--id)))))
+    (while fields
+      (push (cons (intern (substring (symbol-name (pop fields)) 1)) (pop fields)) alist))
+    (ddskk-server-test--raw
+     client (concat (encode-coding-string
+                     (json-serialize (nreverse alist) :false-object :false)
+                     'utf-8)
+                    "\n"))))
+
+(defun ddskk-server-test--hello (client)
+  (ddskk-server-test--req client :op "hello" :token ddskk-server-test--token))
+
+(defun ddskk-server-test--key (client context key)
+  (ddskk-server-test--req client :op "key" :context context :key key))
+
+(defun ddskk-server-test--type (client context keys)
+  "Send KEYS (a `kbd' string, letters and C-x only) and return the replies."
+  (mapcar (lambda (ev)
+            (ddskk-server-test--key
+             client context
+             (cond ((eq ev ?\s) '((symbol . "space")))
+                   ((eq ev ?\r) '((symbol . "return")))
+                   ((< ev 32) `((symbol . ,(string (+ ev 96))) (modifiers . ["ctrl"])))
+                   (t `((text . ,(string ev)))))))
+          (append (kbd keys) nil)))
+
+(defun ddskk-server-test--commits (replies)
+  (mapconcat (lambda (r)
+               (mapconcat (lambda (e) (if (equal (alist-get 'type e) "commit")
+                                          (alist-get 'text e) ""))
+                          (alist-get 'effects r) ""))
+             replies ""))
+
+(ert-deftest ddskk-server-rejects-bad-token ()
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (should (equal (alist-get 'code (alist-get 'error
+                                                     (ddskk-server-test--req c :op "hello" :token "wrong")))
+                         "unauthorized"))
+          (should (eq (ddskk-server-test--recv c) :closed)))
+      (delete-process c)
+      (ddskk-server-stop))))
+
+(ert-deftest ddskk-server-requires-hello-first ()
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (should (equal (alist-get 'code (alist-get 'error
+                                                     (ddskk-server-test--req c :op "open" :context "a")))
+                         "unauthorized"))
+          (should (eq (ddskk-server-test--recv c) :closed)))
+      (delete-process c)
+      (ddskk-server-stop))))
+
+(ert-deftest ddskk-server-rejects-bad-json-and-long-lines ()
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (should (equal (alist-get 'code (alist-get 'error (ddskk-server-test--raw c "{nope\n")))
+                       "bad_json"))
+      (delete-process c)))
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (ddskk-server-test--hello c)
+          (should (equal (alist-get 'code (alist-get 'error
+                                                     (ddskk-server-test--raw
+                                                      c (make-string (* 70 1024) ?a))))
+                         "too_long")))
+      (delete-process c)
+      (ddskk-server-stop))))
+
+(ert-deftest ddskk-server-split-chunks ()
+  ;; 1 メッセージが複数のチャンクに分かれても、1 チャンクに複数あってもよい。
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (ddskk-server-test--hello c)
+          (process-send-string c "{\"v\":1,\"id\":1,")
+          (accept-process-output nil 0.1)
+          (should (equal (ddskk-server-test--raw c "\"op\":\"ping\"}\n{\"v\":1,\"id\":2,\"op\":\"ping\"}\n")
+                         '((v . 1) (id . 1) (ok . t))))
+          (should (equal (alist-get 'id (ddskk-server-test--recv c)) 2)))
+      (delete-process c)
+      (ddskk-server-stop))))
+
+(ert-deftest ddskk-server-conversion ()
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (should (alist-get 'ok (ddskk-server-test--hello c)))
+          (let ((r (ddskk-server-test--req c :op "open" :context "a")))
+            (should (equal (alist-get 'mode r) "latin"))
+            (should (equal (alist-get 'generation r) 1)))
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          ;; ASCII の a はアプリへ。
+          (should-not (alist-get 'handled (ddskk-server-test--key c "a" '((text . "a")))))
+          (let ((replies (ddskk-server-test--type c "a" "C-j Kanji SPC")))
+            (should (equal (alist-get 'mode (car replies)) "hiragana"))
+            (should (equal (alist-get 'effects (car (last replies)))
+                           '(((type . "set_preedit") (text . "▼漢字") (cursor . 3))))))
+          (let ((r (ddskk-server-test--key c "a" '((symbol . "return")))))
+            (should (equal (alist-get 'effects r)
+                           '(((type . "commit") (text . "漢字")) ((type . "clear_preedit"))))))
+          (should (equal (ddskk-server-test--commits
+                          (ddskk-server-test--type c "a" "KiNInaru"))
+                         "気になる")))
+      (delete-process c)
+      (ddskk-server-stop))))
+
+(ert-deftest ddskk-server-generation ()
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (ddskk-server-test--hello c)
+          (ddskk-server-test--req c :op "open" :context "a")
+          (ddskk-server-test--type c "a" "C-j Ka")
+          (let ((r (ddskk-server-test--req c :op "reset" :context "a")))
+            (should (equal (alist-get 'generation r) 2))
+            (should (equal (alist-get 'effects r) '(((type . "clear_preedit"))))))
+          (should (equal (alist-get 'code (alist-get 'error
+                                                     (ddskk-server-test--req c :op "key" :context "a"
+                                                                             :generation 1
+                                                                             :key '((text . "a")))))
+                         "stale_generation"))
+          (should (alist-get 'ok (ddskk-server-test--req c :op "key" :context "a" :generation 2
+                                                          :key '((text . "a"))))))
+      (delete-process c)
+      (ddskk-server-stop))))
+
+(defun ddskk-server-test--z-buffer-p ()
+  (cl-some (lambda (b) (string-match-p "\\` \\*ddskk-ime [0-9]+/z\\*" (buffer-name b)))
+           (buffer-list)))
+
+(ert-deftest ddskk-server-close-releases-contexts ()
+  (let ((c (ddskk-server-test--connect)))
+    (ddskk-server-test--hello c)
+    (ddskk-server-test--req c :op "open" :context "z")
+    (should (ddskk-server-test--z-buffer-p))
+    (delete-process c)
+    (accept-process-output nil 0.2)
+    (should-not (ddskk-server-test--z-buffer-p))
+    (ddskk-server-stop)))
+
+(provide 'ddskk-server-test)
+;;; ddskk-server-test.el ends here

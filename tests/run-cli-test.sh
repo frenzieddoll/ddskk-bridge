@@ -1,0 +1,34 @@
+#!/bin/sh
+# Rust CLI → Emacs サーバー → DDSKK の結合テスト。
+# 使い方: tests/run-cli-test.sh DDSKK_CHECKOUT_DIR
+# cargo build したあと、テスト用 HOME で ddskk-cli を実行して結果を確かめる。
+set -eu
+[ $# -eq 1 ] || { echo "usage: $0 DDSKK_CHECKOUT_DIR" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+# HOME を変える前にビルドする（cargo / rustup は HOME 配下を使う）。
+cargo build -q -p ddskk-ime-cli
+cli=$(cargo metadata -q --format-version 1 --no-deps |
+      sed 's/.*"target_directory":"\([^"]*\)".*/\1/')/debug/ddskk-cli
+. "$root/tests/test-home.sh"
+setup_test_home "$root" "$1"
+
+failures=0
+check() {
+  keys=$1 expected=$2
+  out=$(HOME=$home "$cli" --lisp-dir "$root/lisp" "$keys" 2>/dev/null | tail -n 1)
+  if [ "$out" = "$expected" ]; then
+    echo "ok    $keys"
+  else
+    echo "FAIL  $keys"; echo "  expected: $expected"; echo "  actual:   $out"
+    failures=$((failures + 1))
+  fi
+}
+
+check "abc"                   'document: "abc"  preedit: ""'
+check "C-j Kanji SPC RET"     'document: "漢字"  preedit: ""'
+check "C-j KiNInaru"          'document: "気になる"  preedit: ""'
+check "C-j Kanji SPC"         'document: ""  preedit: "▼漢字"'
+check "C-j kalla C-l ok RET"  'document: "かっあok\n"  preedit: ""'
+check "C-j Kanji SPC SPC SPC SPC SPC" 'document: ""  preedit: ""'
+[ "$failures" -eq 0 ]

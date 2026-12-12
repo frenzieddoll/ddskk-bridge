@@ -109,6 +109,12 @@
 
 (require 'skk)
 
+;; DDSKK はユーザー辞書と record ファイルを初めて作るとき、知らせるために
+;; 3 秒ずつ待つ（skk-create-file の sit-for）。IME では最初の入力が止まるので、
+;; メッセージなしで先に作っておく（ファイルモードは後で DDSKK が設定する）。
+(skk-create-file (skk-jisyo))
+(skk-create-file skk-record-file)
+
 ;;;; 入力モードの切り替え
 
 ;; init.el の my/skk-hiragana-set は skk-toggle-kana を呼ぶが、固定した

@@ -1,0 +1,355 @@
+//! Messages exchanged between the ddskk-ime frontend and the Emacs server.
+//!
+//! The transport is UTF-8 JSON Lines: one message per line, at most
+//! [`MAX_LINE_BYTES`] bytes including the newline. See
+//! `protocol/specification.org` for the semantics of each operation.
+
+use serde::{Deserialize, Serialize};
+
+/// Protocol version carried in every message as `"v"`.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// Maximum size of one message line, newline included.
+pub const MAX_LINE_BYTES: usize = 64 * 1024;
+
+/// A request sent to the server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Request {
+    pub v: u32,
+    pub id: u64,
+    #[serde(flatten)]
+    pub body: RequestBody,
+}
+
+/// The operation of a request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum RequestBody {
+    /// Must be the first request of a connection.
+    Hello {
+        token: String,
+    },
+    Ping,
+    Open {
+        context: String,
+    },
+    Key {
+        context: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        generation: Option<u64>,
+        key: KeyEvent,
+    },
+    Focus {
+        context: String,
+        focused: bool,
+    },
+    Reset {
+        context: String,
+    },
+    Close {
+        context: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyKind {
+    #[default]
+    Down,
+    Up,
+}
+
+impl KeyKind {
+    fn is_down(&self) -> bool {
+        *self == KeyKind::Down
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Modifier {
+    Ctrl,
+    Shift,
+    Alt,
+}
+
+/// A normalized key event.
+///
+/// A printable character without Ctrl/Alt is sent as `text` (Shift is
+/// already applied: `"A"`, not `a` + shift). Everything else is sent as
+/// `symbol` + `modifiers`, e.g. Ctrl+J is `symbol: "j", modifiers: [ctrl]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyEvent {
+    #[serde(default, skip_serializing_if = "KeyKind::is_down")]
+    pub kind: KeyKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifiers: Vec<Modifier>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repeat: bool,
+}
+
+/// Keys that have no text of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NamedKey {
+    Return,
+    Backspace,
+    Space,
+    Tab,
+    Escape,
+}
+
+impl NamedKey {
+    pub fn symbol(self) -> &'static str {
+        match self {
+            NamedKey::Return => "return",
+            NamedKey::Backspace => "backspace",
+            NamedKey::Space => "space",
+            NamedKey::Tab => "tab",
+            NamedKey::Escape => "escape",
+        }
+    }
+}
+
+impl KeyEvent {
+    fn empty() -> Self {
+        KeyEvent {
+            kind: KeyKind::Down,
+            text: None,
+            symbol: None,
+            modifiers: Vec::new(),
+            repeat: false,
+        }
+    }
+
+    /// A printable character typed without Ctrl/Alt.
+    pub fn text(c: char) -> Self {
+        KeyEvent {
+            text: Some(c.to_string()),
+            ..Self::empty()
+        }
+    }
+
+    pub fn named(key: NamedKey) -> Self {
+        KeyEvent {
+            symbol: Some(key.symbol().to_string()),
+            ..Self::empty()
+        }
+    }
+
+    /// Ctrl + a letter, e.g. `KeyEvent::ctrl('j')`.
+    pub fn ctrl(c: char) -> Self {
+        KeyEvent {
+            symbol: Some(c.to_ascii_lowercase().to_string()),
+            modifiers: vec![Modifier::Ctrl],
+            ..Self::empty()
+        }
+    }
+}
+
+/// Input modes reported by the engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InputMode {
+    Latin,
+    Hiragana,
+    Katakana,
+    #[serde(rename = "jisx0208-latin")]
+    Jisx0208Latin,
+    Abbrev,
+}
+
+/// A change to apply to the document, in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Effect {
+    /// Insert text into the document.
+    Commit {
+        text: String,
+    },
+    /// Replace the composition. `cursor` counts UTF-16 code units.
+    SetPreedit {
+        text: String,
+        cursor: u32,
+    },
+    ClearPreedit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorInfo {
+    pub code: String,
+    pub message: String,
+}
+
+/// A reply from the server. Which fields are present depends on the
+/// operation; `ok: false` replies carry `error`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Response {
+    pub v: u32,
+    pub id: Option<u64>,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<ErrorInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<InputMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub composing: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
+    /// Set when the engine cancelled input it cannot handle yet, e.g.
+    /// `interaction-unsupported`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
+#[derive(Debug)]
+pub enum DecodeError {
+    TooLong,
+    Json(serde_json::Error),
+    Version(u32),
+}
+
+impl std::fmt::Display for DecodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DecodeError::TooLong => write!(f, "message exceeds {MAX_LINE_BYTES} bytes"),
+            DecodeError::Json(e) => write!(f, "invalid message: {e}"),
+            DecodeError::Version(v) => write!(f, "unsupported protocol version {v}"),
+        }
+    }
+}
+
+impl std::error::Error for DecodeError {}
+
+/// Serialize a request as one line, newline included.
+pub fn encode_request(request: &Request) -> Vec<u8> {
+    // Serializing these types cannot fail: all keys are strings.
+    let mut line = serde_json::to_vec(request).expect("request is serializable");
+    line.push(b'\n');
+    line
+}
+
+/// Parse one response line (with or without the trailing newline).
+pub fn decode_response(line: &[u8]) -> Result<Response, DecodeError> {
+    if line.len() > MAX_LINE_BYTES {
+        return Err(DecodeError::TooLong);
+    }
+    let line = line.strip_suffix(b"\n").unwrap_or(line);
+    let response: Response = serde_json::from_slice(line).map_err(DecodeError::Json)?;
+    if response.v != PROTOCOL_VERSION {
+        return Err(DecodeError::Version(response.v));
+    }
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(id: u64, body: RequestBody) -> String {
+        String::from_utf8(encode_request(&Request {
+            v: PROTOCOL_VERSION,
+            id,
+            body,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn encodes_key_request() {
+        let line = request(
+            42,
+            RequestBody::Key {
+                context: "c1".into(),
+                generation: Some(1),
+                key: KeyEvent::ctrl('J'),
+            },
+        );
+        assert_eq!(
+            line,
+            r#"{"v":1,"id":42,"op":"key","context":"c1","generation":1,"key":{"symbol":"j","modifiers":["ctrl"]}}"#
+                .to_owned()
+                + "\n"
+        );
+    }
+
+    #[test]
+    fn encodes_unit_and_text_requests() {
+        assert_eq!(
+            request(1, RequestBody::Ping),
+            "{\"v\":1,\"id\":1,\"op\":\"ping\"}\n"
+        );
+        let line = request(
+            2,
+            RequestBody::Key {
+                context: "c".into(),
+                generation: None,
+                key: KeyEvent::text('K'),
+            },
+        );
+        assert_eq!(
+            line,
+            "{\"v\":1,\"id\":2,\"op\":\"key\",\"context\":\"c\",\"key\":{\"text\":\"K\"}}\n"
+        );
+    }
+
+    #[test]
+    fn decodes_key_response() {
+        let r = decode_response(
+            "{\"v\":1,\"id\":9,\"ok\":true,\"context\":\"a\",\"generation\":1,\"seq\":3,\
+             \"handled\":true,\"mode\":\"hiragana\",\"composing\":false,\
+             \"effects\":[{\"type\":\"commit\",\"text\":\"漢字\"},{\"type\":\"clear_preedit\"}]}\n"
+                .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(r.mode, Some(InputMode::Hiragana));
+        assert_eq!(
+            r.effects,
+            vec![
+                Effect::Commit {
+                    text: "漢字".into()
+                },
+                Effect::ClearPreedit
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_error_and_modes() {
+        let r = decode_response(
+            br#"{"v":1,"id":null,"ok":false,"error":{"code":"bad_json","message":"Invalid JSON"}}"#,
+        )
+        .unwrap();
+        assert!(!r.ok);
+        assert_eq!(r.error.unwrap().code, "bad_json");
+        let r = decode_response(br#"{"v":1,"id":1,"ok":true,"mode":"jisx0208-latin"}"#).unwrap();
+        assert_eq!(r.mode, Some(InputMode::Jisx0208Latin));
+    }
+
+    #[test]
+    fn rejects_bad_input() {
+        assert!(matches!(
+            decode_response(br#"{"v":2,"id":1,"ok":true}"#),
+            Err(DecodeError::Version(2))
+        ));
+        assert!(matches!(
+            decode_response(b"{oops"),
+            Err(DecodeError::Json(_))
+        ));
+        let long = vec![b' '; MAX_LINE_BYTES + 1];
+        assert!(matches!(decode_response(&long), Err(DecodeError::TooLong)));
+    }
+}

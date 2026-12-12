@@ -13,6 +13,14 @@ git clone https://github.com/skk-dev/ddskk.git ~/.ddskk-ime/ddskk
 git -C ~/.ddskk-ime/ddskk checkout e8bf68b2
 tests/run-tests.sh ~/.ddskk-ime/ddskk                 # テスト用辞書で実行
 tests/run-tests.sh ~/.ddskk-ime/ddskk SKK-JISYO.L     # 実際の辞書で実行
+cargo test                                            # Rust の単体テスト
+tests/run-cli-test.sh ~/.ddskk-ime/ddskk              # Rust CLI → Emacs → DDSKK
+#+end_src
+
+CLI で本物の DDSKK を操作する（~/.ddskk-ime/ の設定・辞書を使う）。
+#+begin_src sh
+cargo run -p ddskk-ime-cli -- "C-j Kanji SPC RET"
+cargo run -p ddskk-ime-cli                            # 1 行ずつ対話的に入力
 #+end_src
 
 * ライセンス

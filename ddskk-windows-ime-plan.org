@@ -415,13 +415,16 @@ emacs.exe -Q --daemon=ddskk-ime -l ddskk-ime-init.el   # 辞書パス等はこ�
 - [X] 未対応対話を安全に中断できることを確認する（候補一覧・辞書登録で確認）。
 終了条件: Emacs内のテストからキーを1つずつ与え、基準DDSKKと同等の入力結果を得られる。
 
-** TODO Phase 2: IPCサーバーとRust CLI
-- [ ] Cargo workspaceを作成する。
-- [ ] protocol crateでRequest / Response / Effectをenum・structとして定義する。
-- [ ] Elisp側に認証・フレーミング・セッション配送を実装する。
-- [ ] Rustで持続接続、deadline、Resultによるエラー処理を実装する。
-- [ ] CLIでキー列を送信し、preedit・commit・modeを可視化する。
-- [ ] 接続分割、過長JSON、不正認証、切断、タイムアウトをテストする。
+** DOING Phase 2: IPCサーバーとRust CLI
+- [X] Cargo workspaceを作成する。
+- [X] protocol crateでRequest / Response / Effectをenum・structとして定義する（仕様は protocol/specification.org）。
+- [X] Elisp側に認証・フレーミング・セッション配送を実装する（lisp/ddskk-server.el）。
+- [X] Rustで持続接続、deadline、Resultによるエラー処理を実装する（crates/ipc-client）。
+- [X] CLIでキー列を送信し、preedit・commit・modeを可視化する（crates/cli、ddskk-cli）。
+- [X] 接続分割、過長JSON、不正認証、切断、タイムアウトをテストする。
+- [ ] Windowsで同じテスト（ERT、cargo test、tests/run-cli-test.sh）を通す。
+Linuxでの結果: Rust CLI → Emacs → DDSKK → 確定文字列の縦切りが動作。IPC往復込みで1キー約0.3 ms、変換（SPC）約6 ms（debugビルド、テスト用辞書）。
+判明した点: Emacsバッチモードの標準出力はパイプだとバッファリングされるため、ポートは標準エラーで通知する。DDSKKは初回にユーザー辞書・recordファイルを作るとき3秒ずつ待つため、サーバー設定で先に作る。
 終了条件: Rust CLIから実際のDDSKKを操作できる。WindowsとLinuxの両方で検証する。
 Rust学習: 所有権、借用、enum、match、serde、Result、std::io、TcpStream。
 
@@ -559,7 +562,7 @@ ADR（Architecture Decision Record）として以下を残す。
 - [X] Emacs内で専用バッファへ1キーずつ入力できる最小関数を作る。
 - [X] かな入力・漢字変換・確定・取消の状態を抽出する。
 - [X] ERTで基準挙動を固定する。
-- [ ] RustでJSONを1往復するCLIを作る。
+- [X] RustでJSONを1往復するCLIを作る。
 
 最初の縦切り目標: Rust CLI → Emacs → DDSKK → Commit文字列 → Rust CLI表示。
 TSFへの接続前にこの経路を完成させる。これにより、難しいWindows固有部分とDDSKKの外部入力化を独立して検証できる。
