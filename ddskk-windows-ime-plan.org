@@ -368,7 +368,7 @@ emacs.exe -Q --daemon=ddskk-ime -l ddskk-ime-init.el   # 辞書パス等はこ�
 
 代替: runemacsによる専用プロセス、非表示フレーム、あるいは -Q --batch -l と明示的なイベントループ（対話UIの制約あり）。標準Emacs serverの任意eval機能を製品のIPCとして公開しない。起動は最初にIMEが使われたとき（ActivateEx）にランチャー経由で行い、ユーザー単位で単一起動とする。起動が完了するまでキーはすべてアプリへ渡す（初期モードがASCIIのため、起動中にC-jが押された場合のみ取りこぼしとなる。扱いはPhase 5で決める）。異常終了時は次の利用時にランチャーが再起動する。WindowsサービスのSession 0での常駐は初期設計に含めない。
 
-** 性能目標（未計測、暫定）
+** 性能目標（暫定。2026-12-13に一部を計測）
 | 指標 | PoCの目標 |
 |------+-----------|
 | 常駐Emacsのprivate bytes | 150 MiB以下を暫定目標（辞書構成を記録） |
@@ -380,6 +380,17 @@ emacs.exe -Q --daemon=ddskk-ime -l ddskk-ime-init.el   # 辞書パス等はこ�
 | 復旧 | エンジン停止時に通常入力へ戻れる |
 
 1ms等は性能保証ではなく目標値。実現性はGC、辞書サイズ、Windowsスケジューリング、通信、TSF編集ロックに依存する。ASCII・ショートカットはローカルで配送し、不要なIPCを発生させない。
+
+計測結果（2026-12-13、Windows・Emacs 31.1（scoop）・SKK-JISYO.L・個人設定は examples/user-init.el、tests\run-bench.ps1 で200周 14,400キー）:
+| 指標 | 結果 | 目標 |
+|------+------+------|
+| キー処理（IPC往復＋DDSKK）p50 / p95 / p99 | 0.16 / 0.27 / 0.83 ms | 1 / 3 / 5 ms |
+| 同 max | 22.9 ms（個人辞書の保存や GC と重なったキー） | — |
+| 最初の変換（共通辞書の読み込み） | 約120 ms（1回だけ） | IPC期限 3 秒内 |
+| Emacs の起動から待ち受けまで | 約0.3 秒 | — |
+| 常駐Emacs の working set / private bytes | 47 MB / 39 MB | private 150 MiB 以下 |
+| 待機時CPU | 30秒で0.03秒（約0.1%） | ほぼ0% |
+未計測: TSFの編集セッション（アプリへの反映）を含むキー受信から表示までの時間、DLL追加メモリ、複数アプリ・GC負荷時。計測は ddskk-cli --bench（Rust Instant で1キーの要求から応答まで）。
 
 測定方法: WindowsのQueryPerformanceCounterまたはRust Instantで区間を計測し、IPC往復・DDSKK処理・TSF反映・キー受信から反映までを区別する。コールド/ウォーム起動、連続入力、GC負荷、複数アプリ、辞書サイズ別にp50/p95/p99/maxを記録する。メモリはworking setとprivate bytesを区別し、DLLなしとの増分も記録する。GC設定は測定後に調整し、単に閾値を無制限に増やさない。
 
@@ -514,7 +525,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 終了条件: 実用的なDDSKK操作が可能で、未対応機能が明記されている。
 
 ** TODO Phase 7: 性能・配布・セキュリティ
-- [ ] ベンチマークを作成し、p50/p95/p99、メモリ、CPUを記録する。
+- [X] ベンチマークを作成し、p50/p95/p99、メモリ、CPUを記録する（ddskk-cli --bench と tests\run-bench.ps1。結果は「性能目標」。TSF反映を含む時間とDLLのメモリは未計測）。
 - [ ] Named PipeとAppContainerの対応可能性を検証する。
 - [ ] 保護入力欄、アクセス権限、COM寿命、IPCエラーのテストを整備する。
 - [ ] ランチャー（遅延起動・単一起動・再起動）、登録解除、アンインストーラーを作成する。

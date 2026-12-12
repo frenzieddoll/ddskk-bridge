@@ -3,6 +3,7 @@
 //! ```text
 //! ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--verbose] [--check-routing] [KEYS...]
 //! ddskk-cli --server 127.0.0.1:PORT [KEYS...]   # token from DDSKK_IME_TOKEN
+//! ddskk-cli --bench ROUNDS [KEYS...]           # latency of keys sent to DDSKK
 //! ```
 //!
 //! Keys are routed like the TSF frontend does: `ddskk-ime-routing` decides
@@ -40,8 +41,17 @@ struct Options {
     server: Option<SocketAddr>,
     verbose: bool,
     check_routing: bool,
+    /// Type the keys this many times and report latencies.
+    bench: Option<usize>,
     keys: Vec<String>,
 }
+
+/// Keys typed by `--bench` without KEYS: everyday conversions with words
+/// of SKK-JISYO.L, okurigana, the candidate list and latin text; each
+/// round ends committed.
+const BENCH_KEYS: &str = "C-j Kanji SPC RET watasiha Henkan SPC RET wo Siyou SPC RET \
+     simasu. KiNi SPC RET naru. Kanji SPC SPC SPC SPC SPC x x RET Ookii SPC RET \
+     C-l abc RET";
 
 fn parse_options() -> Result<Options, String> {
     let mut options = Options {
@@ -50,6 +60,7 @@ fn parse_options() -> Result<Options, String> {
         server: None,
         verbose: false,
         check_routing: false,
+        bench: None,
         keys: Vec::new(),
     };
     let mut args = std::env::args().skip(1);
@@ -64,6 +75,10 @@ fn parse_options() -> Result<Options, String> {
             }
             "--verbose" => options.verbose = true,
             "--check-routing" => options.check_routing = true,
+            "--bench" => {
+                let n = value("--bench")?;
+                options.bench = Some(n.parse().map_err(|e| format!("--bench {n}: {e}"))?);
+            }
             "-h" | "--help" => return Err(String::new()),
             _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
             _ => options.keys.push(arg),
@@ -282,6 +297,10 @@ struct Session {
     doc: Document,
     check_routing: bool,
     mismatches: usize,
+    /// No per-key output (benchmarks).
+    quiet: bool,
+    /// Round trip of every key sent to the server.
+    timings: Vec<(String, Duration)>,
 }
 
 impl Session {
@@ -305,7 +324,9 @@ impl Session {
             let taken = self.state.takes_key(&key);
             if !taken && !self.check_routing {
                 self.doc.pass_through(&key);
-                println!("{}", describe(&label, false, None));
+                if !self.quiet {
+                    println!("{}", describe(&label, false, None));
+                }
                 continue;
             }
             let start = Instant::now();
@@ -318,6 +339,7 @@ impl Session {
                 })
                 .map_err(|e| e.to_string())?;
             let elapsed = start.elapsed();
+            self.timings.push((label.clone(), elapsed));
             let handled = response.handled == Some(true);
             let mut line = format!(
                 "{}  ({:.2} ms)",
@@ -334,7 +356,9 @@ impl Session {
             if taken && !handled {
                 line += "  (given back)";
             }
-            println!("{line}");
+            if !self.quiet || line.contains("MISMATCH") {
+                println!("{line}");
+            }
             if taken {
                 let key_copy = key.clone();
                 if self.handle(Event::KeyReply {
@@ -352,6 +376,9 @@ impl Session {
                     response,
                 });
             }
+        }
+        if self.quiet {
+            return Ok(());
         }
         print!(
             "document: {:?}  preedit: {:?}",
@@ -396,6 +423,8 @@ fn run(options: Options) -> Result<(), String> {
         doc: Document::default(),
         check_routing: options.check_routing,
         mismatches: 0,
+        quiet: options.bench.is_some(),
+        timings: Vec::new(),
     };
     session.handle(Event::SetEnabled(true));
     session.handle(Event::ConnectionUp);
@@ -417,7 +446,14 @@ fn run(options: Options) -> Result<(), String> {
     }
     debug_assert_eq!(session.state.connection, Connection::Ready);
 
-    if options.keys.is_empty() {
+    if let Some(rounds) = options.bench {
+        let keys = if options.keys.is_empty() {
+            BENCH_KEYS.to_string()
+        } else {
+            options.keys.join(" ")
+        };
+        bench(&mut session, &keys, rounds)?;
+    } else if options.keys.is_empty() {
         let stdin = io::stdin();
         print!("> ");
         io::stdout().flush().ok();
@@ -442,6 +478,51 @@ fn run(options: Options) -> Result<(), String> {
     Ok(())
 }
 
+/// Type `keys` `rounds` times; print the latency distribution of the
+/// keys sent to DDSKK (the first round separately: it loads the
+/// dictionaries).
+fn bench(session: &mut Session, keys: &str, rounds: usize) -> Result<(), String> {
+    for round in 0..rounds {
+        session.type_keys(keys)?;
+        if session.doc.registration.is_some() || !session.doc.preedit.is_empty() {
+            return Err(format!(
+                "round {round} did not end committed (a word missing from the dictionary?)"
+            ));
+        }
+        if round == 0 {
+            println!("first round: {}", summary(&session.timings));
+            session.timings.clear();
+        }
+    }
+    if rounds > 1 {
+        println!("other rounds: {}", summary(&session.timings));
+    }
+    Ok(())
+}
+
+/// `n keys  p50 … p95 … p99 … max … (KEY)` in milliseconds.
+fn summary(timings: &[(String, Duration)]) -> String {
+    if timings.is_empty() {
+        return "no keys".into();
+    }
+    let mut ms: Vec<f64> = timings.iter().map(|(_, d)| d.as_secs_f64() * 1e3).collect();
+    ms.sort_by(f64::total_cmp);
+    let pct = |q: f64| ms[((q * ms.len() as f64).ceil() as usize).clamp(1, ms.len()) - 1];
+    let (slowest, max) = timings
+        .iter()
+        .map(|(k, d)| (k, d.as_secs_f64() * 1e3))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .expect("not empty");
+    format!(
+        "{} keys  p50 {:.2} ms  p95 {:.2} ms  p99 {:.2} ms  max {:.2} ms ({slowest})",
+        ms.len(),
+        pct(0.50),
+        pct(0.95),
+        pct(0.99),
+        max
+    )
+}
+
 fn main() -> ExitCode {
     match parse_options() {
         Err(message) => {
@@ -450,7 +531,8 @@ fn main() -> ExitCode {
             }
             eprintln!(
                 "usage: ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--verbose] [--check-routing] [KEYS...]\n       \
-                 ddskk-cli --server 127.0.0.1:PORT [KEYS...]  (token in DDSKK_IME_TOKEN)"
+                 ddskk-cli --server 127.0.0.1:PORT [KEYS...]  (token in DDSKK_IME_TOKEN)\n       \
+                 ddskk-cli --bench ROUNDS [KEYS...]"
             );
             ExitCode::from(2)
         }
