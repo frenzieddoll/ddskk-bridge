@@ -22,10 +22,10 @@ $cli = Join-Path $meta.target_directory 'debug\ddskk-cli.exe'
 function U([string]$s) { [regex]::Unescape($s) }
 $cases = @(
     @('abc', 'document: "abc"  preedit: ""'),
-    @('C-j Kanji SPC RET', (U 'document: "漢字"  preedit: ""')),
-    @('C-j KiNInaru', (U 'document: "気になる"  preedit: ""')),
-    @('C-j Kanji SPC', (U 'document: ""  preedit: "▼漢字"')),
-    @('C-j kalla C-l ok RET', (U 'document: "かっあok\\n"  preedit: ""')),
+    @('C-j Kanji SPC RET', (U 'document: "\u6F22\u5B57"  preedit: ""')),
+    @('C-j KiNInaru', (U 'document: "\u6C17\u306B\u306A\u308B"  preedit: ""')),
+    @('C-j Kanji SPC', (U 'document: ""  preedit: "\u25BC\u6F22\u5B57"')),
+    @('C-j kalla C-l ok RET', (U 'document: "\u304B\u3063\u3042ok\\n"  preedit: ""')),
     @('C-j Kanji SPC SPC SPC SPC SPC', 'document: ""  preedit: ""')
 )
 

@@ -423,7 +423,7 @@ emacs.exe -Q --daemon=ddskk-ime -l ddskk-ime-init.el   # 辞書パス等はこ�
 - [X] CLIでキー列を送信し、preedit・commit・modeを可視化する（crates/cli、ddskk-cli）。
 - [X] 接続分割、過長JSON、不正認証、切断、タイムアウトをテストする。
 - [X] WindowsでERT（サーバーのTCPテスト含む）を通す（tests/run-tests.ps1）。
-- [ ] WindowsでRustのテストとCLI結合テスト（cargo test、tests/run-cli-test.ps1）を通す。MSVC Build Toolsの導入待ち。
+- [X] WindowsでRustのテストとCLI結合テスト（cargo test、tests/run-cli-test.ps1）を通す（VS 2022 Build Tools 17.14、MSVC 14.44、Windows SDK 10.0.26100、CLI結合テスト20件成功）。
 - [ ] Windowsで最初のERTだけ約4.5秒かかる原因を調べる（Linuxは1秒未満。DDSKK単体のキー処理はWindowsでも速い）。
 Linuxでの結果: Rust CLI → Emacs → DDSKK → 確定文字列の縦切りが動作。IPC往復込みで1キー約0.3 ms、変換（SPC）約6 ms（debugビルド、テスト用辞書）。
 Windowsで判明した点: loaddefs-generate が生成中に skk.el を読み込むことがあり、その場合 skk-autoloads が読まれないので、サーバー設定で生成後に明示的に読む。Windows PowerShell 5.1 はBOMなしUTF-8のスクリプトをANSIとして読み、ネイティブコマンドへの引数の " を落とすため、.ps1 はASCIIで書き、Elispはファイル経由で渡す。
