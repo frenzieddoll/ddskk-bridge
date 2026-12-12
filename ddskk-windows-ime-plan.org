@@ -509,6 +509,8 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
   - 登録欄では←→・Home・End・Delete・BSで編集し（DDSKKのミニバッファと同じく▽・▼のままでも動ける）、Ctrl+V（AutoHotkeyのC-y）でクリップボードの1行目を貼り付ける。
   - 利用者のAutoHotkey（emacsForVaio.ahk）の本来の設定はC-g→ESC、C-j→^]、C-l→^\（CorvusSKK用）。ddskk-imeではC-j・C-lをそのまま送る設定で使う前提。
   - IMEが奪うキーはC-j・C-lのままとし、増やさない。
+  - 変換中は AutoHotkey がなくても C-f/C-b/C-a/C-e/C-d が DDSKK と同じに効く（エンジンが矢印キー等と同じに扱う）。AutoHotkey を使わない人は、何も入力していないときは矢印キーを使う。README に AutoHotkey の使い方は書かない。
+- [ ] （TODO・設定で選べるように）何も入力していないときも Emacs 風のキー（C-f 等）を IME が奪い、アプリの代わりにカーソル移動・削除を行う（koyubi 方式）。矢印キーの送り直しか TSF の選択範囲操作で実現できるが、アプリごとの差やショートカットとの衝突を IME が抱えるので、要望が出てから。
 終了条件: 実用的なDDSKK操作が可能で、未対応機能が明記されている。
 
 ** TODO Phase 7: 性能・配布・セキュリティ
