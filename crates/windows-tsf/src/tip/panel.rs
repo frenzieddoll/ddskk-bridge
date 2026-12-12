@@ -40,6 +40,10 @@ const CLASS: PCWSTR = w!("DdskkImePanel");
 /// Space around the text, in pixels.
 const PADDING: i32 = 4;
 
+/// Size of the text relative to Windows's message font (9 pt at 100%),
+/// in percent. That font is meant for dialog text and reads small here.
+const FONT_SCALE_PERCENT: i32 = 150;
+
 /// Width of the registration caret, in pixels.
 const CARET_WIDTH: i32 = 2;
 
@@ -237,7 +241,9 @@ unsafe fn create() -> Result<Window> {
             Some(&mut metrics as *mut _ as *mut _),
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         )?;
-        let font = CreateFontIndirectW(&metrics.lfMessageFont);
+        let mut logfont = metrics.lfMessageFont;
+        logfont.lfHeight = logfont.lfHeight * FONT_SCALE_PERCENT / 100;
+        let font = CreateFontIndirectW(&logfont);
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
             CLASS,
