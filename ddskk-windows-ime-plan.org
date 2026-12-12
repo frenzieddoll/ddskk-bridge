@@ -477,7 +477,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 - [ ] 候補一覧をWindowsの候補ウィンドウで表示する。
 - [X] タスクバーの入力モード表示（あ / ア / A）を実装する（GUID_LBI_INPUTMODEの言語バー項目。アイコンは文字から描画し、タスクバーの明暗に合わせる。実機で表示を確認）。
 - [X] emacs.exeではIMEを無効にする（実機で確認：EmacsではEmacs自身のDDSKKが動く）。
-- [ ] フォーカス変更、取消、アプリによるComposition終了を扱う（実機で、フォーカス変更時に▽を含む未確定文字列がそのまま確定された。アプリが先にCompositionを終了するため。OnCompositionTerminatedで未確定文字列を消すよう修正、再確認待ち）。
+- [X] フォーカス変更、取消、アプリによるComposition終了を扱う（フォーカス変更時はアプリが先にCompositionを終了するため、OnCompositionTerminatedで未確定文字列を消す。実機で確認）。
 - [X] メモ帳、Brave、Excel（利用可能なら）で基本入力を検証する（3つとも確認済み）。
 - [X] Emacs停止・IPC切断時に通常入力へ戻ることを確認する（タスクマネージャーでEmacsを終了後、C-jでlauncherが起動し直すことを確認）。
 終了条件: メモ帳などの実アプリで本物のDDSKKによる基本入力ができる。
