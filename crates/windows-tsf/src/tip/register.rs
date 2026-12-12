@@ -15,17 +15,19 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::HKL;
 use windows::Win32::UI::TextServices::{
-    CLSID_TF_CategoryMgr, CLSID_TF_InputProcessorProfiles, GUID_TFCAT_TIP_KEYBOARD,
-    GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT, GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT, ITfCategoryMgr,
-    ITfInputProcessorProfileMgr,
+    CLSID_TF_CategoryMgr, CLSID_TF_InputProcessorProfiles, GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
+    GUID_TFCAT_TIP_KEYBOARD, GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT, GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
+    ITfCategoryMgr, ITfInputProcessorProfileMgr,
 };
 use windows_core::{GUID, HSTRING, PCWSTR, Result};
 
 use super::{CLSID_TEXT_SERVICE, DESCRIPTION, GUID_PROFILE, LANGID_JAPANESE, module, wide};
 
 /// Categories the TIP belongs to.
-const CATEGORIES: [GUID; 3] = [
+const CATEGORIES: [GUID; 4] = [
     GUID_TFCAT_TIP_KEYBOARD,
+    // Underlines the composition (see attributes.rs).
+    GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
     // Usable in Store apps and shown in the system tray (Windows 8+).
     GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT,
     GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,

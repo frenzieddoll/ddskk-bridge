@@ -13,17 +13,21 @@ use ddskk_ime_protocol::KeyKind;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows::Win32::UI::TextServices::{
-    ITfComposition, ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfDocumentMgr,
-    ITfEditSession, ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfSource,
+    IEnumTfDisplayAttributeInfo, ITfComposition, ITfCompositionSink, ITfCompositionSink_Impl,
+    ITfContext, ITfDisplayAttributeInfo, ITfDisplayAttributeProvider,
+    ITfDisplayAttributeProvider_Impl, ITfDocumentMgr, ITfEditSession, ITfKeyEventSink,
+    ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItemMgr, ITfSource,
     ITfTextInputProcessor_Impl, ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl,
     ITfThreadMgr, ITfThreadMgrEventSink, ITfThreadMgrEventSink_Impl, TF_CONTEXT_EDIT_CONTEXT_FLAGS,
     TF_ES_ASYNCDONTCARE, TF_ES_READWRITE, TF_INVALID_COOKIE,
 };
-use windows_core::{BOOL, GUID, IUnknownImpl, Interface, Ref, Result, implement};
+use windows_core::{BOOL, ComObject, GUID, IUnknownImpl, Interface, Ref, Result, implement};
 
+use super::attributes::{EnumDisplayAttributes, info_for};
 use super::connector::ServerConnector;
 use super::edit::{ApplyOps, CompositionSlot};
 use super::keys::key_event;
+use super::langbar::{ModeButton, as_item};
 use super::{ApartmentBound, DllRef, guard};
 use crate::frontend::{DocOp, Frontend};
 
@@ -31,7 +35,8 @@ use crate::frontend::{DocOp, Frontend};
     ITfTextInputProcessorEx,
     ITfKeyEventSink,
     ITfThreadMgrEventSink,
-    ITfCompositionSink
+    ITfCompositionSink,
+    ITfDisplayAttributeProvider
 )]
 pub struct TextService {
     state: ApartmentBound<State>,
@@ -45,6 +50,8 @@ struct State {
     thread_mgr_sink_cookie: Cell<u32>,
     frontend: RefCell<Frontend<ServerConnector>>,
     composition: CompositionSlot,
+    /// Taskbar mode indicator; on the language bar while activated.
+    mode_button: ComObject<ModeButton>,
     /// The application ended our composition; the frontend is told at
     /// the next key event (not inside the application's edit session).
     terminated: Cell<bool>,
@@ -59,6 +66,7 @@ impl TextService {
                 thread_mgr_sink_cookie: Cell::new(TF_INVALID_COOKIE),
                 frontend: RefCell::new(Frontend::new(ServerConnector::new())),
                 composition: Rc::new(RefCell::new(None)),
+                mode_button: ComObject::new(ModeButton::new()),
                 terminated: Cell::new(false),
             }),
             _dll: DllRef::new(),
@@ -112,6 +120,12 @@ impl TextService_Impl {
         hr.ok()
     }
 
+    /// Show the mode the frontend knows of in the taskbar.
+    fn sync_mode(&self) {
+        let mode = self.state.frontend.borrow().mode();
+        self.state.mode_button.set_mode(mode);
+    }
+
     /// Tell the frontend about a composition the application ended.
     fn flush_terminated(&self) -> Result<()> {
         if self.state.terminated.replace(false) {
@@ -124,7 +138,10 @@ impl TextService_Impl {
     fn test_key(&self, wparam: WPARAM, lparam: LPARAM, kind: KeyKind) -> Result<BOOL> {
         self.flush_terminated()?;
         let key = key_event(wparam, lparam, kind);
-        Ok(self.frontend().test_key(&key).into())
+        let taken = self.frontend().test_key(&key);
+        // Testing may have found a server started elsewhere.
+        self.sync_mode();
+        Ok(taken.into())
     }
 
     fn key(
@@ -137,6 +154,7 @@ impl TextService_Impl {
         self.flush_terminated()?;
         let key = key_event(wparam, lparam, kind);
         let outcome = self.frontend().key(key);
+        self.sync_mode();
         self.apply(outcome.ops, context.as_ref())?;
         Ok(outcome.taken.into())
     }
@@ -156,6 +174,9 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
             if let Some(thread_mgr) = self.state.thread_mgr.borrow_mut().take() {
                 // SAFETY: undoes the advises of ActivateEx.
                 unsafe {
+                    if let Ok(langbar) = thread_mgr.cast::<ITfLangBarItemMgr>() {
+                        let _ = langbar.RemoveItem(&as_item(&self.state.mode_button));
+                    }
                     if let Ok(keystrokes) = thread_mgr.cast::<ITfKeystrokeMgr>() {
                         let _ = keystrokes.UnadviseKeyEventSink(self.state.client_id.get());
                     }
@@ -191,9 +212,18 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
             // SAFETY: plain query; a failure means no focused document.
             let focused = unsafe { thread_mgr.GetFocus() }.is_ok();
             *self.state.thread_mgr.borrow_mut() = Some(thread_mgr);
-            let mut frontend = self.frontend();
-            frontend.set_enabled(!host_is_emacs());
-            frontend.set_focus(focused);
+            {
+                let mut frontend = self.frontend();
+                frontend.set_enabled(!host_is_emacs());
+                frontend.set_focus(focused);
+            }
+            self.sync_mode();
+            if let Ok(langbar) = thread_mgr_ref(&self.state.thread_mgr)?.cast::<ITfLangBarItemMgr>()
+            {
+                // SAFETY: the item is ours; Deactivate removes it. Without
+                // it there is no indicator, which is not worth failing for.
+                let _ = unsafe { langbar.AddItem(&as_item(&self.state.mode_button)) };
+            }
             Ok(())
         })
     }
@@ -211,6 +241,7 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
     fn OnSetFocus(&self, focus: Ref<ITfDocumentMgr>, _previous: Ref<ITfDocumentMgr>) -> Result<()> {
         guard(|| {
             let ops = self.frontend().set_focus(!focus.is_null());
+            self.sync_mode();
             self.apply(ops, None)
         })
     }
@@ -233,6 +264,22 @@ impl ITfCompositionSink_Impl for TextService_Impl {
             Ok(())
         })
     }
+}
+
+impl ITfDisplayAttributeProvider_Impl for TextService_Impl {
+    fn EnumDisplayAttributeInfo(&self) -> Result<IEnumTfDisplayAttributeInfo> {
+        Ok(EnumDisplayAttributes::new().into())
+    }
+
+    fn GetDisplayAttributeInfo(&self, guid: *const GUID) -> Result<ITfDisplayAttributeInfo> {
+        guard(|| info_for(guid))
+    }
+}
+
+fn thread_mgr_ref(cell: &RefCell<Option<ITfThreadMgr>>) -> Result<ITfThreadMgr> {
+    cell.borrow()
+        .clone()
+        .ok_or_else(|| windows::Win32::Foundation::E_UNEXPECTED.into())
 }
 
 impl ITfKeyEventSink_Impl for TextService_Impl {

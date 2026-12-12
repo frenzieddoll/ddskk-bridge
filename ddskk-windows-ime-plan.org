@@ -471,13 +471,13 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 ** DOING Phase 5: DDSKKとTSFの統合（MVP）
 - [X] Rust IPCクライアントとTSFを接続する（crates/windows-tsf の frontend。routingの状態機械を実行し、IPCは文書ロックの外で行う）。
 - [X] TSFコンテキストとEmacsセッションを対応付ける（テキストサービス＝UIスレッドごとに1接続・1コンテキスト。モードはEmacs側で全体に1つなので、文書の切り替えはフォーカス変更で表す）。
-- [X] C-j/C-l切替、C-g取消、キー消費判定、Composition（▽▼表示含む）、Commitを実装する（メモ帳とBraveで入力を確認。未確定文字列の下線（表示属性）は未実装）。
+- [X] C-j/C-l切替、C-g取消、キー消費判定、Composition（▽▼表示含む）、Commitを実装する（メモ帳とBraveで入力を確認。未確定文字列の下線は表示属性で実装：▽は点線、▼は太い実線。下線は実機未確認）。
 - [X] 全体で1つのモード、ASCII開始、Emacsの遅延起動を実装する（launcher ddskk-ime-server.exe がログオン時に常駐し、最初のC-jで名前付きイベントを受けてEmacsを起動する。接続先は %LOCALAPPDATA%\ddskk-ime\server.json）。
 - [ ] 候補一覧をWindowsの候補ウィンドウで表示する。
-- [ ] タスクバーの入力モード表示（あ / ア / A）を実装する。
+- [ ] タスクバーの入力モード表示（あ / ア / A）を実装する（GUID_LBI_INPUTMODEの言語バー項目。アイコンは文字から描画し、タスクバーの明暗に合わせる。実装済み・実機未確認）。
 - [ ] emacs.exeではIMEを無効にする（実装済み・実機未確認）。
 - [ ] フォーカス変更、取消、アプリによるComposition終了を扱う（実装済み・実機未確認）。
-- [ ] メモ帳、Brave、Excel（利用可能なら）で基本入力を検証する（メモ帳とBraveは確認済み。Excelは未確認）。
+- [X] メモ帳、Brave、Excel（利用可能なら）で基本入力を検証する（3つとも確認済み）。
 - [ ] Emacs停止・IPC切断時に通常入力へ戻ることを確認する。
 終了条件: メモ帳などの実アプリで本物のDDSKKによる基本入力ができる。
 判明した点: Windows 11のメモ帳はパッケージアプリで、そこから起動したプロセスはパッケージ内に留まりAppDataも仮想化されるため、DLLからEmacsを直接起動しない。launcherは自分自身をKILL_ON_JOB_CLOSEのジョブに入れる（scoopのemacs.exeはシムで、後からジョブに入れても本物のEmacsが漏れる）。初回起動ではユーザーディレクトリがないため、サーバー設定で作る（テストのHOMEも作らない形に変更）。
