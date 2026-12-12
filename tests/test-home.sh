@@ -14,14 +14,7 @@ setup_test_home() {
     ln -s "$_jisyo" "$home/.ddskk-ime/SKK-JISYO.L"
   else
     # テスト用辞書を EUC-JP に変換する（先頭のコメントは除く）。
-    emacs -Q --batch --eval "
-(with-temp-buffer
-  (insert-file-contents \"$_root/tests/fixtures/SKK-JISYO.test\")
-  (goto-char (point-min))
-  (while (looking-at \";\") (forward-line))
-  (delete-region (point-min) (point))
-  (insert \";; okuri-ari entries.\n\")
-  (let ((coding-system-for-write 'euc-jp-unix))
-    (write-region nil nil \"$home/.ddskk-ime/SKK-JISYO.L\")))"
+    emacs -Q --batch -l "$_root/tests/convert-jisyo.el" \
+      "$_root/tests/fixtures/SKK-JISYO.test" "$home/.ddskk-ime/SKK-JISYO.L"
   fi
 }

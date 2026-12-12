@@ -105,7 +105,11 @@
 (let ((autoloads (expand-file-name "skk-autoloads.el" ddskk-ime-ddskk-directory)))
   (unless (file-exists-p autoloads)
     (loaddefs-generate ddskk-ime-ddskk-directory autoloads
-                       nil "(provide 'skk-autoloads)\n")))
+                       nil "(provide 'skk-autoloads)\n"))
+  ;; loaddefs-generate は生成中に skk.el を読み込むことがある（Windows で確認）。
+  ;; そのとき skk.el の (require 'skk-autoloads nil 'noerror) はまだ無いファイルを
+  ;; 黙って飛ばし、後の (require 'skk) も何もしないので、ここで明示的に読む。
+  (load autoloads nil 'nomessage))
 
 (require 'skk)
 

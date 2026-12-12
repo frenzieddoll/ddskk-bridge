@@ -401,7 +401,7 @@ emacs.exe -Q --daemon=ddskk-ime -l ddskk-ime-init.el   # 辞書パス等はこ�
 - [ ] Windows Emacsの常駐方式とmake-network-processを確認する。
 - [X] upstream DDSKKの基準版を固定し、ライセンスを確認する（e8bf68b2、GPL-3.0-or-later）。
 - [X] init.elのleaf ddskkからサーバー用設定ファイル（lisp/ddskk-ime-init.el）を切り出す。辞書パスはこのファイルでDDSKKの変数として指定し、ユーザー辞書は通常Emacsと分ける。Linuxでスモークテスト（tests/run-tests.sh）が通ることを確認済み。
-- [ ] Windows PCで同じスモークテストを通す。
+- [X] Windows PCで同じスモークテストを通す（scoopのGNU Emacs 31.1、tests/run-tests.ps1、28件成功）。
 - [ ] DDSKKのバイトコンパイル方法を決める（未コンパイルだと初回変換が遅い）。
 - [ ] ADRを作成し、初期のIPC・状態所有権・フォーカス喪失時の挙動を記録する。
 終了条件: WindowsでDDSKKが動き、専用Emacsを起動・終了できる。技術調査結果が文書化されている。
@@ -422,8 +422,11 @@ emacs.exe -Q --daemon=ddskk-ime -l ddskk-ime-init.el   # 辞書パス等はこ�
 - [X] Rustで持続接続、deadline、Resultによるエラー処理を実装する（crates/ipc-client）。
 - [X] CLIでキー列を送信し、preedit・commit・modeを可視化する（crates/cli、ddskk-cli）。
 - [X] 接続分割、過長JSON、不正認証、切断、タイムアウトをテストする。
-- [ ] Windowsで同じテスト（ERT、cargo test、tests/run-cli-test.sh）を通す。
+- [X] WindowsでERT（サーバーのTCPテスト含む）を通す（tests/run-tests.ps1）。
+- [ ] WindowsでRustのテストとCLI結合テスト（cargo test、tests/run-cli-test.ps1）を通す。MSVC Build Toolsの導入待ち。
+- [ ] Windowsで最初のERTだけ約4.5秒かかる原因を調べる（Linuxは1秒未満。DDSKK単体のキー処理はWindowsでも速い）。
 Linuxでの結果: Rust CLI → Emacs → DDSKK → 確定文字列の縦切りが動作。IPC往復込みで1キー約0.3 ms、変換（SPC）約6 ms（debugビルド、テスト用辞書）。
+Windowsで判明した点: loaddefs-generate が生成中に skk.el を読み込むことがあり、その場合 skk-autoloads が読まれないので、サーバー設定で生成後に明示的に読む。Windows PowerShell 5.1 はBOMなしUTF-8のスクリプトをANSIとして読み、ネイティブコマンドへの引数の " を落とすため、.ps1 はASCIIで書き、Elispはファイル経由で渡す。
 判明した点: Emacsバッチモードの標準出力はパイプだとバッファリングされるため、ポートは標準エラーで通知する。DDSKKは初回にユーザー辞書・recordファイルを作るとき3秒ずつ待つため、サーバー設定で先に作る。
 終了条件: Rust CLIから実際のDDSKKを操作できる。WindowsとLinuxの両方で検証する。
 Rust学習: 所有権、借用、enum、match、serde、Result、std::io、TcpStream。

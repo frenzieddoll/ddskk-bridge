@@ -1,0 +1,56 @@
+# End-to-end test on Windows: Rust CLI -> Emacs server -> DDSKK.
+# Same as tests/run-cli-test.sh.
+#   powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 DDSKK_DIR
+# Needs the MSVC build tools (cargo build) and emacs on PATH.
+param([Parameter(Mandatory = $true)][string]$DdskkDir)
+. "$PSScriptRoot\test-home.ps1"
+$Root = Split-Path $PSScriptRoot -Parent
+
+Push-Location $Root
+try {
+    # Build before changing HOME (cargo and rustup use it).
+    & cargo build -q -p ddskk-ime-cli
+    if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+    $meta = & cargo metadata -q --format-version 1 --no-deps | ConvertFrom-Json
+} finally {
+    Pop-Location
+}
+$cli = Join-Path $meta.target_directory 'debug\ddskk-cli.exe'
+
+# Expected outputs are written with escapes so that this file stays ASCII
+# (Windows PowerShell 5.1 reads BOM-less UTF-8 as the ANSI code page).
+function U([string]$s) { [regex]::Unescape($s) }
+$cases = @(
+    @('abc', 'document: "abc"  preedit: ""'),
+    @('C-j Kanji SPC RET', (U 'document: "漢字"  preedit: ""')),
+    @('C-j KiNInaru', (U 'document: "気になる"  preedit: ""')),
+    @('C-j Kanji SPC', (U 'document: ""  preedit: "▼漢字"')),
+    @('C-j kalla C-l ok RET', (U 'document: "かっあok\\n"  preedit: ""')),
+    @('C-j Kanji SPC SPC SPC SPC SPC', 'document: ""  preedit: ""')
+)
+
+$TestHome = New-TestHome $Root (Resolve-Path $DdskkDir).Path
+$oldHome = $env:HOME
+$oldEncoding = [Console]::OutputEncoding
+$failures = 0
+try {
+    $env:HOME = $TestHome
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    foreach ($case in $cases) {
+        $keys, $expected = $case
+        $out = & $cli --lisp-dir (Join-Path $Root 'lisp') $keys 2>$null | Select-Object -Last 1
+        if ($out -eq $expected) {
+            Write-Output "ok    $keys"
+        } else {
+            Write-Output "FAIL  $keys"
+            Write-Output "  expected: $expected"
+            Write-Output "  actual:   $out"
+            $failures++
+        }
+    }
+} finally {
+    $env:HOME = $oldHome
+    [Console]::OutputEncoding = $oldEncoding
+    Remove-TestHome $TestHome
+}
+if ($failures -ne 0) { exit 1 }

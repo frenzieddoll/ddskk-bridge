@@ -17,6 +17,12 @@ cargo test                                            # Rust の単体テスト
 tests/run-cli-test.sh ~/.ddskk-ime/ddskk              # Rust CLI → Emacs → DDSKK
 #+end_src
 
+Windows（PowerShell）では次のとおり。Emacs と cargo（MSVC）が PATH にあること。
+#+begin_src powershell
+powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1 $HOME\.ddskk-ime\ddskk
+powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 $HOME\.ddskk-ime\ddskk
+#+end_src
+
 CLI で本物の DDSKK を操作する（~/.ddskk-ime/ の設定・辞書を使う）。
 #+begin_src sh
 cargo run -p ddskk-ime-cli -- "C-j Kanji SPC RET"
