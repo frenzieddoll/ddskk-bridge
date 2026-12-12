@@ -252,11 +252,23 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
 }
 
 impl ITfCompositionSink_Impl for TextService_Impl {
-    fn OnCompositionTerminated(&self, _ec: u32, _composition: Ref<ITfComposition>) -> Result<()> {
+    fn OnCompositionTerminated(&self, ec: u32, composition: Ref<ITfComposition>) -> Result<()> {
         guard(|| {
             // We only own one composition at a time; it is gone now.
             self.state.composition.borrow_mut().take();
             self.state.terminated.set(true);
+            // The application ends the composition itself, e.g. when the
+            // focus moves, before our own cancel arrives. Its text (▽...)
+            // would stay in the document; remove it, as losing the focus
+            // cancels the composition (ADR-005). `ec` is a write cookie
+            // given for exactly this.
+            if let Some(composition) = composition.as_ref() {
+                // SAFETY: `ec` is valid for the duration of this call.
+                unsafe {
+                    let range = composition.GetRange()?;
+                    range.SetText(ec, 0, &[])?;
+                }
+            }
             Ok(())
         })
     }
