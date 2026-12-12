@@ -69,13 +69,18 @@
 
 (require 'skk)
 
-;; DDSKK はユーザー辞書と record ファイルを初めて作るとき、知らせるために
-;; 3 秒ずつ待つ（skk-create-file の sit-for）。IME では最初の入力が止まるので、
+;; record（統計）と study（学習）は使わない。どちらも Emacs の終了時
+;; （kill-emacs-hook）にしか保存されず、常駐 Emacs はランチャーのジョブごと
+;; 強制終了されるので残らない。候補の順番の学習は個人辞書に入り、
+;; ddskk-server.el が更新のたびに保存する。
+(setq skk-keep-record nil)
+
+;; DDSKK はユーザー辞書を初めて作るとき、知らせるために 3 秒待つ
+;; （skk-create-file の sit-for）。IME では最初の入力が止まるので、
 ;; メッセージなしで先に作っておく（ファイルモードは後で DDSKK が設定する）。
 ;; 初回起動ではユーザーディレクトリもまだないので作る。
 (make-directory skk-user-directory t)
 (skk-create-file (skk-jisyo))
-(skk-create-file skk-record-file)
 
 ;;;; 入力モードの切り替え
 

@@ -48,6 +48,12 @@
 (ert-deftest ddskk-ime-init-kininaru ()
   (should (equal (ddskk-ime-test--type "C-j KiNInaru") "気になる")))
 
+(ert-deftest ddskk-ime-init-no-record-or-study ()
+  (ddskk-ime-test--type "C-j Kanji SPC C-j")
+  (should-not skk-keep-record)
+  (should-not (file-exists-p skk-record-file))
+  (should-not (featurep 'skk-study)))
+
 (ert-deftest ddskk-ime-init-user-directory ()
   (should (string-prefix-p (expand-file-name "~/.ddskk-ime/user/")
                            (expand-file-name skk-jisyo))))
