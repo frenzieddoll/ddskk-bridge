@@ -34,6 +34,10 @@
 ;; が使われないよう、ファイルごとに文字コードを指定する。
 (setq skk-large-jisyo '("~/.ddskk-ime/SKK-JISYO.L" . euc-jp))
 
+;; DDSKK は skk-large-jisyo が文字列でないと「辞書がない」とみなし、
+;; leim/ja-dic も検索してしまう（init.el では起きない）。
+(setq skk-inhibit-ja-dic-search t)
+
 ;;;; 辞書
 
 ;; init.el と同じく、ユーザー辞書を最初に検索する辞書にも指定する。
@@ -85,7 +89,12 @@
         ("li" nil "ぃ")
         ("lu" nil "ぅ")
         ("le" nil "ぇ")
-        ("lo" nil "ぉ")))
+        ("lo" nil "ぉ")
+
+        ;; C-j（skk-kakutei-key）。DDSKK 標準の (skk-kakutei-key nil skk-kakutei)
+        ;; を置き換える。日本語モードの C-j はキーマップではなくこの規則で処理
+        ;; されるため、global-set-key だけでは効かない。
+        ("\C-j" nil ddskk-ime-hiragana-set)))
 
 ;;;; DDSKK の読み込み
 
@@ -102,14 +111,18 @@
 
 ;;;; 入力モードの切り替え
 
-(defun ddskk-ime-hiragana-set ()
-  "Switch to hiragana mode or commit conversion."
-  (interactive)
-  (if skk-katakana
-      (skk-toggle-kana nil)
-    (skk-kakutei)))
+;; init.el の my/skk-hiragana-set は skk-toggle-kana を呼ぶが、固定した
+;; DDSKK には存在しない（init.el でも C-j は規則に隠されて呼ばれていない）。
+(defun ddskk-ime-hiragana-set (&optional _arg)
+  "Commit conversion; in katakana mode, also switch to hiragana mode."
+  (interactive "P")
+  (skk-kakutei)
+  (when skk-katakana
+    (skk-j-mode-on)))
 
 ;; IME として扱う制御キーは C-j / C-l / C-g のみ（C-g は DDSKK 標準）。
+;; 日本語モードの C-j は上のローマ字規則、ASCII モードの C-j は DDSKK 標準の
+;; skk-latin-mode-map（skk-kakutei でひらがなへ）が先に効く。
 (global-set-key (kbd "C-j") #'ddskk-ime-hiragana-set)
 (global-set-key (kbd "C-l") #'skk-latin-mode)
 ;; 辞書登録をミニバッファで行うとき用。

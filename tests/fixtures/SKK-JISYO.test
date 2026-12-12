@@ -1,0 +1,12 @@
+;; -*- mode: fundamental; coding: utf-8 -*-
+;; ddskk-ime のテスト用辞書。テスト実行時に EUC-JP へ変換して
+;; SKK-JISYO.L の代わりに使う。DDSKK は二分探索するので、送りありは
+;; 降順、送りなしは昇順（EUC-JP のバイト順）に並べること。
+;; okuri-ari entries.
+きn /気/
+かk /書/欠/
+おくr /送/贈/
+;; okuri-nasi entries.
+かんじ /漢字/幹事/監事/感じ/寛治/莞爾/完爾/完治/官寺/換字/冠辞/
+きしゃ /記者/汽車/貴社/
+にほん /日本/二本/

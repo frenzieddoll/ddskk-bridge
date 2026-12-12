@@ -6,5 +6,14 @@ Rust で TSF フロントエンドを、Emacs Lisp で DDSKK の外部入力ア�
 
 現在は計画段階。開発計画は [[file:ddskk-windows-ime-plan.org][ddskk-windows-ime-plan.org]] を参照。
 
+* テスト
+DDSKK を固定コミット（e8bf68b2）でチェックアウトし、そのディレクトリを渡す。
+#+begin_src sh
+git clone https://github.com/skk-dev/ddskk.git ~/.ddskk-ime/ddskk
+git -C ~/.ddskk-ime/ddskk checkout e8bf68b2
+tests/run-tests.sh ~/.ddskk-ime/ddskk                 # テスト用辞書で実行
+tests/run-tests.sh ~/.ddskk-ime/ddskk SKK-JISYO.L     # 実際の辞書で実行
+#+end_src
+
 * ライセンス
 GPL-3.0-or-later。[[file:LICENSE][LICENSE]] を参照。

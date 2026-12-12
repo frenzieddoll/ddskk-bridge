@@ -160,6 +160,17 @@ Rustの依存は初期段階ではserde、serde_json、windows系を中心とし
 - フォーカス喪失時は未確定入力を取消する。ただし辞書登録中は取消せず、登録完了・中止まで保留する。
 - 入力モード（ASCII／ひらがな／カタカナ等）は全体で1つとし、フォーカスを得たセッションに現在のモードを適用する。フォーカス喪失で未確定を取消すため、同時に未確定を持つのは1セッションのみとなる。DDSKKバッファを1つだけ使い回す方式で足りるかをPhase 1で検証する。
 
+** Phase 1の実装（lisp/ddskk-engine.el）
+- キーは `execute-kbd-macro' で1キーずつEmacsのコマンドループに通す。DDSKKは this-command-keys や last-command-event、pre/post-command-hook、newline・keyboard-quit等へのadviceに依存するため、コマンドを直接 funcall するより忠実。コマンドループは選択ウィンドウのバッファで実行するので、セッションバッファを選択ウィンドウに表示する。
+- バッファは「確定済み＋未確定（▽/▼以降）」で、ローマ字の途中は skk-prefix（オーバーレイ表示）にある。確定済みの終端をマーカーで覚えて差分を確定文字列とし、未確定が無くなったときだけバッファを空にする。ローマ字途中に確定済み部分を消すとポイントが動き、DDSKKがprefixを捨てる（KiNInaru が「気にある」になる）ため。
+- 候補一覧（skk-henkan-show-candidates の read-event）と辞書登録（ミニバッファ）は未対応。read-event系がマクロ終端で呼ばれた時点、またはミニバッファに入る時点で検出し、DDSKK標準のC-gで取消して interaction-unsupported を返す。
+- 消費判断: 未確定がなければ、ASCIIモードではC-jのみ、日本語モードではDDSKKのコマンドに束縛されたキーのみ処理する（RET・BS・C-g等はアプリへ）。未確定があれば、DDSKKのコマンドと、DDSKKがadviceする newline・keyboard-quit・delete-backward-char 等を処理する。
+- セッションごとにバッファを持ち、モードは全体で1つ（ddskk-engine-mode）。フォーカスを得たバッファに適用し、フォーカスを失ったバッファの未確定は取消す。
+- テスト（tests/ddskk-engine-test.el）は、各キー列について「エンジンの確定＋最後の未確定」が「通常バッファで同じキー列を実行したDDSKKの結果」と一致することを確認する。エンジンが消費しないキーは簡単なアプリモデルに渡す。テスト用辞書は tests/fixtures/SKK-JISYO.test。実行は tests/run-tests.sh DDSKK_DIR [SKK_JISYO_L]。
+- 計測（Linux、バッチ、テスト用辞書）: 1キーの処理は概ね1 ms未満。DDSKK初回起動は未バイトコンパイルで数秒。
+
+候補一覧・辞書登録（Phase 6）の案: IPCのprocess filterからキーを unread-command-events に積み、常駐Emacsの本物のコマンドループに処理させる。read-event やミニバッファも同じキュー経由でキーを受け取れるため、DDSKKの対話をそのまま動かせる見込み。応答を返す時点（入力待ちに入った時点）の検出方法が課題。
+
 ** エンジンAPI（仮）
 #+begin_src emacs-lisp
 ;; API設計例。実装済みではない。
@@ -209,6 +220,9 @@ DDSKKの辞書登録はミニバッファで再帰的に入力する仕組みの
 サーバー用設定での変更点（init.elとの差）:
 - skk-large-jisyo を (ファイル . euc-jp) で指定する。skk-jisyo-code は全辞書に効くため、ユーザー辞書がUTF-8（または空）だとEUC-JPのSKK-JISYO.Lが文字化けして読めない。
 - DDSKKのgitチェックアウトには skk-autoloads.el がないため、初回起動時に loaddefs-generate で生成する。
+- skk-inhibit-ja-dic-search を t にする。skk-large-jisyo が文字列でないとDDSKKは辞書がないとみなし、leim/ja-dic も検索してしまう（init.elでは起きない）。
+- C-j をローマ字規則 ("\C-j" nil ddskk-ime-hiragana-set) で割り当てる。日本語モードのC-jはキーマップではなくDDSKK標準の規則 (skk-kakutei-key nil skk-kakutei) で処理されるため、global-set-key は効かない（init.elの :bind でも同様に隠されている）。
+- ddskk-ime-hiragana-set は「確定し、カタカナならひらがなへ」とする。init.elの my/skk-hiragana-set が呼ぶ skk-toggle-kana は固定したDDSKKに存在しない。
 
 init.el のうち isearch 用フック、find-file-hook による latin モード化、C-x j / C-\ のキー、EXWM/fcitx-skk 用のキー変換はIMEでは使わない。
 
@@ -386,19 +400,19 @@ emacs.exe -Q --daemon=ddskk-ime -l ddskk-ime-init.el   # 辞書パス等はこ�
 - [ ] DDSKKのソースを読み、入力・確定・取消・辞書登録の責務を分類する。
 - [ ] Windows Emacsの常駐方式とmake-network-processを確認する。
 - [X] upstream DDSKKの基準版を固定し、ライセンスを確認する（e8bf68b2、GPL-3.0-or-later）。
-- [X] init.elのleaf ddskkからサーバー用設定ファイル（lisp/ddskk-ime-init.el）を切り出す。辞書パスはこのファイルでDDSKKの変数として指定し、ユーザー辞書は通常Emacsと分ける。Linuxでスモークテスト（tests/run-init-test.sh）が通ることを確認済み。
+- [X] init.elのleaf ddskkからサーバー用設定ファイル（lisp/ddskk-ime-init.el）を切り出す。辞書パスはこのファイルでDDSKKの変数として指定し、ユーザー辞書は通常Emacsと分ける。Linuxでスモークテスト（tests/run-tests.sh）が通ることを確認済み。
 - [ ] Windows PCで同じスモークテストを通す。
 - [ ] DDSKKのバイトコンパイル方法を決める（未コンパイルだと初回変換が遅い）。
 - [ ] ADRを作成し、初期のIPC・状態所有権・フォーカス喪失時の挙動を記録する。
 終了条件: WindowsでDDSKKが動き、専用Emacsを起動・終了できる。技術調査結果が文書化されている。
 
-** TODO Phase 1: DDSKKエンジンの抽出（Elisp）
-- [ ] 専用バッファとセッション生成・破棄を実装する。
-- [ ] 外部キーからDDSKKのコマンドを呼び出す方法を確定する。
-- [ ] preedit、commit、mode、routing hintを抽出する。
-- [ ] かな・漢字・送り仮名・C-g取消・C-j/C-lモード変更をERTで検証する。
-- [ ] init.elのローマ字規則とadvice（my/skk-normalize-input）が専用バッファでも効くことを確認する。
-- [ ] 未対応対話を安全に中断できることを確認する。
+** DONE Phase 1: DDSKKエンジンの抽出（Elisp）
+- [X] 専用バッファとセッション生成・破棄を実装する。
+- [X] 外部キーからDDSKKのコマンドを呼び出す方法を確定する（1キーずつ execute-kbd-macro）。
+- [X] preedit、commit、mode、routing hint（composing）を抽出する。
+- [X] かな・漢字・送り仮名・C-g取消・C-j/C-lモード変更をERTで検証する。
+- [X] init.elのローマ字規則とadvice（my/skk-normalize-input）が専用バッファでも効くことを確認する。
+- [X] 未対応対話を安全に中断できることを確認する（候補一覧・辞書登録で確認）。
 終了条件: Emacs内のテストからキーを1つずつ与え、基準DDSKKと同等の入力結果を得られる。
 
 ** TODO Phase 2: IPCサーバーとRust CLI
@@ -541,10 +555,10 @@ ADR（Architecture Decision Record）として以下を残す。
 :ORDERED: t
 :END:
 - [X] init.elのleaf ddskkからサーバー用設定ファイルを切り出す（ユーザー辞書はサーバー専用の場所を指定）。
-- [ ] テスト用辞書を用意する。
-- [ ] Emacs内で専用バッファへ1キーずつ入力できる最小関数を作る。
-- [ ] かな入力・漢字変換・確定・取消の状態を抽出する。
-- [ ] ERTで基準挙動を固定する。
+- [X] テスト用辞書を用意する。
+- [X] Emacs内で専用バッファへ1キーずつ入力できる最小関数を作る。
+- [X] かな入力・漢字変換・確定・取消の状態を抽出する。
+- [X] ERTで基準挙動を固定する。
 - [ ] RustでJSONを1往復するCLIを作る。
 
 最初の縦切り目標: Rust CLI → Emacs → DDSKK → Commit文字列 → Rust CLI表示。
