@@ -10,13 +10,16 @@
 :ID: ddskk-ime-plan
 :END:
 
+現在の到達点（2026-12-13）: Phase 1〜3・5 は完了（Phase 4 は SampleIME を読む項目だけ残る）。作者が setup.exe で入れて普段使いしている。残りは Phase 6・7 の一部
+（COM寿命のテスト、pdmp の判断、最初のリリース）。利用者向けの説明・制約・作成環境は README.org にまとめた。
+
 仮称: ddskk-ime（Windows側の表示名は DDSKK IME）。
 
 本プロジェクトは、GNU Emacs上で動作する本物のDDSKKを変換エンジンとして利用し、Windowsの標準入力メソッドとして使用可能にすることを目的とする。
 RustでWindowsのText Services Framework（TSF）に対応したフロントエンドを実装し、Emacs LispでDDSKKの外部入力用アダプタと常駐サーバーを実装する。
 
 SKK互換エンジンの新規実装ではない。DDSKKのローマ字規則、送り仮名、変換・確定、辞書登録、ユーザー設定やadviceを可能な範囲でそのまま利用する。
-変換挙動の基準はユーザーの ~/.emacs.d/init.el の DDSKK 設定（leaf ddskk）とする。将来はEWM・EXWMなどでも利用可能な共通エンジンを目指す。同時に、Rustの所有権、型、FFI、COM、Windowsシステムプログラミングを学習する。
+変換挙動の基準はユーザーの ~/.emacs.d/init.el の DDSKK 設定（leaf ddskk）とする。同時に、Rustの所有権、型、FFI、COM、Windowsシステムプログラミングを学習する。
 
 ** 成功条件
 - Windowsの言語設定から通常のIMEとして選択できる（TSFに正規登録する）。
@@ -39,12 +42,12 @@ SKK互換エンジンの新規実装ではない。DDSKKのローマ字規則、
 | 項目 | 初期方針 |
 |------+----------|
 | OS | Windows 11 x64、通常のユーザーセッション |
-| 開発環境 | Arch Linuxで開発し、gitで別のWindows PC（実機）へ取り込んでビルド・検証する |
+| 開発環境 | Arch Linux（WSL2）で開発し、同じPCのWindows 11 Home（実機）でビルド・検証する。GitHub Actions（Linux・Windows）でテストを回す |
 | Rust | stable、MSVCターゲット（x86_64-pc-windows-msvc） |
-| Emacs | GNU公式のWindowsビルド。PoC時にバージョン固定 |
+| Emacs | GNU公式のWindowsビルド 31.1（sha256で固定）を削って同梱する |
 | DDSKK | upstreamをgitの特定コミットに固定（e8bf68b2、2026-03-29。GPL-3.0-or-later） |
 | Windows API | windows-rs（windows / windows-core） |
-| 通信 | PoCは認証付きlocalhost TCP、正式版はNamed Pipe等を比較 |
+| 通信 | DLL→launcherは名前付きパイプ、launcher→Emacsは認証付きlocalhost TCP（AppContainer対応のため、2026-12-13決定） |
 | 対象キーボード | USキーボード。JIS・特殊配列は後続 |
 | 優先アプリ | メモ帳、Brave、Excel（利用可能な環境で） |
 | ライセンス | GPL（DDSKK・Emacsに合わせる。GPL-3.0-or-later を予定） |
@@ -63,9 +66,9 @@ SKK互換エンジンの新規実装ではない。DDSKKのローマ字規則、
 | Windows版Emacs内 | IMEを無効にする（Emacs内ではDDSKKを直接使う） |
 | 専用Emacsの起動 | 最初にIMEが使われたときに起動する（ログオン時には起動しない） |
 | 制御キー | C-j（日本語／確定）、C-l（ASCII）、C-g（取消）のみ |
-| 辞書 | サーバー用設定ファイルでDDSKKの変数として指定。ユーザー辞書は通常Emacsと分ける |
-| 辞書登録の画面 | 専用Emacsのフレームを第一候補、無理なら専用ウィンドウを実装（Phase 6で判断） |
-ここに記載した名前、性能目標、API、対応順序は設計案であり、実測や動作確認済みの仕様ではない。
+| 辞書 | サーバー用設定ファイルでDDSKKの変数として指定。ユーザー辞書は通常Emacsと分け、UTF-8・改行LFで保存する。ほかの個人辞書を取り込める（--merge-jisyo） |
+| 辞書登録の画面 | 候補一覧と同じ専用ウィンドウ（Emacsのフレーム案は採らなかった。Phase 6） |
+上表は実装済みで、実機で確認している（2026-12-13）。性能目標は「性能目標」に実測値と並べて記録した。
 
 * アーキテクチャ
 ** 全体構成
@@ -107,21 +110,6 @@ TSF DLLは対応アプリのプロセスにロードされ得る。DLLを薄く�
 
 変換状態の正本はEmacsに置く。Rustが保持するのはOS側の状態と、最新の応答から導いた配送判断用キャッシュである。Windowsの文書本文の正本はアプリケーション側であり、Emacsの内部バッファに文書全文を同期しない。
 
-** EWMとの共通化方針
-#+begin_example
-                        upstream DDSKK
-                              |
-                     ddskk-engine.el
-                      /              \
-         EWM adapter (in-process)    IPC server
-             |                            |
-      Wayland / XIM                    Rust TSF
-                                         |
-                                       Windows
-#+end_example
-
-初期版の基準はinit.elのDDSKK設定であり、ewm-skkの監査は行わない。共通化に着手する段階（Phase 8）で、ewm-skkの現行ソースを監査し、EWM固有API・キー変換・XIM・DDSKK内部状態へのアクセスを分類する。EWM依存のコードをそのままWindowsに移植しない。既存の動作を回帰テストで固定した後、共通処理を抽出する。EXWM対応は後続プロジェクトとして扱う。
-
 * リポジトリ構成（案）
 #+begin_example
  ddskk-ime/
@@ -141,7 +129,6 @@ TSF DLLは対応アプリのプロセスにロードされ得る。DLLを薄く�
  |   |-- ddskk-session.el
  |   |-- ddskk-server.el
  |   `-- ddskk-ime-init.el
- |-- adapters/ewm/              # 共通化後に追加
  |-- protocol/                  # specification.org / fixtures
  |-- tests/                     # ERT / golden / integration
  |-- installer/                 # 登録・解除・配布
@@ -210,7 +197,7 @@ DDSKKの辞書登録はミニバッファで再帰的に入力する仕組みの
 | 種別 | 設定 |
 |------+------|
 | 辞書 | skk-user-directory、skk-initial-search-jisyo、skk-large-jisyo（SKK-JISYO.L） |
-| 辞書の文字コード | my/skk-guess-jisyo-code による euc-jp / utf-8 自動判定（skk-mode-hook） |
+| 辞書の文字コード | my/skk-guess-jisyo-code による euc-jp / utf-8 自動判定（skk-mode-hook）。ddskk-ime では使わない（下記） |
 | ローマ字規則 | hh→っ、mm→ん、ll→っ、xn→ん、xx→っ、la〜lo→小書き、z, z. z[ z] z-→半角記号、. ,→。、 |
 | advice | skk-insert への my/skk-normalize-input（NI→Ni、送り入力中の X→N） |
 | 動作 | skk-egg-like-newline t、skk-delete-implies-kakutei t、skk-henkan-strict-okuri-precedence t、skk-search-katakana t |
@@ -219,6 +206,7 @@ DDSKKの辞書登録はミニバッファで再帰的に入力する仕組みの
 
 サーバー用設定での変更点（init.elとの差）:
 - skk-large-jisyo を (ファイル . euc-jp) で指定する。skk-jisyo-code は全辞書に効くため、ユーザー辞書がUTF-8（または空）だとEUC-JPのSKK-JISYO.Lが文字化けして読めない。
+- skk-jisyo-code を utf-8-unix にする（2026-12-13）。utf-8 だけだと Windows の Emacs は改行を CRLF で書いていた。下の「個人辞書の文字コードと取り込み」。
 - DDSKKのgitチェックアウトには skk-autoloads.el がないため、初回起動時に loaddefs-generate で生成する。
 - skk-inhibit-ja-dic-search を t にする。skk-large-jisyo が文字列でないとDDSKKは辞書がないとみなし、leim/ja-dic も検索してしまう（init.elでは起きない）。
 - C-j をローマ字規則 ("\C-j" nil ddskk-ime-hiragana-set) で割り当てる。日本語モードのC-jはキーマップではなくDDSKK標準の規則 (skk-kakutei-key nil skk-kakutei) で処理されるため、global-set-key は効かない（init.elの :bind でも同様に隠されている）。
@@ -228,10 +216,17 @@ init.el のうち isearch 用フック、find-file-hook による latin モー�
 
 *** 個人設定の分離（2026-12-13）
 - lisp/ddskk-ime-init.el（配布物）には IME として必要な設定だけを置く：DDSKKと辞書の置き場所、skk-large-jisyo の文字コード、skk-inhibit-ja-dic-search、skk-server-host nil、C-j（基本規則 skk-rom-kana-base-rule-list の skk-kakutei を ddskk-ime-hiragana-set に置き換え。個人設定で skk-rom-kana-rule-list を書き換えても消えない）、C-l、初回の辞書ファイル作成。
-- 個人の設定（上表のローマ字規則・動作・変換タイミング・辞書の文字コード判定・入力の正規化・skk-initial-search-jisyo）は DDSKK 標準の skk-init-file、つまり ~/.ddskk-ime/user/init に書く。DDSKK が最初の skk-mode 起動時、ローマ字規則を組み立てる前に読み込む。作者の設定を examples/user-init.el に置き、テスト用 HOME もこれを使う。
+- 個人の設定（上表のローマ字規則・動作・変換タイミング・入力の正規化・skk-initial-search-jisyo）は DDSKK 標準の skk-init-file、つまり ~/.ddskk-ime/user/init に書く。DDSKK が最初の skk-mode 起動時、ローマ字規則を組み立てる前に読み込む。作者の設定を examples/user-init.el に置き、テスト用 HOME もこれを使う。
 - 設定変更のフロントエンド（設定画面）は持たない。設定は init（と必要なら ddskk-ime-init.el）を編集し、常駐Emacsを再起動して反映する。
 - IME側（フロントエンド）の設定も個人設定に書く。ddskk-ime- で始まる変数を setq し、サーバーが open の応答（frontend）で各アプリのIMEに渡す（ファイルに書き出す案もあったが、アプリごとの読み直しの管理やアクセス権が要らない応答方式を採用）。最初はパネルのフォント名（ddskk-ime-panel-font）と大きさ（ddskk-ime-panel-font-percent）だけ。Emacsの起動前に必要な設定（起動キー等）が要るようになったら、最後に受け取った値を保存する仕組みを足す。
 - record（統計）は Emacs 終了時（kill-emacs-hook）にだけ書かれるので、強制終了される常駐Emacsでは書かれない。study（skk-study）は使っていない。候補の順番の学習は個人辞書そのものに入り、更新の3秒後に保存される。record・study は作らない方針（2026-12-13決定、skk-keep-record nil）。
+
+*** 個人辞書の文字コードと取り込み（2026-12-13）
+- 個人辞書は UTF-8・改行 LF（utf-8-unix）に固定する。Linux の DDSKK や diff・sort とそのまま行き来できる形にするため。個人辞書を通常の DDSKK と共有はしないが、育てた辞書をコピー・マージして使えるようにする（利用者の要望）。
+- 共通辞書 SKK-JISYO.L は配布元（skk-dev/dict）のまま EUC-JP で同梱し、ファイルごとの文字コード指定で読む。UTF-8 に変換したものを持たない：中身は Emacs が読んだ時点で同じになり、配布元のファイルなら sha256 で同一性を示せる。全体を EUC-JP として読み、変換できないバイトがないことを同梱の Emacs で確認した（175,844 行）。
+- DDSKK が個人辞書を初めて読む直前（skk-get-jisyo-buffer の advice）に、CRLF や EUC-JP の個人辞書を utf-8-unix に書き直し、元を jisyo.YYYYMMDD-HHMMSS.bak に残す。利用者が個人設定で別の文字コードを指定した場合は触らない。実機の CRLF の辞書が、新しい版を入れた最初の起動で書き直されたことを確認した。
+- 取り込み: ddskk-ime-server.exe --merge-jisyo FILE。常駐 Emacs は更新のたびに個人辞書を書き戻すので、ファイルを置き換えると上書きされる。そのため Emacs がマージして保存する（プロトコルの merge_jisyo）。今の見出し・候補の順は残し、取り込む辞書にしかない候補・見出しを後ろに足す（送りありのブロックも送り仮名ごとに同じ。候補は注釈を除いて比べる）。何か足したときだけ、前の個人辞書をバックアップに残す。lisp/ddskk-ime-jisyo.el は DDSKK のほかに依存しないので、通常の Emacs でも M-x ddskk-ime-merge-jisyo で逆向きに使える。
+- merge_jisyo は hello とは別にトークンを要る。パイプ経由のクライアント（AppContainer のアプリ）はトークンを知らないので、任意のファイルを個人辞書へ読ませられない。--merge-jisyo は discovery file のトークンで TCP に直接つなぐ（Emacs が止まっていればパイプで起動を頼んでから）。
 
 *** 方針
 - 辞書の置き場所・文字コード・ファイル名は、サーバー用設定ファイルで通常のDDSKKと同じ変数（skk-user-directory、skk-jisyo、skk-large-jisyo等）を設定して決める。本プロジェクト独自の辞書設定は設けない。Rust側・ランチャー・IPCは辞書パスを知らない、扱わない。
@@ -434,18 +429,18 @@ GC（tests\run-bench.ps1 が post-gc-hook で GC ごとの停止時間を記録�
 :END:
 各Phaseは成果物と終了条件を持つ。Phase 1〜3はArch Linuxでも開発可能。Windows側の実装はPhase 0の調査とPhase 4以降で実機検証する。所要期間は未定。
 
-** NEXT Phase 0: 技術調査・開発環境
-- [ ] Arch LinuxにRust stable、rustfmt、clippyを準備する。
-- [ ] 検証用Windows PCにgit、Rust（MSVC）、MSVC Build Tools、Windows SDK、GNU公式ビルドのEmacsを準備する。DDSKKはgitで固定コミットを取得する。
-- [ ] 検証用Windows PCに復元手段と別の既存IME（Microsoft IME）を確保する。
-- [ ] Linux→git→Windows PCの作業手順を決める。GitHub ActionsのWindowsランナーでビルド・単体テストを回すことも検討する。
-- [ ] Windows版Emacsのdaemonから GUI フレームを作れるか確認する（辞書登録画面の前提）。
-- [ ] DDSKKのソースを読み、入力・確定・取消・辞書登録の責務を分類する。
-- [ ] Windows Emacsの常駐方式とmake-network-processを確認する。
+** DOING Phase 0: 技術調査・開発環境
+- [X] Arch LinuxにRust stable、rustfmt、clippyを準備する（rust-toolchain.toml で 1.95.0 に固定）。
+- [X] 検証用Windows PCにgit、Rust（MSVC）、MSVC Build Tools、Windows SDK、GNU公式ビルドのEmacsを準備する。DDSKKはgitで固定コミットを取得する。
+- [X] 検証用Windows PCに復元手段と別の既存IME（Microsoft IME）を確保する。
+- [X] Linux→git→Windows PCの作業手順を決める（同じPCの WSL2 の Arch Linux で開発し、Windows 側は PowerShell からビルド・テストする。GitHub Actions の Linux・Windows ランナーでもテストを回す）。
+- [X] Windows版Emacsのdaemonから GUI フレームを作れるか確認する（辞書登録画面の前提。--batch では作れず --fg-daemon が要り複雑になるので、登録画面は専用ウィンドウで実装した。Phase 6）。
+- [X] DDSKKのソースを読み、入力・確定・取消・辞書登録の責務を分類する（Phase 1・6 の実装で行った）。
+- [X] Windows Emacsの常駐方式とmake-network-processを確認する（emacs -Q --batch と make-network-process の TCP サーバー。launcher が起動しジョブで寿命を結ぶ）。
 - [X] upstream DDSKKの基準版を固定し、ライセンスを確認する（e8bf68b2、GPL-3.0-or-later）。
 - [X] init.elのleaf ddskkからサーバー用設定ファイル（lisp/ddskk-ime-init.el）を切り出す。辞書パスはこのファイルでDDSKKの変数として指定し、ユーザー辞書は通常Emacsと分ける。Linuxでスモークテスト（tests/run-tests.sh）が通ることを確認済み。
 - [X] Windows PCで同じスモークテストを通す（scoopのGNU Emacs 31.1、tests/run-tests.ps1、28件成功）。
-- [ ] DDSKKのバイトコンパイル方法を決める（未コンパイルだと初回変換が遅い）。
+- [X] DDSKKのバイトコンパイル方法を決める（setup.exe を作るときに削る前の公式版 Emacs でコンパイルする。installer\build-package.ps1）。
 - [ ] ADRを作成し、初期のIPC・状態所有権・フォーカス喪失時の挙動を記録する。
 終了条件: WindowsでDDSKKが動き、専用Emacsを起動・終了できる。技術調査結果が文書化されている。
 
@@ -547,7 +542,8 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
   - IMEが奪うキーはC-j・C-lのままとし、増やさない。
   - 変換中は AutoHotkey がなくても C-f/C-b/C-a/C-e/C-d が DDSKK と同じに効く（エンジンが矢印キー等と同じに扱う）。AutoHotkey を使わない人は、何も入力していないときは矢印キーを使う。README に AutoHotkey の使い方は書かない。
 - [ ] （TODO・設定で選べるように）何も入力していないときも Emacs 風のキー（C-f 等）を IME が奪い、アプリの代わりにカーソル移動・削除を行う（koyubi 方式）。矢印キーの送り直しか TSF の選択範囲操作で実現できるが、アプリごとの差やショートカットとの衝突を IME が抱えるので、要望が出てから。
-終了条件: 実用的なDDSKK操作が可能で、未対応機能が明記されている。
+- [X] 個人辞書を UTF-8・改行 LF に揃え、ほかで育てた辞書を取り込めるようにする（2026-12-13。「個人辞書の文字コードと取り込み」。ERT、tests\run-merge-test.ps1（CI でも実行）、実機で確認）。
+終了条件: 実用的なDDSKK操作が可能で、未対応機能が明記されている（README.org の「制約・未対応」）。
 
 ** TODO Phase 7: 性能・配布・セキュリティ
 - [X] ベンチマークを作成し、p50/p95/p99、メモリ、CPUを記録する（ddskk-cli --bench と tests\run-bench.ps1。結果は「性能目標」。TSF反映を含む時間とDLLのメモリは未計測）。
@@ -559,11 +555,11 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
     判明した点: ①TSF は登録済みの DLL を直接読み込み、COM のクラステーブル（CoRegisterClassObject）を見ないので、テストにはトレース入りのビルドのインストールが要る（-Install で UAC 付きで行う）。②修飾キーとキーを1回の SendInput でまとめて送ると、AutoHotkey のフックを通るときに修飾キーが抜けることがある。間を空けて送る。③AutoHotkey の C-g→ESC は、注入した Ctrl が押されたまま Ctrl+Esc（スタート・検索）になるので、テストのリセットは ESC で行う。④1つの Emacs で全ケースを流すので、学習するケースは後ろに置く。
   - [X] 保護入力欄（パスワード欄）、IPC エラー（Emacs 停止）のケースを足す（2026-12-13。パスワード欄（ES_PASSWORD）ではTSFがIMEにキーを1つも渡さず、パスワードがEmacsへ届かないことを確認（tests/fixtures/e2e-password-cases.txt）。Emacs停止は tests/fixtures/e2e-tsf-cases.txt の <kill-emacs>：止まった直後のキーは1つ失われ（Emacsが処理したか分からないため）未確定は取り消される、ASCII入力は続けられる、次のC-jでEmacsが起動し直る）。
   - [ ] COM 寿命（アプリ終了・IME切替の繰り返し）のケースを足す。
-- [ ] ランチャー（遅延起動・単一起動・再起動）、登録解除、アンインストーラーを作成する。
+- [X] ランチャー（遅延起動・単一起動・再起動）、登録解除、アンインストーラーを作成する（launcher は Phase 5・7、登録解除とアンインストーラーは setup.exe）。
 - [X] x86/ARM64の必要性を評価する（2026-12-13：x86（32 ビットアプリ）は対応する。ARM64 は普及していないので対応しない）。
 - [X] x86 の DLL をビルド・登録し、32 ビットのホストで TSF テストを流す（2026-12-13。rust-toolchain.toml に i686-pc-windows-msvc を加え、installer\install.ps1 が 32 ビット版（ddskk_ime_tsf32-*.dll）を SysWOW64 の regsvr32 で、続けて 64 ビット版を登録する。tests\run-tsf-test.ps1 -Arch x86 で 32 ビットのテストウィンドウ（AppContainer も）を使い、全ケースが通った）。
   判明した点: ①i686 でもエクスポート名は修飾なし（DllGetClassObject 等）で、コードの変更は要らなかった。launcher と Emacs は 64 ビットのままでよい（名前付きパイプはビット数をまたげる）。②<kill-emacs> のケースは、直前の C-j で Emacs を起動し直している最中に止めにいくと、discovery file がまだ無く何も止めずに進んで不安定に落ちていた。ハーネスはファイルが現れるまで待ち、待ったときは保留されたキーが届くまで置いてから止める。あわせて launcher は、記録している Emacs が終了していれば（監視スレッドが気づく前でも）片付けて起動し直し、discovery file の削除は lock の中で行う（新しい Emacs のファイルを消さない）。
-- [ ] 配布用の専用Emacsを用意する（2026-12-13の方針）。DDSKKサーバーとして不要なGUIやElispライブラリを落として軽くする。利用者がEmacsを別途入れなくてよい形にする。
+- [X] 配布用の専用Emacsを用意する（2026-12-13の方針。GNU 公式版を削って同梱する形で達成（下の「実装」）。pdmp にするか、ソースからビルドするかは保留）。DDSKKサーバーとして不要なGUIやElispライブラリを落として軽くする。利用者がEmacsを別途入れなくてよい形にする。
   検討（2026-12-13、Windows・Emacs 31.1・SKK-JISYO.L）:
   - 現状（素のEmacsで毎回読み込み）: 起動〜待受 0.12秒、最初の変換 0.12秒（共通辞書の読み込み）、2回目以降 1ミリ秒前後。常駐時の使用メモリ 約47MB。
   - DDSKK・ddskk-ime・共通辞書のバッファを読み込んだ状態を dump-emacs-portable で pdmp にすると（25.9MB、標準は15.6MB）、起動〜待受 3〜12ミリ秒、最初の変換 約10ミリ秒。辞書のバッファも pdmp に入る。全体の起動時間は素の emacs -Q --batch と同じ（約0.15秒）。
@@ -571,7 +567,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
   - 配布物の大きさ: scoop の Emacs 31.1 は全体 804MB（native-lisp 256MB、lisp 146MB、emacs.exe はデバッグ情報付きで143MB）。emacs.exe が起動時に必須とするDLLは libgmp と libwinpthread だけ（ほかは画像・TLS等で必要になったときに読む）。native compile なしでビルドして strip し、pdmp に必要なものを全部入れれば、emacs.exe・DLL 2つ・pdmp で数十MBに収まる見込み。WindowsのEmacsはw32のGUIコードを外せないが、--batch では初期化されないので大きさだけの問題。
   - GUIなし版（2026-12-13決定）: WindowsネイティブのEmacsはw32のGUIコードを外す構成オプションがない。Cygwin版（cygwin1.dllが要る）かソース改造なら原理的には可能だが、保守の手間に見合わないので、GUI版のまま削れるもの（native compile、画像・TLS等のライブラリ、デバッグ情報）を削って極力小さくする。ソースからのビルドは仕様が固まった最終版の近くで行い、それまでは既存のEmacsで進める。
   - 方針案: MSYS2でEmacsを --without-native-compilation と画像・TLS・tree-sitter・sqlite等なしでビルドし、DDSKK・共通辞書・ddskk-ime-init.el を pdmp に入れる。利用者は ~/.ddskk-ime/user/init だけを編集する。GPLなのでEmacs・DDSKKのソースも配布する。
-- [ ] CI、配布手順、バージョン固定、GPLのライセンス表示とソース公開を整備する。
+- [ ] CI、配布手順、バージョン固定、GPLのライセンス表示とソース公開を整備する（最初のリリース（タグ）以外はできた。CI は Linux・Windows とも通っている）。
   配布の方針（2026-12-13決定）:
   - 形式は Inno Setup の setup.exe。管理者権限で C:\Program Files\ddskk-ime に入れ、64・32 ビットの DLL を登録し、アンインストーラーとログオン時の launcher 起動も setup が受け持つ。
   - Emacs は GNU 公式の Windows 版（ftp.gnu.org の emacs-31.1.zip、sha256 で固定）から ddskk-ime に要るものだけを残して同梱する。pdmp にするかは保留。
@@ -586,14 +582,6 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
   - 実機確認（2026-12-13）: install.ps1 の開発版からの移行、上書きインストール、「設定 → アプリ」からのアンインストール（COM 登録・自動起動・TSF のキー・ファイルが消え、使用中の DLL とフォルダーは再起動時に消える）、ウィザードからの入れ直しまで確認し、同梱の Emacs で変換できた。
   - ライセンス: licenses\ に ddskk-ime・Emacs・DDSKK のライセンス、Rust の依存クレートのライセンスファイル、SOURCES.txt（各同梱物の版・入手先・ハッシュとソースの場所）を置く。
 終了条件: 対応範囲・測定結果・既知の制約を明記して配布できる。
-
-** TODO Phase 8: EWMとの共通化（将来）
-先の話（2026-12-13）。統合しないほうがよい部分もありうるので、着手時に共通化の範囲から見直す。
-- [ ] ddskk-engine.elのAPIを安定化する。
-- [ ] ewm-skk側を共通エンジンへ接続する。
-- [ ] EWM固有の入力遅延やXIM互換性を回帰検証する。
-- [ ] EXWMなどへの展開可能性を評価する。
-終了条件: EWMとWindowsの変換規則を同じDDSKKエンジンで利用できる。
 
 * 受け入れテスト
 基準は固定したDDSKKバージョン・辞書と、init.elのleaf ddskkから切り出したサーバー用設定で、実際にEmacsから得られる結果とする。予想したSKK挙動を正解としてハードコードしない。Golden fixturesにはテスト用辞書を利用する。
@@ -638,16 +626,15 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 | IPC停止・遅延・GC | 高 | deadline、世代管理、通常入力へのフォールバック |
 | DLLの不具合がホストへ波及 | 高 | 薄いDLL、unsafe監査、VM、登録解除手順 |
 | AppContainer等の制約 | 高 | 対象環境を明示、正式なIPC方式を調査 |
-| 辞書の破損 | 中 | ユーザー辞書は通常Emacsと分離済み、サーバー内は単一writer、DDSKK標準のバックアップ |
+| 辞書の破損 | 中 | ユーザー辞書は通常Emacsと分離済み、サーバー内は単一writer、DDSKK標準のバックアップ。文字コードの書き直し・取り込みの前にも日時付きのバックアップを残す |
 | 設定互換性の過大な保証 | 中 | 基準設定を固定、未対応機能を明示 |
 | 専用バッファでadvice・規則が効かない | 中 | Phase 1でinit.elの基準設定をERTで固定 |
-| EWMとの共通化が困難 | 低〜中 | 初期版はinit.el基準の独立アダプタ、共通化はPhase 8 |
 
 ADR（Architecture Decision Record）として以下を残す。
 - ADR-001: Windows境界にはRust、変換意味論にはDDSKKを採用する。
 - ADR-002: TSF DLLとEmacsをプロセス分離する。
 - ADR-003: 変換状態の正本をEmacsとし、Rustは配送ヒントのみ保持する。
-- ADR-004: 初期IPCは認証付きlocalhost TCP。製品版の方式は保留。
+- ADR-004: IPCは、DLL→launcherが名前付きパイプ、launcher→Emacsが認証付きlocalhost TCP（AppContainer対応のため。2026-12-13決定）。
 - ADR-005: フォーカス喪失は未確定取消（辞書登録中を除く）。
 - ADR-006: 初期ターゲットはWindows x64 MSVC。拡張は検証後。
 - ADR-007: IMEとして扱う制御キーはC-j（日本語／確定）、C-l（ASCII）、C-g（取消）のみ。アプリ別のキー変更は行わない。
@@ -684,8 +671,11 @@ TSFへの接続前にこの経路を完成させる。これにより、難し�
 - [[https://www.gnu.org/software/emacs/manual/html_node/emacs/Emacs-Server.html][GNU Emacs Manual: Emacs Server]]
 - [[https://github.com/skk-dev/ddskk][DDSKK upstream]]
 - [[https://github.com/skk-dev/ddskk/blob/master/READMEs/README.w32.ja.org][DDSKK: Windowsインストール資料]]
-- [[https://github.com/frenzieddoll/ewm][既存EWMフォーク（Phase 8の共通化で参照）]]
 
 * 現時点で未確定の事項
-本計画は設計・実装のための初期仕様であり、実装済みソフトウェアではない。
-DDSKKを専用バッファで外部キー駆動する具体的方法、Windows Emacsの最適常駐方式、daemonからの辞書登録フレームの可否、DDSKKの対話処理を外部化する方式、TSFの実機動作、IPCの性能とAppContainer対応は未確認である。初期設定・性能目標・仮称は変更可能とする。
+当初未確認だった事項（DDSKKを専用バッファで外部キー駆動する方法、Windows Emacsの常駐方式、辞書登録の画面、対話処理の外部化、TSFの実機動作、IPCの性能とAppContainer対応）は、すべて実装と実機で確認した（2026-12-13）。
+残る未確定事項:
+- 同梱 Emacs を pdmp にするか（起動と最初の変換が速くなる。パスの焼き込み等の注意点は Phase 7）。
+- 最初のリリースの時期と版番号。setup.exe へのコード署名。
+- 管理者として実行したアプリ、Windows 10、JIS 配列での動作（未確認）。
+- 再変換、何も入力していないときの Emacs 風キー（koyubi 方式）、read-string 等のミニバッファへの対応（要望が出たら）。

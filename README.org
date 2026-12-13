@@ -1,99 +1,91 @@
 #+TITLE: ddskk-ime
 #+LANGUAGE: ja
 
-GNU Emacs 上の DDSKK を変換エンジンとする Windows ネイティブ IME（TSF）。
-Rust で TSF フロントエンドを、Emacs Lisp で DDSKK の外部入力アダプタと常駐サーバーを実装する。
+GNU Emacs 上の本物の DDSKK を変換エンジンとする Windows の IME（Text Services Framework）。
+SKK の再実装ではなく、ローマ字規則・送り仮名・変換・辞書登録・個人設定は DDSKK がそのまま決める。
+Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DDSKK を外から動かす部分と常駐サーバーは Emacs Lisp で書いている。
 
-現在は計画段階。開発計画は [[file:ddskk-windows-ime-plan.org][ddskk-windows-ime-plan.org]] を参照。
+開発計画と経緯は [[file:ddskk-windows-ime-plan.org][ddskk-windows-ime-plan.org]]、Emacs との通信仕様は
+[[file:protocol/specification.org][protocol/specification.org]] にある。
 
-* テスト
-DDSKK を固定コミット（e8bf68b2）でチェックアウトし、そのディレクトリを渡す。
-#+begin_src sh
-git clone https://github.com/skk-dev/ddskk.git ~/.ddskk-ime/ddskk
-git -C ~/.ddskk-ime/ddskk checkout e8bf68b2
-tests/run-tests.sh ~/.ddskk-ime/ddskk                 # テスト用辞書で実行
-tests/run-tests.sh ~/.ddskk-ime/ddskk SKK-JISYO.L     # 実際の辞書で実行
-cargo test                                            # Rust の単体テスト
-tests/run-cli-test.sh ~/.ddskk-ime/ddskk              # Rust CLI → Emacs → DDSKK
-#+end_src
+* 現在の到達点（2026-12-13）
+*版 0.1.0。作者が普段使いしている段階で、正式なリリースはまだない*（GitHub の Releases に setup.exe はない。
+自分でビルドする）。
 
-Windows（PowerShell）では次のとおり。Emacs と cargo（MSVC）が PATH にあること。
-#+begin_src powershell
-powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1 $HOME\.ddskk-ime\ddskk
-powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 $HOME\.ddskk-ime\ddskk
-powershell -ExecutionPolicy Bypass -File tests\run-merge-test.ps1 $HOME\.ddskk-ime\ddskk   # --merge-jisyo
-#+end_src
+できていること:
+- Windows の設定から通常の IME（DDSKK IME）として選べ、メモ帳・Brave・Excel・スタートメニューの検索欄
+  （サンドボックス＝AppContainer の中のアプリ）で、DDSKK で変換した日本語をインライン入力できる。
+- 64 ビットのアプリと 32 ビットのアプリの両方で動く。パスワード欄では IME はキーを受け取らない。
+- かな入力、漢字変換、送り仮名、候補一覧（Windows の候補ウィンドウ）、辞書登録、登録の削除（▼で X）、
+  タスクバーの入力モード表示（あ / ア / A）。
+- 常駐 Emacs が止まっても通常のキー入力は続けられ、次の C-j で起動し直す。
+- setup.exe（Emacs・DDSKK・SKK-JISYO.L を同梱）でのインストール・上書き・アンインストール。
+- 個人辞書は UTF-8・改行 LF。ほかで育てた辞書を取り込める（=--merge-jisyo=）。
+- 自動テスト: Emacs Lisp（ERT 65 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
+  TSF を通した結合テスト（実機で手動実行）。GitHub Actions で Linux・Windows のテストを回している。
+- 性能（Windows 実機・SKK-JISYO.L）: 1 キーの処理は中央値 0.16 ms・p99 0.83 ms（通信と DDSKK）、
+  常駐 Emacs の使用メモリ約 47 MB、待機中の CPU はほぼ 0。詳細は計画書の「性能目標」。
 
-TSF を通した結合テスト（Windows）。テスト用のウィンドウが、インストール済みの DDSKK IME で
-tests/fixtures/e2e-cases.txt（CLI のテストと共通）のキーを自分に打ち込み、EDIT と RichEdit の
-両方で結果を確かめる。パスワード欄で IME がキーを受け取らないこと、Emacs が止まったときの動作も確かめる。
--AppContainer を付けると、テスト用のウィンドウをサンドボックス（AppContainer）の中で動かす。別の Emacs を一時 HOME で動かすので、普段の個人辞書は使わない。
-DLL は計測・テスト用のトレースを書けるビルドである必要があり、-Install を付けるとビルドして
-インストールする（UAC の確認が出る）。実行中の約1分はキーボードとマウスに触れないこと
-（キーはフォーカスのあるウィンドウに届く。テスト用のウィンドウ以外に移ると止まる）。
-#+begin_src powershell
-powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-ime\ddskk [-Install] [-AppContainer] [-Emacs PATH]
-powershell -ExecutionPolicy Bypass -File tests\run-tsf-bench.ps1 $HOME\.ddskk-ime\ddskk $HOME\.ddskk-ime\SKK-JISYO.L   # 遅延の計測
-#+end_src
+残っていること（計画書の Phase 6〜7）: COM の寿命まわりのテスト（アプリ終了・IME 切替の繰り返し）、
+同梱 Emacs を pdmp で速くするかの判断、正式リリース。
 
-CLI で本物の DDSKK を操作する（~/.ddskk-ime/ の設定・辞書を使う）。
-#+begin_src sh
-cargo run -p ddskk-ime-cli -- "C-j Kanji SPC RET"
-cargo run -p ddskk-ime-cli                            # 1 行ずつ対話的に入力
-#+end_src
+* 制約・未対応
+- *対象*: x64 版 Windows 11（作者の環境は Windows 11 Home）。ARM64 版 Windows には対応しない。
+  Windows 10 や管理者として実行したアプリでは確かめていない。
+- *キーボード*: US 配列で確認している。JIS 配列は未確認（問題が出たら対応する）。
+- *IME が受け取る制御キー*: C-j（日本語入力・確定）、C-l（ASCII 入力）、C-g（取消）だけ。
+  変換中は ESC も C-g として働き、C-f / C-b / C-a / C-e / C-d と矢印キー・Home・End・Delete が
+  ▽ の読みの中で DDSKK と同じに動く。何も入力していないときの Emacs 風キー（C-f 等）はアプリに渡す。
+- *DDSKK の機能*: 再変換はない。候補一覧・辞書登録・登録削除の確認以外でミニバッファを使う機能
+  （read-string 等）は、変換を取り消す。辞書登録欄での編集は上のキーと Ctrl+V（貼り付け）。
+- *設定*: 設定画面はない。=~/.ddskk-ime/user/init= を編集し、常駐 Emacs を再起動して反映する。
+- *Emacs の中*: Windows 版 Emacs（emacs.exe）では IME を無効にする（Emacs 自身の DDSKK を使う）。
+- *初回*: 最初の C-j で常駐 Emacs を起動するので、0.5〜1 秒待つ。
+- *setup.exe にはコード署名がない*。実行時に SmartScreen の警告が出る。
+- 不具合が出たら Win+Space で Microsoft IME に戻し、アンインストールすれば元に戻る。
+  試す前に復元ポイントを作り、別の IME が使えることを確かめておくとよい。
 
-* Windows で IME として使う
-構成: アプリに読み込まれる TSF DLL（ddskk_ime_tsf.dll。64 ビット版と 32 ビット版）、ログオン時に常駐する
-launcher（ddskk-ime-server.exe）、launcher が起動する専用 Emacs。
-Emacs は最初に C-j を押したときに起動する（0.5〜1 秒ほど待つ）。
+* 作成環境
+| 項目 | 版 |
+|------+----|
+| 開発 | Arch Linux（WSL2）と、同じ PC の Windows 11 Home（x64、ビルド 26300）の実機 |
+| Rust | 1.95.0（rust-toolchain.toml で固定。x86_64 / i686-pc-windows-msvc） |
+| Windows のビルド環境 | Visual Studio 2022 Build Tools 17.14（MSVC 14.44）、Windows SDK 10.0.26100、windows-rs 0.101 |
+| Emacs | GNU Emacs 31.1（同梱するのは GNU 公式の Windows 版から必要な部分だけ） |
+| DDSKK | upstream の固定コミット e8bf68b2（2026-03-29） |
+| 共通辞書 | SKK-JISYO.L（skk-dev/dict の固定コミット 0a164e6b、EUC-JP のまま） |
+| インストーラー | Inno Setup 6 |
+| CI | GitHub Actions（ubuntu-latest、windows-latest） |
+| 作者の環境での併用 | AutoHotkey による Emacs 風キー（C-g→ESC など）。なくても使える |
 
-** インストーラー（setup.exe）
-ddskk-ime-VERSION-setup.exe を実行する（管理者権限が要る）。Emacs（GNU 公式の Windows 版から
-必要な部分だけ）、DDSKK、SKK-JISYO.L を同梱しているので、ほかに入れるものはない。
-=C:\Program Files\ddskk-ime= に入り、ログオン時に launcher が起動する。
-アンインストールは「設定 → アプリ」から。使用中だった DLL は次の再起動で消える。
-
-個人の設定は =~/.ddskk-ime/user/init=（通常の DDSKK と同じ書き方。例は
-=C:\Program Files\ddskk-ime\doc\user-init-example.el=）、ユーザー辞書は =~/.ddskk-ime/user/= に作られる。
-=~= は =%USERPROFILE%=。同梱物のライセンスとソースの入手先は =licenses\= にある。
-
-インストーラーの作り方（普段のユーザーで。git、MSVC Build Tools、Inno Setup 6 が要る）:
-#+begin_src powershell
-powershell -ExecutionPolicy Bypass -File installer\build-package.ps1
-# → target\package\ddskk-ime-VERSION-setup.exe
-#   -NoSetup なら target\package\stage（インストールされるツリー）まで
-#+end_src
-Emacs・DDSKK・辞書は固定した版をダウンロードし、ハッシュを確かめて使う（=target\package\cache= に残る）。
-GitHub でタグ =vX.Y.Z= を打つと、CI が setup.exe を作ってリリースの下書きに付ける。
-
-** 開発中のビルドを入れる
-準備:
-- =~/.ddskk-ime/ddskk= に DDSKK（固定コミット）、=~/.ddskk-ime/SKK-JISYO.L= に辞書を置く。
-  ユーザー辞書は =~/.ddskk-ime/user/= に作られる。
-- emacs が PATH にあること（別の場所なら環境変数 =DDSKK_IME_EMACS= で指定）。
-- 復元ポイントを作り、Microsoft IME など別の IME が使えることを確かめておく。
-
-#+begin_src powershell
-# 普段のユーザーで、リポジトリのディレクトリで
-cargo build --release -p ddskk-ime-tsf -p ddskk-ime-launcher
-cargo build --release --target i686-pc-windows-msvc -p ddskk-ime-tsf   # 32 ビットアプリ用の DLL
-# 管理者の PowerShell で、リポジトリのディレクトリで
-powershell -ExecutionPolicy Bypass -File installer\install.ps1              # 登録
-powershell -ExecutionPolicy Bypass -File installer\install.ps1 -Uninstall   # 解除
-#+end_src
-setup.exe で入れたものとは同じ場所を使うので、どちらか一方だけにする。
+* 利用者向け
+** インストール
+setup.exe は今のところ自分でビルドする（下の「開発者向け → setup.exe を作る」）。
+ddskk-ime-VERSION-setup.exe を実行する（管理者権限が要る）。Emacs、DDSKK、SKK-JISYO.L を同梱しているので、
+ほかに入れるものはない。=C:\Program Files\ddskk-ime= に入り、ログオン時に常駐ランチャー
+（ddskk-ime-server.exe）が起動する。アンインストールは「設定 → アプリ」から。
+使用中だった DLL は次の再起動で消える（上書きもアンインストールも再起動は要らない）。
 
 ** 使い方
-登録後、設定の「時刻と言語 → 言語と地域 → 日本語 → 言語のオプション → キーボード」に
+インストール後、設定の「時刻と言語 → 言語と地域 → 日本語 → 言語のオプション → キーボード」に
 DDSKK IME が加わる（現れなければ「キーボードの追加」から選ぶ）。Win+Space で切り替える。
-DDSKK IME では ASCII 入力から始まり、C-j で日本語入力、C-l で ASCII 入力に戻る。
-不具合が出たら Win+Space で Microsoft IME に戻し、アンインストールする。
+ASCII 入力から始まり、C-j で日本語入力、C-l で ASCII 入力に戻る。あとは DDSKK と同じ
+（大文字で変換開始、SPC で次の候補、x で前の候補、候補がなくなれば辞書登録）。
+入力モードは全体で1つで、アプリや入力欄を移っても変わらない。未確定の文字はフォーカスを失うと取り消す。
+
+** 設定
+個人の設定は =~/.ddskk-ime/user/init= に、通常の DDSKK と同じ書き方で書く（=~= は =%USERPROFILE%=）。
+例は =C:\Program Files\ddskk-ime\doc\user-init-example.el=（作者の設定）。
+書き換えたら、タスクマネージャーで emacs.exe を終了してから C-j を押すと読み直す。
+候補一覧・辞書登録のフォントと文字の大きさも、ここで =ddskk-ime-panel-font= と
+=ddskk-ime-panel-font-percent= を設定する。
 Emacs の出力は =%LOCALAPPDATA%\ddskk-ime\emacs.log= に残る。
 
 ** 個人辞書
 個人辞書 =~/.ddskk-ime/user/jisyo= は UTF-8・改行 LF（Linux の DDSKK とそのまま行き来できる形）。
 以前の版が改行 CRLF で書いた辞書や EUC-JP の辞書は、最初に読むときに UTF-8・LF に直す
 （元のファイルは =jisyo.日付-時刻.bak= として残る）。共通辞書 SKK-JISYO.L は配布元のまま EUC-JP で読む。
+通常の Emacs の DDSKK とは個人辞書を分けている。
 
 ほかで育てた個人辞書（Linux の DDSKK の =~/.emacs.d/skk/jisyo= など）は、取り込んで使える:
 #+begin_src powershell
@@ -108,5 +100,87 @@ Emacs の出力は =%LOCALAPPDATA%\ddskk-ime\emacs.log= に残る。
 逆向き（ddskk-ime の個人辞書を通常の Emacs の DDSKK に取り込む）は、=lisp/ddskk-ime-jisyo.el= を読み込んで
 =M-x ddskk-ime-merge-jisyo= を使う。
 
-* ライセンス
-GPL-3.0-or-later。[[file:LICENSE][LICENSE]] を参照。
+** ライセンスと同梱物
+GPL-3.0-or-later（[[file:LICENSE][LICENSE]]）。同梱物（Emacs、DDSKK、SKK-JISYO.L、Rust のクレート）のライセンスと
+ソースの入手先は、インストール先の =licenses\= にある。
+
+* 開発者向け
+** 構成
+| 場所 | 中身 |
+|------+------|
+| crates/windows-tsf | TSF の DLL（ddskk_ime_tsf.dll）。キーの振り分け、未確定文字列、候補一覧・登録欄のウィンドウ、モード表示 |
+| crates/launcher | 常駐ランチャー ddskk-ime-server.exe。名前付きパイプで DLL を受け、Emacs を起動して中継する。=--merge-jisyo= |
+| crates/routing | どのキーを DDSKK に送るかの状態機械（OS に依存しない） |
+| crates/protocol、crates/ipc-client | Emacs との通信（JSON Lines）の型とクライアント |
+| crates/cli | ddskk-cli。端末から本物の DDSKK を動かす（テスト・計測用） |
+| crates/tsf-harness | TSF を通した結合テスト・計測用のテストウィンドウ |
+| lisp/ | ddskk-ime-init.el（IME に要る DDSKK 設定）、ddskk-engine.el（DDSKK を外から1キーずつ動かす）、ddskk-server.el（常駐サーバー）、ddskk-ime-jisyo.el（個人辞書の正規化・マージ） |
+| installer/ | setup.exe の作成（build-package.ps1、ddskk-ime.iss）と開発用の登録スクリプト（install.ps1） |
+| tests/ | ERT、結合テストのスクリプトと fixtures |
+
+キー1つの流れ: アプリ → TSF → DLL（routing が DDSKK に送るか決める）→ 名前付きパイプ → ランチャー →
+TCP（認証付き）→ 常駐 Emacs の DDSKK → 未確定・確定・候補一覧を返す → DLL がアプリの文書に反映する。
+
+** テスト
+DDSKK を固定コミット（e8bf68b2）でチェックアウトし、そのディレクトリを渡す。
+#+begin_src sh
+git clone https://github.com/skk-dev/ddskk.git ~/.ddskk-ime/ddskk
+git -C ~/.ddskk-ime/ddskk checkout e8bf68b2
+tests/run-tests.sh ~/.ddskk-ime/ddskk                 # ERT（テスト用辞書）
+tests/run-tests.sh ~/.ddskk-ime/ddskk SKK-JISYO.L     # ERT（実際の辞書）
+cargo test                                            # Rust の単体テスト
+tests/run-cli-test.sh ~/.ddskk-ime/ddskk              # Rust CLI → Emacs → DDSKK
+#+end_src
+
+Windows（PowerShell）では次のとおり。Emacs と cargo（MSVC）が PATH にあること（別の Emacs は =-Emacs PATH=）。
+#+begin_src powershell
+powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1 $HOME\.ddskk-ime\ddskk
+powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 $HOME\.ddskk-ime\ddskk
+powershell -ExecutionPolicy Bypass -File tests\run-merge-test.ps1 $HOME\.ddskk-ime\ddskk   # --merge-jisyo
+#+end_src
+
+TSF を通した結合テスト（Windows 実機）。テスト用のウィンドウが、インストール済みの DDSKK IME で
+tests/fixtures/e2e-cases.txt（CLI のテストと共通）のキーを自分に打ち込み、EDIT と RichEdit の
+両方で結果を確かめる。パスワード欄で IME がキーを受け取らないこと、Emacs が止まったときの動作も確かめる。
+-AppContainer を付けるとテスト用のウィンドウをサンドボックス（AppContainer）の中で動かし、
+-Arch x86 で 32 ビットのウィンドウを使う。別の Emacs を一時 HOME で動かすので、普段の個人辞書は使わない。
+インストール済みの DLL（setup.exe で入れたものでよい）が環境変数で有効になるトレースを書き、テストはそれで結果を確かめる。
+-Install はビルドして installer\install.ps1 で入れ直す（UAC の確認が出る）ので、setup.exe で入れた環境では使わない。
+実行中の約1分はキーボードとマウスに触れないこと（キーはフォーカスのあるウィンドウに届く）。
+#+begin_src powershell
+powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-ime\ddskk [-AppContainer] [-Arch x86] [-Emacs PATH] [-Install]
+powershell -ExecutionPolicy Bypass -File tests\run-tsf-bench.ps1 $HOME\.ddskk-ime\ddskk $HOME\.ddskk-ime\SKK-JISYO.L   # 遅延の計測
+#+end_src
+
+CLI で本物の DDSKK を操作する（~/.ddskk-ime/ の設定・辞書を使う）。
+#+begin_src sh
+cargo run -p ddskk-ime-cli -- "C-j Kanji SPC RET"
+cargo run -p ddskk-ime-cli                            # 1 行ずつ対話的に入力
+#+end_src
+
+CI（.github/workflows/ci.yml）は、Linux で fmt・clippy・テスト、Windows で clippy（x64・x86）・テスト・
+パッケージの組み立てと、同梱 Emacs での ERT・CLI・辞書取り込みのテストを回す。TSF の結合テストは実機で流す。
+
+** setup.exe を作る
+普段のユーザーで。git、MSVC Build Tools、Inno Setup 6 が要る。
+#+begin_src powershell
+powershell -ExecutionPolicy Bypass -File installer\build-package.ps1
+# → target\package\ddskk-ime-VERSION-setup.exe
+#   -NoSetup なら target\package\stage（インストールされるツリー）まで
+#+end_src
+Emacs・DDSKK・辞書は固定した版をダウンロードし、ハッシュを確かめて使う（=target\package\cache= に残る）。
+GitHub でタグ =vX.Y.Z= を打つと、CI が setup.exe を作ってリリースの下書きに付ける。
+
+** 開発中のビルドを直接入れる
+setup.exe を使わずに、ビルドした DLL とランチャーを登録する方法。setup.exe で入れたものとは
+同じ場所を使うので、どちらか一方だけにする。
+- =~/.ddskk-ime/ddskk= に DDSKK（固定コミット）、=~/.ddskk-ime/SKK-JISYO.L= に辞書を置く。
+- emacs が PATH にあること（別の場所なら環境変数 =DDSKK_IME_EMACS= で指定）。
+#+begin_src powershell
+# 普段のユーザーで、リポジトリのディレクトリで
+cargo build --release -p ddskk-ime-tsf -p ddskk-ime-launcher
+cargo build --release --target i686-pc-windows-msvc -p ddskk-ime-tsf   # 32 ビットアプリ用の DLL
+# 管理者の PowerShell で、リポジトリのディレクトリで
+powershell -ExecutionPolicy Bypass -File installer\install.ps1              # 登録
+powershell -ExecutionPolicy Bypass -File installer\install.ps1 -Uninstall   # 解除
+#+end_src
