@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
-use crate::bench::{control_name, parse_control, parse_gap};
+use crate::bench::parse_gap;
 use crate::cases::{self, Shown};
-use crate::host::{self, Step};
+use crate::host::{self, Control, Step};
 
 /// Ends whatever the previous case left and returns to ASCII input. ESC
 /// works as C-g while the IME has state and goes to the application
@@ -17,21 +17,27 @@ const RESET_KEYS: &str = "<escape> <escape> <escape> <escape> C-l";
 const SETTLE: Duration = Duration::from_millis(300);
 
 pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
-    let mut file = None;
-    let mut richedit = false;
+    let mut files = Vec::new();
+    let mut control = Control::Edit;
     let mut gap = Duration::from_millis(30);
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
         match arg.as_str() {
-            "--control" => richedit = parse_control(&value("--control")?)?,
+            "--control" => control = Control::parse(&value("--control")?)?,
             "--gap" => gap = parse_gap(&value("--gap")?)?,
             _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
-            _ if file.is_none() => file = Some(arg),
-            _ => return Err(format!("unexpected argument {arg}")),
+            _ => files.push(arg),
         }
     }
-    let file = file.ok_or("no case file")?;
-    let text = std::fs::read_to_string(&file).map_err(|e| format!("cannot read {file}: {e}"))?;
+    if files.is_empty() {
+        return Err("no case file".into());
+    }
+    // Inside an AppContainer the files cannot be read; the parent passes
+    // their contents.
+    let text = match std::env::var(crate::appcontainer::CASES_ENV) {
+        Ok(text) => text,
+        Err(_) => read_cases(&files)?,
+    };
     let cases = cases::parse(&text)?;
 
     let mut steps = Vec::new();
@@ -42,13 +48,20 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
         steps.push(Step::Pause(SETTLE));
         steps.push(Step::Clear);
         steps.push(Step::Snapshot(2 * i));
-        for stroke in host::parse_keys(&case.keys)? {
-            steps.push(Step::Key(stroke, gap));
+        // `<kill-emacs>` stops the server between keys.
+        for (n, keys) in case.keys.split("<kill-emacs>").enumerate() {
+            if n > 0 {
+                steps.push(Step::Pause(SETTLE));
+                steps.push(Step::KillEmacs);
+            }
+            for stroke in host::parse_keys(keys)? {
+                steps.push(Step::Key(stroke, gap));
+            }
         }
         steps.push(Step::Pause(SETTLE));
         steps.push(Step::Snapshot(2 * i + 1));
     }
-    let run = host::run(richedit, steps)?;
+    let run = host::run(control, steps)?;
 
     // What the IME showed at a time: every operation the DLL applied
     // until then.
@@ -61,7 +74,7 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     };
     let snapshot = |id: usize| run.snapshots.iter().find(|s| s.0 == id);
 
-    println!("control: {}", control_name(richedit));
+    println!("control: {}", control.name());
     let mut failures = 0;
     for (i, case) in cases.iter().enumerate() {
         let (Some(before), Some(after)) = (snapshot(2 * i), snapshot(2 * i + 1)) else {
@@ -87,6 +100,24 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
             failures += 1;
         }
     }
+    let seen = run.trace.keys.len() + run.trace.tests;
+    let taken = run.trace.keys.iter().filter(|k| k.taken).count();
+    println!("DLL: {seen} key events seen, {taken} taken");
+    // In a password field the IME must stay out: nothing may reach Emacs.
+    if control == Control::Password && taken > 0 {
+        println!("FAIL  the IME took keys in a password field");
+        failures += 1;
+    }
     println!("{} cases, {failures} failed", cases.len());
     Ok(failures == 0)
+}
+
+/// The case files, one after the other.
+pub fn read_cases(files: &[String]) -> Result<String, String> {
+    let mut text = String::new();
+    for file in files {
+        text += &std::fs::read_to_string(file).map_err(|e| format!("cannot read {file}: {e}"))?;
+        text.push('\n');
+    }
+    Ok(text)
 }

@@ -1,12 +1,15 @@
 //! `ddskk-ime-server`: starts the ddskk-ime Emacs server for the current
 //! user, on demand, and tells frontends how to reach it.
 //!
-//! On Windows it runs from logon without a window, one per session
-//! (named mutex `Local\ddskk-ime-server`). The TSF DLL sets the named
-//! event `Local\ddskk-ime-start` when the user first turns Japanese input
-//! on; the launcher then starts Emacs and writes the discovery file (see
-//! `ddskk_ime_ipc_client::discovery`). Emacs runs in a job object that
-//! is closed with the launcher, so the two always exit together.
+//! On Windows it runs from logon without a window, one per user and
+//! session, and serves the named pipe the TSF DLL connects to (see
+//! `ddskk_ime_ipc_client::pipe`). When the user first turns Japanese
+//! input on, the DLL asks it through the pipe to start Emacs; the
+//! launcher authenticates to Emacs and relays the protocol, so that
+//! sandboxed (AppContainer) applications can use the IME too. It also
+//! writes the discovery file (`ddskk_ime_ipc_client::discovery`) for
+//! other tools. Emacs runs in a job object that is closed with the
+//! launcher, so the two always exit together.
 //!
 //! Emacs is started by the launcher rather than by the DLL because the
 //! DLL runs inside applications: a process started from a packaged app
@@ -15,13 +18,14 @@
 //!
 //! ```text
 //! ddskk-ime-server               # Windows: wait for requests (default)
-//! ddskk-ime-server --foreground  # start Emacs now; exit when it exits
+//! ddskk-ime-server --foreground  # start Emacs now (tests; elsewhere: exit when it exits)
 //! ```
 //!
 //! Settings (environment variables):
 //! - `DDSKK_IME_EMACS`: Emacs executable (default `emacs` on PATH).
 //! - `DDSKK_IME_LISP`: directory with ddskk-ime-init.el and
 //!   ddskk-server.el (default: `lisp` next to this executable).
+//! - `DDSKK_IME_PIPE`: the pipe name (tests run their own launcher).
 //! - `HOME` is set to the user profile for Emacs if it is not set, so that
 //!   `~/.ddskk-ime` means the same directory as in the tests.
 //!
@@ -192,8 +196,17 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if foreground {
-        return match start_emacs(&config) {
+    #[cfg(windows)]
+    {
+        windows_main::serve(config, foreground)
+    }
+    #[cfg(not(windows))]
+    {
+        if !foreground {
+            eprintln!("ddskk-ime-server: without --foreground this runs on Windows only");
+            return ExitCode::FAILURE;
+        }
+        match start_emacs(&config) {
             Ok(running) => {
                 eprintln!(
                     "Emacs server on {} (pid {})",
@@ -207,15 +220,6 @@ fn main() -> ExitCode {
                 report(&config, &e);
                 ExitCode::FAILURE
             }
-        };
-    }
-    #[cfg(windows)]
-    {
-        windows_main::serve(config)
-    }
-    #[cfg(not(windows))]
-    {
-        eprintln!("ddskk-ime-server: without --foreground this runs on Windows only");
-        ExitCode::FAILURE
+        }
     }
 }

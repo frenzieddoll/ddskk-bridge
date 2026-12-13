@@ -1,7 +1,8 @@
-# Dot-sourced by tests\run-tsf-*.ps1. Starts a separate Emacs server for
-# the IME, the way the launcher does, in a test HOME: LOCALAPPDATA points
-# into it, so the DLL in this process's children connects to this server
-# and not to the user's own.
+# Dot-sourced by tests\run-tsf-*.ps1. Starts a separate launcher and
+# Emacs for the IME in a test HOME, on its own pipe (DDSKK_IME_PIPE): the
+# DLL in this process's children connects to it and not to the user's
+# own server. LOCALAPPDATA points into the test HOME (the discovery file
+# and the Emacs log).
 #   . "$PSScriptRoot\test-server.ps1"
 #   $server = Start-TestServer $Launcher $TestHome $LispDir $Emacs
 #   ...   (children started now see the test server)
@@ -16,6 +17,7 @@ function Start-TestServer([string]$Launcher, [string]$TestHome, [string]$LispDir
     $env:LOCALAPPDATA = Join-Path $TestHome 'localappdata'
     $env:DDSKK_IME_LISP = $LispDir
     $env:DDSKK_IME_EMACS = $Emacs
+    $env:DDSKK_IME_PIPE = '\\.\pipe\ddskk-ime-test-' + [guid]::NewGuid()
     $discovery = Join-Path $env:LOCALAPPDATA 'ddskk-ime\server.json'
     $server.Process = Start-Process -FilePath $Launcher -ArgumentList '--foreground' -PassThru
     $deadline = (Get-Date).AddSeconds(60)
@@ -41,5 +43,5 @@ function Stop-TestServer($server) {
     Start-Sleep -Milliseconds 500
     $env:HOME = $server.Saved.HOME
     $env:LOCALAPPDATA = $server.Saved.LOCALAPPDATA
-    Remove-Item Env:DDSKK_IME_LISP, Env:DDSKK_IME_EMACS -ErrorAction SilentlyContinue
+    Remove-Item Env:DDSKK_IME_LISP, Env:DDSKK_IME_EMACS, Env:DDSKK_IME_PIPE -ErrorAction SilentlyContinue
 }

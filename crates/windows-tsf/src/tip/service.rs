@@ -236,6 +236,9 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
                 self.state.thread_mgr_sink_cookie.set(cookie);
             }
             self.state.client_id.set(client_id);
+            if trace::enabled() {
+                trace::record(format_args!("activate {}", trace::now()));
+            }
             // SAFETY: plain query; a failure means no focused document.
             let focused = unsafe { thread_mgr.GetFocus() }.is_ok();
             *self.state.thread_mgr.borrow_mut() = Some(thread_mgr);

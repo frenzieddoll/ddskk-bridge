@@ -1,26 +1,30 @@
 # End-to-end test through TSF: ddskk-ime-tsf-harness types the cases of
 # tests\fixtures\e2e-cases.txt (shared with run-cli-test) into its own
-# window with the installed DDSKK IME, against a separate Emacs in a test
+# window with the installed DDSKK IME (in an EDIT and a RichEdit, then
+# e2e-tsf-cases.txt: Emacs stopping), and those of
+# e2e-password-cases.txt into a password field, against a separate Emacs in a test
 # HOME with the test dictionary (the user's own server and dictionary are
 # not used).
 # Usage (from the repository root, as the normal user):
 #   powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 DDSKK_CHECKOUT_DIR `
-#       [-Control edit|richedit|both] [-Gap 30] [-Emacs PATH] [-Install]
+#       [-Control edit|richedit|password|all] [-Gap 30] [-Emacs PATH] [-Install] [-AppContainer]
 # The installed DLL must be a build that writes the trace (TSF loads the
 # registered DLL). -Install builds and installs it first, which asks for
 # administrator rights (UAC). Do not type or click while it runs: the
 # keys go to the focused window, and the run stops if that is not the
 # test window. Pass the real emacs.exe as -Emacs if `emacs` is a launcher
-# shim (scoop).
+# shim (scoop). -AppContainer runs the test window inside an AppContainer,
+# like a sandboxed (packaged) application.
 #
 # Keep this file ASCII: Windows PowerShell 5.1 reads BOM-less UTF-8 as the
 # ANSI code page.
 param(
     [Parameter(Mandatory)][string]$DdskkDir,
-    [ValidateSet('edit', 'richedit', 'both')][string]$Control = 'both',
+    [ValidateSet('edit', 'richedit', 'password', 'all')][string]$Control = 'all',
     [int]$Gap = 30,
     [string]$Emacs = 'emacs',
-    [switch]$Install
+    [switch]$Install,
+    [switch]$AppContainer
 )
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -45,7 +49,7 @@ if ($Install) {
 }
 
 $h = New-TestHome $Root (Resolve-Path $DdskkDir).Path
-$controls = if ($Control -eq 'both') { @('edit', 'richedit') } else { @($Control) }
+$controls = if ($Control -eq 'all') { @('edit', 'richedit', 'password') } else { @($Control) }
 $failed = $false
 try {
     foreach ($c in $controls) {
@@ -60,9 +64,15 @@ try {
             # that a child may still hold.
             $out = Join-Path $h 'out.txt'
             $err = Join-Path $h 'err.txt'
+            # Emacs cannot be killed from inside an AppContainer.
+            $cases = if ($c -eq 'password') { @('e2e-password-cases.txt') }
+                     elseif ($AppContainer) { @('e2e-cases.txt') }
+                     else { @('e2e-cases.txt', 'e2e-tsf-cases.txt') }
+            $harnessArgs = @('test') + @($cases | ForEach-Object { "`"$(Join-Path $Root "tests\fixtures\$_")`"" }) +
+                @('--control', $c, '--gap', $Gap)
+            if ($AppContainer) { $harnessArgs = @('--appcontainer') + $harnessArgs }
             $p = Start-Process -FilePath (Join-Path $release 'ddskk-ime-tsf-harness.exe') -NoNewWindow -Wait -PassThru `
-                -ArgumentList @('test', "`"$(Join-Path $Root 'tests\fixtures\e2e-cases.txt')`"",
-                                '--control', $c, '--gap', $Gap) `
+                -ArgumentList $harnessArgs `
                 -RedirectStandardOutput $out -RedirectStandardError $err
             Get-Content $out -Encoding UTF8
             Get-Content $err -Encoding UTF8

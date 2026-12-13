@@ -1,0 +1,9 @@
+# Cases only the TSF test can run (tests\run-tsf-test.ps1, after
+# e2e-cases.txt). <kill-emacs> kills the Emacs server between keys.
+# When Emacs stops, the key that finds it gone is lost (whether Emacs
+# handled it is unknown) and the composition is cancelled; ASCII input
+# goes on without Emacs; the next C-j starts Emacs again.
+C-j a C-l <kill-emacs> xyz	document: "あxyz"  preedit: ""
+C-j a <kill-emacs> b	document: "あ"  preedit: ""
+C-j Kani <kill-emacs> SPC	document: ""  preedit: ""
+C-j a <kill-emacs> b C-j KiNInaru	document: "あ気になる"  preedit: ""

@@ -10,6 +10,20 @@ Rustの型は crates/protocol、Elispの実装は lisp/ddskk-server.el。
 - 1接続につき同時に未完了の要求は1つ。応答は要求と同じ =id= を持つ。
 - 全メッセージに ="v": 1= を付ける。違う版は =bad_version= で拒否する。
 
+** Windows の IME（launcher のパイプ）
+TSF の DLL は Emacs に直接つながず、launcher（ddskk-ime-server.exe）の名前付きパイプ
+=\\.\pipe\ddskk-ime-<ユーザーSID>-<セッションID>= を使う（環境変数 =DDSKK_IME_PIPE= で上書き、テスト用）。
+AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続も、%LOCALAPPDATA% のファイルの読み込みもできないため。
+- パイプはユーザー本人と SYSTEM に全権限、すべての AppContainer（ALL APPLICATION PACKAGES と
+  ALL RESTRICTED APPLICATION PACKAGES）に読み書きだけ（インスタンス作成は不可）を許し、整合性レベルは Low。
+  リモートの接続は拒否する。launcher は最初のインスタンスを FILE_FLAG_FIRST_PIPE_INSTANCE で作り、二重起動を防ぐ。
+- 接続したクライアントは最初に1行 =start= か =probe= を送る。launcher は Emacs が動いていなければ
+  =start= のときだけ起動し、トークンで =hello= を済ませて =ready= を返す。=probe= で Emacs がなければ =none= を返して切断する。
+- =ready= の後は上のとおりの JSON Lines。launcher は要求1行を Emacs へ、応答1行をクライアントへ中継する。
+  クライアントは =hello= を送らない。
+- クライアントは SECURITY_IDENTIFICATION で開く（launcher はクライアントになりすませない）。
+- launcher は従来どおり %LOCALAPPDATA%\ddskk-ime\server.json（ポート・トークン・pid）も書く（テスト・ツール用）。
+
 * 認証
 最初の要求は =hello= でなければならない。共有秘密（トークン、32文字以上）は起動側が安全な乱数で作り、環境変数 =DDSKK_IME_TOKEN= でEmacsに渡す。Emacsは読んだ後この環境変数を消す。不一致・hello以外の要求は =unauthorized= を返して切断する。
 

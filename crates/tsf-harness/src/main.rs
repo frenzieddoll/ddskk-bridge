@@ -2,12 +2,12 @@
 //! the way an application sees it.
 //!
 //! ```text
-//! ddskk-ime-tsf-harness test CASES [--control edit|richedit] [--gap MS]
-//! ddskk-ime-tsf-harness bench [--rounds N] [--gap MS] [--control edit|richedit] [KEYS...]
+//! ddskk-ime-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]
+//! ddskk-ime-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [KEYS...]
 //! ```
 //!
 //! It opens a window with a text control (EDIT, which uses TSF through
-//! CUAS, or RichEdit, which uses TSF itself), makes the installed DDSKK
+//! CUAS, RichEdit, which uses TSF itself, or a password EDIT), makes the installed DDSKK
 //! IME its input method (for this process only), and types into itself
 //! with SendInput.
 //!
@@ -31,6 +31,9 @@
 //! and start a separate Emacs there, so the user's own dictionary is not
 //! touched.
 //!
+//! With `--appcontainer` it runs itself again inside an AppContainer
+//! without capabilities, as a sandboxed application.
+//!
 //! Keys go to whichever window has the focus: the window stays on top,
 //! and the run stops if another window becomes the foreground window.
 
@@ -38,6 +41,8 @@
 #[cfg_attr(not(windows), allow(dead_code))]
 mod cases;
 
+#[cfg(windows)]
+mod appcontainer;
 #[cfg(windows)]
 mod bench;
 #[cfg(windows)]
@@ -47,7 +52,17 @@ mod test;
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().map(String::as_str) == Some("--appcontainer") {
+        args.next();
+        return match appcontainer::run(args.collect()) {
+            Ok(code) => std::process::ExitCode::from(u8::try_from(code).unwrap_or(1)),
+            Err(message) => {
+                eprintln!("ddskk-ime-tsf-harness: {message}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
     let result = match args.next().as_deref() {
         Some("test") => test::main(args),
         Some("bench") => bench::main(args),
@@ -61,8 +76,8 @@ fn main() -> std::process::ExitCode {
                 eprintln!("ddskk-ime-tsf-harness: {message}");
             }
             eprintln!(
-                "usage: ddskk-ime-tsf-harness test CASES [--control edit|richedit] [--gap MS]\n       \
-                 ddskk-ime-tsf-harness bench [--rounds N] [--gap MS] [--control edit|richedit] [KEYS...]"
+                "usage: ddskk-ime-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]\n       \
+                 ddskk-ime-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [KEYS...]"
             );
             std::process::ExitCode::from(2)
         }

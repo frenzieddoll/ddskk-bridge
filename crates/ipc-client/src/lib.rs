@@ -7,6 +7,8 @@
 //! contexts instead of resending.
 
 pub mod discovery;
+#[cfg(windows)]
+pub mod pipe;
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -58,9 +60,23 @@ impl From<DecodeError> for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// A byte stream to the server whose reads and writes give up after a
+/// timeout (`io::ErrorKind::TimedOut` or `WouldBlock`).
+pub trait Transport: Read + Write {
+    fn set_timeout(&mut self, timeout: Duration) -> io::Result<()>;
+}
+
+impl Transport for TcpStream {
+    fn set_timeout(&mut self, timeout: Duration) -> io::Result<()> {
+        self.set_read_timeout(Some(timeout))?;
+        self.set_write_timeout(Some(timeout))
+    }
+}
+
 pub struct Client {
-    reader: BufReader<TcpStream>,
-    writer: TcpStream,
+    /// Requests are written through `get_mut`: one request in flight, so
+    /// the buffer never holds a reply when writing.
+    stream: BufReader<Box<dyn Transport>>,
     next_id: u64,
     broken: bool,
 }
@@ -70,28 +86,30 @@ impl Client {
     pub fn connect(addr: SocketAddr, token: &str, deadline: Duration) -> Result<Client> {
         let stream = TcpStream::connect_timeout(&addr, deadline).map_err(Error::Io)?;
         stream.set_nodelay(true).map_err(Error::Io)?;
-        let writer = stream.try_clone().map_err(Error::Io)?;
-        let mut client = Client {
-            reader: BufReader::new(stream),
-            writer,
-            next_id: 1,
-            broken: false,
-        };
-        client.set_deadline(deadline)?;
+        let mut client = Client::over(Box::new(stream), deadline)?;
         client.call(RequestBody::Hello {
             token: token.to_owned(),
         })?;
         Ok(client)
     }
 
+    /// A client over a stream that is already authenticated (the
+    /// launcher's pipe, see [`pipe`]).
+    pub fn over(stream: Box<dyn Transport>, deadline: Duration) -> Result<Client> {
+        let mut client = Client {
+            stream: BufReader::new(stream),
+            next_id: 1,
+            broken: false,
+        };
+        client.set_deadline(deadline)?;
+        Ok(client)
+    }
+
     /// Set how long each call may wait for its reply.
     pub fn set_deadline(&mut self, deadline: Duration) -> Result<()> {
-        self.writer
-            .set_write_timeout(Some(deadline))
-            .map_err(Error::Io)?;
-        self.reader
-            .get_ref()
-            .set_read_timeout(Some(deadline))
+        self.stream
+            .get_mut()
+            .set_timeout(deadline)
             .map_err(Error::Io)
     }
 
@@ -138,7 +156,9 @@ impl Client {
             id,
             body,
         });
-        self.writer.write_all(&line).map_err(io_error)?;
+        let stream = self.stream.get_mut();
+        stream.write_all(&line).map_err(io_error)?;
+        stream.flush().map_err(io_error)?;
         let reply = self.read_line()?;
         let response = decode_response(&reply)?;
         // Error replies to unparsable input carry no id; ours always parse.
@@ -154,7 +174,7 @@ impl Client {
     fn read_line(&mut self) -> Result<Vec<u8>> {
         let mut line = Vec::new();
         let limit = MAX_LINE_BYTES as u64 + 1;
-        let n = (&mut self.reader)
+        let n = (&mut self.stream)
             .take(limit)
             .read_until(b'\n', &mut line)
             .map_err(io_error)?;

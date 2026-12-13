@@ -516,7 +516,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 - [X] TSFコンテキストとEmacsセッションを対応付ける（テキストサービス＝UIスレッドごとに1接続・1コンテキスト。モードはEmacs側で全体に1つなので、文書の切り替えはフォーカス変更で表す）。
 - [X] C-j/C-l切替、C-g取消、キー消費判定、Composition（▽▼表示含む）、Commitを実装する（メモ帳とBraveで入力を確認。未確定文字列の下線は、EmacsのDDSKKにないので付けない。IMEが選ばれている間、C-jとC-lはアプリに渡さない：日本語中のC-j、ASCII中のC-l、Emacs未起動時も何もしない。BraveのC-l（URLバー）で確認）。
 判明した点: アプリは読み込んだDLLを終了まで使い続け、Braveはウィンドウを閉じても裏で動き続ける。入れ直し後に古い版のままのアプリはinstaller/install.ps1が一覧表示する。
-- [X] 全体で1つのモード、ASCII開始、Emacsの遅延起動を実装する（launcher ddskk-ime-server.exe がログオン時に常駐し、最初のC-jで名前付きイベントを受けてEmacsを起動する。接続先は %LOCALAPPDATA%\ddskk-ime\server.json）。
+- [X] 全体で1つのモード、ASCII開始、Emacsの遅延起動を実装する（launcher ddskk-ime-server.exe がログオン時に常駐し、最初のC-jでEmacsを起動する。当初は名前付きイベントと %LOCALAPPDATA%\ddskk-ime\server.json だったが、AppContainer対応のためPhase 7でlauncherの名前付きパイプに変更）。
 - [X] 候補一覧をWindowsの候補ウィンドウで表示する（実機で表示を確認。文字はWindowsのメッセージ用フォントの1.5倍（panel.rs の FONT_SCALE_PERCENT）。DDSKKの候補一覧の待ち（read-event）をエンジンが引き継ぎ、1ページ分をshow_candidatesで返す。選択キー・SPC（次ページ）・x（前ページ／一覧の前へ）・C-g（▽へ）はDDSKKと同じ。候補が尽きた後の辞書登録は未対応で、従来どおり取消す。ウィンドウは未確定文字列の下に縦一列で「A:寛治」と残り数を出し、フォーカスを取らない）。
 - [X] タスクバーの入力モード表示（あ / ア / A）を実装する（GUID_LBI_INPUTMODEの言語バー項目。アイコンは文字から描画し、タスクバーの明暗に合わせる。実機で表示を確認）。
 - [X] emacs.exeではIMEを無効にする（実機で確認：EmacsではEmacs自身のDDSKKが動く）。
@@ -551,11 +551,14 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 
 ** TODO Phase 7: 性能・配布・セキュリティ
 - [X] ベンチマークを作成し、p50/p95/p99、メモリ、CPUを記録する（ddskk-cli --bench と tests\run-bench.ps1。結果は「性能目標」。TSF反映を含む時間とDLLのメモリは未計測）。
-- [ ] Named PipeとAppContainerの対応可能性を検証する。
+- [X] Named PipeとAppContainerの対応可能性を検証する（2026-12-13。AppContainer内ではIMEがまったく働かないことをテストで再現：127.0.0.1へ接続できず、server.jsonも名前付きイベントも見えない。launcherが名前付きパイプ（ユーザーとAppContainerに開いたDACL、整合性Low）を持ち、Emacsへの認証と中継を行う形に変更。DLLはパイプだけを使う。AppContainer内のEDIT・RichEdit・パスワード欄でテストが通る。遅延はTCP直結と同等（エンジン応答p50 0.64 ms）。仕様は protocol/specification.org）。
+  判明した点: AppContainerのプロセスでは、WindowsがTEMPをそのAppContainerのフォルダーへ置き換える。ハーネスのトレースは、AppContainerに書き込みを許し整合性をLowにしたユーザープロファイル下のフォルダーに書く（R:のRAMディスクはAppContainerから見えなかった）。
+  未対応: 別ユーザーが先に同名のパイプを作る（なりすまし）対策は、パイプ名にユーザーSIDを含め、クライアントをSECURITY_IDENTIFICATIONで開くところまで。
 - [ ] 保護入力欄、アクセス権限、COM寿命、IPCエラーのテストを整備する。
   - [X] TSF を通した結合テストを自動化する（2026-12-13。tests\run-tsf-test.ps1 と ddskk-ime-tsf-harness test。テスト用のウィンドウ（EDIT と RichEdit）が SendInput で自分に打ち込み、本文はコントロールの文字列、未確定・候補一覧・登録欄は DLL のトレース（適用した操作の JSON）から CLI と同じ1行にして比べる。ケースは tests/fixtures/e2e-cases.txt で CLI のテストと共通）。
     判明した点: ①TSF は登録済みの DLL を直接読み込み、COM のクラステーブル（CoRegisterClassObject）を見ないので、テストにはトレース入りのビルドのインストールが要る（-Install で UAC 付きで行う）。②修飾キーとキーを1回の SendInput でまとめて送ると、AutoHotkey のフックを通るときに修飾キーが抜けることがある。間を空けて送る。③AutoHotkey の C-g→ESC は、注入した Ctrl が押されたまま Ctrl+Esc（スタート・検索）になるので、テストのリセットは ESC で行う。④1つの Emacs で全ケースを流すので、学習するケースは後ろに置く。
-  - [ ] 保護入力欄（パスワード欄）、IPC エラー（Emacs 停止）、COM 寿命のケースを足す。
+  - [X] 保護入力欄（パスワード欄）、IPC エラー（Emacs 停止）のケースを足す（2026-12-13。パスワード欄（ES_PASSWORD）ではTSFがIMEにキーを1つも渡さず、パスワードがEmacsへ届かないことを確認（tests/fixtures/e2e-password-cases.txt）。Emacs停止は tests/fixtures/e2e-tsf-cases.txt の <kill-emacs>：止まった直後のキーは1つ失われ（Emacsが処理したか分からないため）未確定は取り消される、ASCII入力は続けられる、次のC-jでEmacsが起動し直る）。
+  - [ ] COM 寿命（アプリ終了・IME切替の繰り返し）のケースを足す。
 - [ ] ランチャー（遅延起動・単一起動・再起動）、登録解除、アンインストーラーを作成する。
 - [ ] x86/ARM64の必要性を評価し、対応する場合は各バイナリでテストする。
 - [ ] 配布用の専用Emacsを用意する（2026-12-13の方針）。DDSKKサーバーとして不要なGUIやElispライブラリを落として軽くする。利用者がEmacsを別途入れなくてよい形にする。

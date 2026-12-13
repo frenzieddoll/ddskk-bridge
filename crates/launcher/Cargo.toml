@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 ddskk-ime-ipc-client.workspace = true
+ddskk-ime-protocol.workspace = true
 getrandom.workspace = true
 
 [target.'cfg(windows)'.dependencies.windows]
@@ -19,6 +20,9 @@ version = "0.101"
 features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
     "Win32_System_JobObjects",
+    "Win32_System_Pipes",
     "Win32_System_Threading",
 ]

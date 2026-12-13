@@ -4,8 +4,9 @@ use std::cell::RefCell;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use ddskk_ime_ipc_client::discovery;
 use ddskk_ime_protocol::Effect;
-use windows::Win32::Foundation::{HMODULE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HMODULE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{DEFAULT_GUI_FONT, GetStockObject};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, LoadLibraryW};
@@ -14,7 +15,10 @@ use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerforma
 use windows::Win32::System::ProcessStatus::{
     EnumProcessModules, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
-use windows::Win32::System::Threading::GetCurrentProcess;
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+    WaitForSingleObject,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
     KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, SetFocus, VIRTUAL_KEY, VK_BACK,
@@ -28,13 +32,13 @@ use windows::Win32::UI::TextServices::{
     TF_PROFILETYPE_INPUTPROCESSOR, TF_PROFILETYPE_KEYBOARDLAYOUT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, ES_AUTOVSCROLL, ES_MULTILINE,
-    GetClassNameW, GetClientRect, GetForegroundWindow, GetMessageW, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, HMENU, MSG, MoveWindow, PostMessageW,
-    PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW, SetForegroundWindow, SetWindowTextW,
-    ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_DESTROY, WM_PAINT,
-    WM_SETFONT, WM_SIZE, WM_USER, WNDCLASSW, WS_CHILD, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
-    WS_VISIBLE, WS_VSCROLL,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL,
+    ES_AUTOVSCROLL, ES_MULTILINE, ES_PASSWORD, GetClassNameW, GetClientRect, GetForegroundWindow,
+    GetMessageW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, HMENU, MSG,
+    MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW,
+    SetForegroundWindow, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_APP, WM_DESTROY, WM_PAINT, WM_SETFONT, WM_SIZE, WM_USER, WNDCLASSW, WS_CHILD,
+    WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 use windows_core::{GUID, PCWSTR, w};
 
@@ -162,6 +166,36 @@ pub fn parse_keys(keys: &str) -> Result<Vec<Stroke>, String> {
     Ok(strokes)
 }
 
+/// The text control the keys are typed into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    /// EDIT: TSF through CUAS (the IMM32 emulation).
+    Edit,
+    /// RICHEDIT50W: TSF itself.
+    RichEdit,
+    /// A single-line EDIT with ES_PASSWORD.
+    Password,
+}
+
+impl Control {
+    pub fn parse(name: &str) -> Result<Control, String> {
+        match name {
+            "edit" => Ok(Control::Edit),
+            "richedit" => Ok(Control::RichEdit),
+            "password" => Ok(Control::Password),
+            other => Err(format!("--control {other}: edit, richedit or password")),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Control::Edit => "EDIT",
+            Control::RichEdit => "RichEdit (RICHEDIT50W)",
+            Control::Password => "password EDIT (ES_PASSWORD)",
+        }
+    }
+}
+
 /// What the driver thread does, in order.
 pub enum Step {
     /// Type the key, then wait.
@@ -171,6 +205,9 @@ pub enum Step {
     /// Empty the control.
     Clear,
     Pause(Duration),
+    /// Kill the Emacs server named by the discovery file (tests of a
+    /// server that stopped).
+    KillEmacs,
 }
 
 pub fn qpc() -> i64 {
@@ -393,7 +430,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     }
 }
 
-fn create_window(richedit: bool) -> Result<(HWND, HWND), String> {
+fn create_window(kind: Control) -> Result<(HWND, HWND), String> {
     // SAFETY: window creation and calls on this thread's windows.
     unsafe {
         let class = w!("ddskk-ime-tsf-harness");
@@ -418,7 +455,7 @@ fn create_window(richedit: bool) -> Result<(HWND, HWND), String> {
             None,
         )
         .map_err(|e| format!("CreateWindowEx: {e}"))?;
-        let control_class: PCWSTR = if richedit {
+        let control_class: PCWSTR = if kind == Control::RichEdit {
             LoadLibraryW(w!("Msftedit.dll")).map_err(|e| format!("Msftedit.dll: {e}"))?;
             w!("RICHEDIT50W")
         } else {
@@ -426,8 +463,11 @@ fn create_window(richedit: bool) -> Result<(HWND, HWND), String> {
         };
         let style = WS_CHILD
             | WS_VISIBLE
-            | WS_VSCROLL
-            | WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL) as u32);
+            | if kind == Control::Password {
+                WINDOW_STYLE((ES_PASSWORD | ES_AUTOHSCROLL) as u32)
+            } else {
+                WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL) as u32)
+            };
         let control = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             control_class,
@@ -444,7 +484,7 @@ fn create_window(richedit: bool) -> Result<(HWND, HWND), String> {
         )
         .map_err(|e| format!("CreateWindowEx (control): {e}"))?;
         CONTROL.with(|c| *c.borrow_mut() = control);
-        if richedit {
+        if kind == Control::RichEdit {
             SendMessageW(
                 control,
                 EM_SETEDITSTYLE,
@@ -467,6 +507,23 @@ fn create_window(richedit: bool) -> Result<(HWND, HWND), String> {
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(control));
         Ok((hwnd, control))
+    }
+}
+
+/// Kill the Emacs of the discovery file and wait for it to exit.
+fn kill_emacs() {
+    let Some(info) = discovery::default_path().and_then(|path| discovery::ServerInfo::read(&path))
+    else {
+        eprintln!("ddskk-ime-tsf-harness: <kill-emacs>: no discovery file");
+        return;
+    };
+    // SAFETY: plain Win32 calls; the handle is closed before returning.
+    unsafe {
+        if let Ok(process) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, info.pid) {
+            let _ = TerminateProcess(process, 1);
+            let _ = WaitForSingleObject(process, 5000);
+            let _ = CloseHandle(process);
+        }
     }
 }
 
@@ -495,9 +552,11 @@ fn describe_window(hwnd: HWND) -> String {
 
 /// Open the window, switch to DDSKK IME, run `steps` from another thread
 /// and collect what happened.
-pub fn run(richedit: bool, steps: Vec<Step>) -> Result<Run, String> {
-    let trace_path =
-        std::env::temp_dir().join(format!("ddskk-ime-trace-{}.txt", std::process::id()));
+pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
+    let trace_dir = std::env::var_os(crate::appcontainer::TRACE_DIR_ENV)
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let trace_path = trace_dir.join(format!("ddskk-ime-trace-{}.txt", std::process::id()));
     // SAFETY: no other thread yet; the DLL reads it later on this thread.
     unsafe { std::env::set_var("DDSKK_IME_TRACE", &trace_path) };
 
@@ -529,7 +588,7 @@ pub fn run(richedit: bool, steps: Vec<Step>) -> Result<Run, String> {
         (profiles, previous)
     };
 
-    let (hwnd, _control) = create_window(richedit)?;
+    let (hwnd, _control) = create_window(control)?;
     let memory_window = memory();
     // SAFETY: TSF profile call on this (STA) thread.
     unsafe {
@@ -602,6 +661,7 @@ pub fn run(richedit: bool, steps: Vec<Step>) -> Result<Run, String> {
                 Step::Snapshot(id) => post(WM_APP_SNAPSHOT, id),
                 Step::Clear => post(WM_APP_CLEAR, 0),
                 Step::Pause(wait) => std::thread::sleep(wait),
+                Step::KillEmacs => kill_emacs(),
             }
         }
         std::thread::sleep(Duration::from_millis(300));
@@ -638,17 +698,23 @@ pub fn run(richedit: bool, steps: Vec<Step>) -> Result<Run, String> {
             sent.len()
         ));
     }
+    let snapshots = SNAPSHOTS.with(|s| s.take());
     let trace_text = std::fs::read_to_string(&trace_path).map_err(|_| {
+        let writable = std::fs::write(&trace_path, b"").is_ok();
+        let _ = std::fs::remove_file(&trace_path);
+        let typed = snapshots.last().map(|s| s.2.clone()).unwrap_or_default();
         format!(
-            "the DLL wrote no trace (loaded: {:?}): install a build with tracing \
+            "the DLL wrote no trace (loaded: {:?}; {} writable; last text {typed:?}): \
+             install a build with tracing \
              (cargo build --release -p ddskk-ime-tsf; installer\\install.ps1)",
-            ime_modules()
-        )
+            ime_modules(),
+            trace_path.display()
+        ) + if writable { "" } else { " (not writable)" }
     })?;
     let _ = std::fs::remove_file(&trace_path);
     Ok(Run {
         sent,
-        snapshots: SNAPSHOTS.with(|s| s.take()),
+        snapshots,
         redraws: REDRAWS.with(|r| r.take()),
         trace: parse_trace(&trace_text),
         memory_start,

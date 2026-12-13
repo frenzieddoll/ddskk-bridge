@@ -25,12 +25,13 @@ powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 $HOME\.ddskk-ime
 
 TSF を通した結合テスト（Windows）。テスト用のウィンドウが、インストール済みの DDSKK IME で
 tests/fixtures/e2e-cases.txt（CLI のテストと共通）のキーを自分に打ち込み、EDIT と RichEdit の
-両方で結果を確かめる。別の Emacs を一時 HOME で動かすので、普段の個人辞書は使わない。
+両方で結果を確かめる。パスワード欄で IME がキーを受け取らないこと、Emacs が止まったときの動作も確かめる。
+-AppContainer を付けると、テスト用のウィンドウをサンドボックス（AppContainer）の中で動かす。別の Emacs を一時 HOME で動かすので、普段の個人辞書は使わない。
 DLL は計測・テスト用のトレースを書けるビルドである必要があり、-Install を付けるとビルドして
 インストールする（UAC の確認が出る）。実行中の約1分はキーボードとマウスに触れないこと
 （キーはフォーカスのあるウィンドウに届く。テスト用のウィンドウ以外に移ると止まる）。
 #+begin_src powershell
-powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-ime\ddskk [-Install] [-Emacs PATH]
+powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-ime\ddskk [-Install] [-AppContainer] [-Emacs PATH]
 powershell -ExecutionPolicy Bypass -File tests\run-tsf-bench.ps1 $HOME\.ddskk-ime\ddskk $HOME\.ddskk-ime\SKK-JISYO.L   # 遅延の計測
 #+end_src
 

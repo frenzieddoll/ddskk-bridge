@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::host::{self, Memory, Step};
+use crate::host::{self, Control, Memory, Step};
 
 /// Same as `ddskk-cli --bench`.
 const BENCH_KEYS: &str = "C-j Kanji SPC RET watasiha Henkan SPC RET wo Siyou SPC RET \
@@ -12,7 +12,7 @@ const BENCH_KEYS: &str = "C-j Kanji SPC RET watasiha Henkan SPC RET wo Siyou SPC
 pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     let mut rounds = 20usize;
     let mut gap = Duration::from_millis(30);
-    let mut richedit = false;
+    let mut control = Control::Edit;
     let mut keys = Vec::new();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
@@ -23,7 +23,7 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
                     .map_err(|e| format!("--rounds: {e}"))?
             }
             "--gap" => gap = parse_gap(&value("--gap")?)?,
-            "--control" => richedit = parse_control(&value("--control")?)?,
+            "--control" => control = Control::parse(&value("--control")?)?,
             _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
             _ => keys.push(arg),
         }
@@ -51,13 +51,13 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
             steps.push(Step::Key(stroke, wait));
         }
     }
-    let run = host::run(richedit, steps)?;
+    let run = host::run(control, steps)?;
     let ms = host::ms_per_tick();
     let ticks = |t: i64| t as f64 * ms;
 
     println!(
         "control: {}  rounds: {rounds}  keys per round: {per_round}  gap: {} ms",
-        control_name(richedit),
+        control.name(),
         gap.as_millis()
     );
     let trace = &run.trace;
@@ -123,22 +123,6 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     show("after activating DDSKK IME", run.memory_active);
     show("at the end", run.memory_end);
     Ok(true)
-}
-
-pub fn parse_control(name: &str) -> Result<bool, String> {
-    match name {
-        "edit" => Ok(false),
-        "richedit" => Ok(true),
-        other => Err(format!("--control {other}: edit or richedit")),
-    }
-}
-
-pub fn control_name(richedit: bool) -> &'static str {
-    if richedit {
-        "RichEdit (RICHEDIT50W)"
-    } else {
-        "EDIT"
-    }
 }
 
 pub fn parse_gap(ms: &str) -> Result<Duration, String> {

@@ -1,81 +1,294 @@
-//! The resident launcher on Windows: single instance, start requests,
-//! and a job object that ties Emacs's lifetime to the launcher's.
+//! The resident launcher on Windows: the named pipe that the TSF DLL
+//! connects to (see `ddskk_ime_ipc_client::pipe`), starting Emacs on
+//! demand, and a job object that ties Emacs's lifetime to the launcher's.
+//!
+//! The pipe is the IME's only way to Emacs: applications in an
+//! AppContainer may neither connect to 127.0.0.1 nor read the discovery
+//! file, but may open a pipe whose security descriptor lets them in. The
+//! launcher authenticates to Emacs itself and relays the protocol.
+//!
+//! Only one launcher runs per pipe name: the first pipe instance is
+//! created with FILE_FLAG_FIRST_PIPE_INSTANCE.
 //!
 //! The launcher puts itself in the job, so every process it starts is in
 //! it from the first instruction: `emacs.exe` may be a launcher shim
 //! (scoop) whose real Emacs would escape a job assigned after the fact.
 
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::os::windows::io::FromRawHandle;
 use std::process::ExitCode;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, WAIT_OBJECT_0};
+use ddskk_ime_ipc_client::discovery::ServerInfo;
+use ddskk_ime_ipc_client::pipe;
+use ddskk_ime_protocol::{
+    MAX_LINE_BYTES, PROTOCOL_VERSION, Request, RequestBody, decode_response, encode_request,
+};
+use windows::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, LocalFree,
+};
+use windows::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+use windows::Win32::Storage::FileSystem::{
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, PIPE_ACCESS_DUPLEX,
+};
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject,
 };
-use windows::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, GetCurrentProcess, INFINITE, WaitForSingleObject,
+use windows::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+    PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
-use windows::core::w;
+use windows::Win32::System::Threading::GetCurrentProcess;
+use windows::core::HSTRING;
 
-use crate::{Config, report, start_emacs, wait_for_exit};
+use crate::{Config, Running, report, start_emacs, wait_for_exit};
 
-pub fn serve(config: Config) -> ExitCode {
-    // SAFETY: plain Win32 calls with valid arguments. The handles live
-    // until the process exits, which also releases them.
-    unsafe {
-        let _mutex = match CreateMutexW(None, true, w!("Local\\ddskk-ime-server")) {
-            Ok(mutex) if GetLastError() != ERROR_ALREADY_EXISTS => mutex,
-            Ok(_) => return ExitCode::SUCCESS, // another launcher is running
-            Err(e) => {
-                report(&config, &format!("cannot create the mutex: {e}"));
-                return ExitCode::FAILURE;
-            }
-        };
-        let event = match CreateEventW(None, false, false, w!("Local\\ddskk-ime-start")) {
-            Ok(event) => event,
-            Err(e) => {
-                report(&config, &format!("cannot create the start event: {e}"));
-                return ExitCode::FAILURE;
-            }
-        };
-        // Keep the handle open for the launcher's lifetime; closing it
-        // (at exit) kills Emacs.
-        let _job = match kill_on_close_job() {
-            Ok(job) => job,
-            Err(e) => {
-                report(&config, &format!("cannot create the job object: {e}"));
-                return ExitCode::FAILURE;
-            }
-        };
-        // A file left by a crash describes a server that is gone.
-        let _ = std::fs::remove_file(&config.discovery);
-        let config = Arc::new(config);
-        let running = Arc::new(AtomicBool::new(false));
-        loop {
-            if WaitForSingleObject(event, INFINITE) != WAIT_OBJECT_0 {
-                report(&config, "waiting for the start event failed");
-                return ExitCode::FAILURE;
-            }
-            if running.load(Ordering::SeqCst) {
-                continue;
-            }
-            match start_emacs(&config) {
-                Ok(emacs) => {
-                    running.store(true, Ordering::SeqCst);
-                    let (config, running) = (Arc::clone(&config), Arc::clone(&running));
-                    thread::spawn(move || {
-                        wait_for_exit(&config, emacs);
-                        running.store(false, Ordering::SeqCst);
-                    });
+/// How long the relay waits for Emacs to answer a request. The client
+/// gives up much earlier; this only frees the relay of a hung Emacs.
+const RELAY_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// FILE_GENERIC_READ | FILE_WRITE_DATA: enough to use the pipe, not to
+/// create instances of it (FILE_APPEND_DATA), so no client can pose as
+/// the launcher.
+const CLIENT_ACCESS: u32 = 0x0012_008B;
+
+/// Emacs as the launcher knows it.
+struct Emacs {
+    config: Config,
+    /// The running server; also held while starting one, so that
+    /// concurrent clients wait for it instead of starting another.
+    info: Mutex<Option<ServerInfo>>,
+}
+
+impl Emacs {
+    /// The running server; with `start`, start it if there is none.
+    fn server(self: &Arc<Self>, start: bool) -> Option<ServerInfo> {
+        let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
+        if info.is_none() && start {
+            match start_emacs(&self.config) {
+                Ok(running) => {
+                    *info = Some(running.info.clone());
+                    let emacs = Arc::clone(self);
+                    thread::spawn(move || emacs.watch(running));
                 }
-                Err(e) => report(&config, &e),
+                Err(e) => report(&self.config, &e),
             }
         }
+        info.clone()
     }
+
+    fn watch(&self, running: Running) {
+        let pid = running.info.pid;
+        wait_for_exit(&self.config, running);
+        let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
+        if info.as_ref().is_some_and(|i| i.pid == pid) {
+            *info = None;
+        }
+    }
+}
+
+/// Serve the pipe; start Emacs when a client asks. `foreground`: also
+/// start it now (tests).
+pub fn serve(config: Config, foreground: bool) -> ExitCode {
+    let name = match pipe::default_name() {
+        Ok(name) => name,
+        Err(e) => {
+            report(&config, &format!("cannot name the pipe: {e}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let first = match create_instance(&name, true) {
+        Ok(handle) => handle,
+        // Another launcher owns the pipe.
+        Err(e) if e.code() == ERROR_ACCESS_DENIED.to_hresult() => {
+            return if foreground {
+                report(&config, &format!("{name} is already served"));
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            };
+        }
+        Err(e) => {
+            report(&config, &format!("cannot create {name}: {e}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    // Keep the handle open for the launcher's lifetime; closing it (at
+    // exit) kills Emacs.
+    // SAFETY: see kill_on_close_job.
+    let _job = match unsafe { kill_on_close_job() } {
+        Ok(job) => job,
+        Err(e) => {
+            report(&config, &format!("cannot create the job object: {e}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    // A file left by a crash describes a server that is gone.
+    let _ = std::fs::remove_file(&config.discovery);
+    let emacs = Arc::new(Emacs {
+        config,
+        info: Mutex::new(None),
+    });
+    if foreground {
+        match emacs.server(true) {
+            Some(info) => eprintln!("Emacs server on {} (pid {})", info.addr(), info.pid),
+            None => return ExitCode::FAILURE,
+        }
+    }
+
+    let mut instance = first;
+    loop {
+        // SAFETY: `instance` is a pipe instance we created; blocking wait
+        // for a client.
+        let connected = match unsafe { ConnectNamedPipe(instance, None) } {
+            Ok(()) => true,
+            Err(e) => e.code() == ERROR_PIPE_CONNECTED.to_hresult(),
+        };
+        if connected {
+            // SAFETY: the File takes ownership of the instance handle.
+            let pipe = unsafe { File::from_raw_handle(instance.0) };
+            let emacs = Arc::clone(&emacs);
+            thread::spawn(move || {
+                if let Err(e) = relay(&emacs, pipe) {
+                    report(&emacs.config, &format!("client: {e}"));
+                }
+            });
+        } else {
+            // SAFETY: the failed instance is ours to close.
+            drop(unsafe { File::from_raw_handle(instance.0) });
+        }
+        instance = match create_instance(&name, false) {
+            Ok(handle) => handle,
+            Err(e) => {
+                report(&emacs.config, &format!("cannot create {name}: {e}"));
+                return ExitCode::FAILURE;
+            }
+        };
+    }
+}
+
+/// A new instance of the pipe, open to this user and to this user's
+/// AppContainer processes (also the "less privileged" ones), at low
+/// integrity so that AppContainers may write to it.
+fn create_instance(name: &str, first: bool) -> windows::core::Result<HANDLE> {
+    let user = pipe::user_sid().map_err(|e| {
+        windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string())
+    })?;
+    let sddl = format!(
+        "D:P(A;;GA;;;SY)(A;;GA;;;{user})(A;;{CLIENT_ACCESS:#x};;;AC)\
+         (A;;{CLIENT_ACCESS:#x};;;S-1-15-2-2)S:(ML;;NW;;;LW)"
+    );
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `sd` receives a LocalAlloc'd descriptor, freed below after
+    // CreateNamedPipeW copied it.
+    unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            &HSTRING::from(sddl),
+            SDDL_REVISION_1,
+            &mut sd,
+            None,
+        )?;
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: sd.0,
+            bInheritHandle: false.into(),
+        };
+        let mut open_mode = PIPE_ACCESS_DUPLEX;
+        if first {
+            open_mode |= FILE_FLAGS_AND_ATTRIBUTES(FILE_FLAG_FIRST_PIPE_INSTANCE.0);
+        }
+        let handle = CreateNamedPipeW(
+            &HSTRING::from(name),
+            open_mode,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            PIPE_UNLIMITED_INSTANCES,
+            64 * 1024,
+            64 * 1024,
+            0,
+            Some(&attributes),
+        );
+        let _ = LocalFree(Some(HLOCAL(sd.0)));
+        if handle.is_invalid() {
+            return Err(windows::core::Error::from_thread());
+        }
+        Ok(handle)
+    }
+}
+
+/// Serve one client: the `start`/`probe` line, then relay requests.
+fn relay(emacs: &Arc<Emacs>, pipe: File) -> Result<(), String> {
+    let mut pipe_in = BufReader::new(&pipe);
+    let mut pipe_out = &pipe;
+    let mut request = String::new();
+    pipe_in
+        .by_ref()
+        .take(64)
+        .read_line(&mut request)
+        .map_err(|e| e.to_string())?;
+    let start = match request.trim_end() {
+        pipe::START => true,
+        pipe::PROBE => false,
+        other => return Err(format!("unknown request {other:?}")),
+    };
+    let Some(info) = emacs.server(start) else {
+        let _ = writeln!(pipe_out, "{}", pipe::NONE);
+        return Ok(());
+    };
+    let tcp = TcpStream::connect_timeout(&info.addr(), Duration::from_secs(3))
+        .map_err(|e| format!("cannot connect to Emacs: {e}"))?;
+    tcp.set_nodelay(true).map_err(|e| e.to_string())?;
+    tcp.set_read_timeout(Some(RELAY_TIMEOUT))
+        .map_err(|e| e.to_string())?;
+    let mut tcp_in = BufReader::new(&tcp);
+    let mut tcp_out = &tcp;
+    // Authenticate on the client's behalf.
+    tcp_out
+        .write_all(&encode_request(&Request {
+            v: PROTOCOL_VERSION,
+            id: 0,
+            body: RequestBody::Hello { token: info.token },
+        }))
+        .map_err(|e| e.to_string())?;
+    let line = read_line(&mut tcp_in)?.ok_or("Emacs closed the connection")?;
+    let hello = decode_response(&line).map_err(|e| e.to_string())?;
+    if !hello.ok {
+        return Err(format!("Emacs refused hello: {:?}", hello.error));
+    }
+    writeln!(pipe_out, "{}", pipe::READY).map_err(|e| e.to_string())?;
+
+    // One request in flight: a line from the client, then Emacs's reply.
+    while let Some(line) = read_line(&mut pipe_in)? {
+        tcp_out.write_all(&line).map_err(|e| e.to_string())?;
+        let Some(reply) = read_line(&mut tcp_in)? else {
+            break;
+        };
+        pipe_out.write_all(&reply).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// One line with its newline; `None` at the end of the stream.
+fn read_line(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>, String> {
+    let mut line = Vec::new();
+    let limit = MAX_LINE_BYTES as u64 + 1;
+    reader
+        .take(limit)
+        .read_until(b'\n', &mut line)
+        .map_err(|e| e.to_string())?;
+    if line.last() != Some(&b'\n') {
+        // End of stream, or a line too long to be the protocol's.
+        return Ok(None);
+    }
+    Ok(Some(line))
 }
 
 /// A job containing this process whose processes are killed when its
