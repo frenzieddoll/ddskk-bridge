@@ -454,6 +454,7 @@ mod tests {
             effects: Vec::new(),
             warning: None,
             frontend: None,
+            merge: None,
         }
     }
 

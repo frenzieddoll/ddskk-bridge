@@ -15,4 +15,5 @@ HOME=$home emacs -Q --batch \
   -l "$root/tests/ddskk-ime-init-test.el" \
   -l "$root/tests/ddskk-engine-test.el" \
   -l "$root/tests/ddskk-server-test.el" \
+  -l "$root/tests/ddskk-ime-jisyo-test.el" \
   -f ert-run-tests-batch-and-exit

@@ -125,6 +125,40 @@ For `emacs --batch'.  Prints the port to standard error."
 
 (advice-add 'skk-update-jisyo :after #'ddskk-server--schedule-save)
 
+;;;; Merging a dictionary into the personal dictionary
+;;
+;; ddskk-ime-server.exe --merge-jisyo FILE が送る。要求はトークンも持つ:
+;; launcher の名前付きパイプ経由のクライアント（AppContainer のアプリを含む）は
+;; トークンを知らないので、任意のファイルを個人辞書へ読み込ませることはできない。
+
+(declare-function ddskk-ime-merge-jisyo "ddskk-ime-jisyo")
+
+(defun ddskk-server--ensure-ddskk ()
+  "Start DDSKK (and read the personal settings) if no context did yet."
+  (unless (bound-and-true-p skk-mode-invoked)
+    (ddskk-engine-open "merge")
+    (ddskk-engine-close "merge")))
+
+(defun ddskk-server--merge-jisyo (id req)
+  "Handle a merge_jisyo request REQ with ID."
+  (let ((token (alist-get 'token req))
+        (path (alist-get 'path req)))
+    (cond
+     ((not (and (stringp token) (string= token ddskk-server--token)))
+      (ddskk-server--error-reply id "unauthorized" "merge_jisyo needs the token"))
+     ((not (and (stringp path) (file-name-absolute-p path)))
+      (ddskk-server--error-reply id "bad_request" "merge_jisyo needs an absolute path"))
+     (t
+      (condition-case err
+          (progn
+            (ddskk-server--ensure-ddskk)
+            (let ((result (ddskk-ime-merge-jisyo path)))
+              `((v . ,ddskk-server-protocol-version) (id . ,id) (ok . t)
+                (merge . ((entries . ,(plist-get result :entries))
+                          (candidates . ,(plist-get result :candidates))
+                          (backup . ,(or (plist-get result :backup) :null)))))))
+        (error (ddskk-server--error-reply id "merge_failed" (error-message-string err))))))))
+
 ;;;; Frontend settings
 ;;
 ;; IME の画面（候補一覧・辞書登録）の設定。個人設定（~/.ddskk-ime/user/init）
@@ -357,6 +391,7 @@ the engine still sees it, to commit before the application gets it."
          (eid (and (stringp context) (ddskk-server--engine-id conn context))))
     (pcase op
       ("ping" `((v . ,ddskk-server-protocol-version) (id . ,id) (ok . t)))
+      ("merge_jisyo" (ddskk-server--merge-jisyo id req))
       ((guard (not (stringp context)))
        (ddskk-server--error-reply id "bad_request" "Missing context"))
       ("open"

@@ -49,6 +49,14 @@ pub enum RequestBody {
     Close {
         context: String,
     },
+    /// Merge an SKK dictionary file into the personal dictionary. Carries
+    /// the token again, so that clients of the launcher's pipe (which do
+    /// not know it) cannot ask for it.
+    MergeJisyo {
+        token: String,
+        /// Absolute path of the dictionary to merge.
+        path: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -256,6 +264,21 @@ pub struct Response {
     /// The user's frontend settings, in the reply to `open`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frontend: Option<FrontendSettings>,
+    /// What `merge_jisyo` added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge: Option<MergeResult>,
+}
+
+/// The reply of `merge_jisyo`: how many entries (midashi) and candidates
+/// were added to the personal dictionary, and where the personal
+/// dictionary was backed up first (none if nothing was added or it did
+/// not exist yet).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergeResult {
+    pub entries: u64,
+    pub candidates: u64,
+    #[serde(default)]
+    pub backup: Option<String>,
 }
 
 /// Frontend settings written in the user's DDSKK settings
@@ -448,6 +471,33 @@ mod tests {
         let r: Response =
             serde_json::from_str(r#"{"v":1,"id":2,"ok":true,"frontend":{}}"#).unwrap();
         assert_eq!(r.frontend, Some(FrontendSettings::default()));
+    }
+
+    #[test]
+    fn merge_jisyo_round_trip() {
+        assert_eq!(
+            request(
+                3,
+                RequestBody::MergeJisyo {
+                    token: "t".into(),
+                    path: "C:\\d\\jisyo".into(),
+                }
+            ),
+            r#"{"v":1,"id":3,"op":"merge_jisyo","token":"t","path":"C:\\d\\jisyo"}"#.to_owned()
+                + "\n"
+        );
+        let r = decode_response(
+            br#"{"v":1,"id":3,"ok":true,"merge":{"entries":2,"candidates":5,"backup":null}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            r.merge,
+            Some(MergeResult {
+                entries: 2,
+                candidates: 5,
+                backup: None,
+            })
+        );
     }
 
     #[test]

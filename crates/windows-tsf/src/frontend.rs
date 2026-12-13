@@ -390,6 +390,7 @@ mod tests {
             effects,
             warning: None,
             frontend: None,
+            merge: None,
         }
     }
 
@@ -404,6 +405,7 @@ mod tests {
                 RequestBody::Focus { focused: false, .. } => "blur",
                 RequestBody::Reset { .. } => "reset",
                 RequestBody::Close { .. } => "close",
+                RequestBody::MergeJisyo { .. } => "merge_jisyo",
             };
             self.log.borrow_mut().push(op.into());
             if op == "key" {

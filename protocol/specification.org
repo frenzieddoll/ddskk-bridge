@@ -37,6 +37,12 @@ AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続�
 | focus | context, focused | フォーカスの取得・喪失。喪失は未確定を取消し世代を進める |
 | reset | context | 未確定を取消し世代を進める |
 | close | context | コンテキストを破棄する |
+| merge_jisyo | token, path | 辞書ファイル path（絶対パス）を個人辞書へマージして保存する |
+
+merge_jisyo は hello とは別に token を要る（launcher のパイプ経由のクライアント、つまり AppContainer の
+アプリはトークンを知らないので、任意のファイルを個人辞書へ読み込ませることはできない）。応答は
+="merge":{"entries":N,"candidates":M,"backup":"…"}=（足した見出し・候補の数と、マージ前の個人辞書の
+バックアップ。何も足さなかったときは backup が null）。読めない・辞書でないファイルは =merge_failed=。
 
 context は接続ごとの名前空間。切断すると、その接続のコンテキストはすべて破棄される。
 key の generation が現在の世代と違えば =stale_generation= で拒否する（省略時は検査しない）。
@@ -90,7 +96,7 @@ composing の間、フロントエンドは修飾キー単独以外のすべて�
 候補一覧の間、未確定文字列は DDSKK と同じく =▼= だけになる。一覧の間に届いたキーはすべてエンジンが受け取る（選択キー・SPC・x・C-g 以外は何もしない）。focus 喪失・reset・切断でフロントエンドは一覧も閉じる。
 
 失敗: ="ok": false, "error": {"code": ..., "message": ...}=。
-code: bad_json（切断）, too_long（切断）, bad_request, bad_version, unauthorized（切断）, unknown_op, unknown_context, exists, limit, stale_generation, bad_key, internal。
+code: bad_json（切断）, too_long（切断）, bad_request, bad_version, unauthorized（切断）, unknown_op, unknown_context, exists, limit, stale_generation, bad_key, merge_failed, internal。
 
 * 例
 #+begin_src json

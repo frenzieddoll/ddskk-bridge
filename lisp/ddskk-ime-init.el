@@ -50,9 +50,16 @@
 ;; （skk-jisyo 等の既定値はこの値から決まる）。
 (setq skk-user-directory "~/.ddskk-ime/user")
 
+;; 個人辞書は UTF-8・改行 LF。Windows でも LF にしておくと、Linux の DDSKK や
+;; diff・sort などとそのまま行き来できる（ddskk-ime-jisyo.el でマージもできる）。
+;; CRLF や EUC-JP の個人辞書は、DDSKK が初めて読む直前に utf-8-unix へ
+;; 書き直す（下の `ddskk-ime--normalize-jisyo'）。個人設定でほかの文字コードを
+;; 指定した場合はそれに従い、書き直さない。
+(setq skk-jisyo-code 'utf-8-unix)
+
 ;; 共有辞書（読み取り専用）。通常の Emacs と同じファイルを参照してよい。
-;; SKK-JISYO.L は EUC-JP。skk-jisyo-code（ユーザー辞書に合わせて utf-8 になる）
-;; が使われないよう、ファイルごとに文字コードを指定する。
+;; SKK-JISYO.L は配布元のまま EUC-JP。skk-jisyo-code が使われないよう、
+;; ファイルごとに文字コードを指定する。
 (setq skk-large-jisyo
       (cons (ddskk-ime--installed-or "dict/SKK-JISYO.L" "~/.ddskk-ime/SKK-JISYO.L")
             'euc-jp))
@@ -88,6 +95,26 @@
   (load autoloads nil 'nomessage))
 
 (require 'skk)
+
+(require 'ddskk-ime-jisyo
+         (expand-file-name "ddskk-ime-jisyo"
+                           (file-name-directory (or load-file-name buffer-file-name))))
+
+(defun ddskk-ime--normalize-jisyo (file &rest _)
+  "Before DDSKK first reads the personal dictionary FILE, fix its coding.
+Only for a UTF-8 coding with explicit line ends (the default utf-8-unix):
+a CRLF or EUC-JP file is rewritten, keeping the original as a backup."
+  (let ((path (car-safe file)))
+    (unless path (setq path file))
+    (when (and (stringp path)
+               (string= (expand-file-name path) (expand-file-name (skk-jisyo)))
+               (not (get-buffer (concat " *" (file-name-nondirectory path) "*"))))
+      (let ((code (skk-find-coding-system (if (consp file) (cdr file) (skk-jisyo t)))))
+        (when (and (eq (coding-system-base code) 'utf-8)
+                   (integerp (coding-system-eol-type code)))
+          (ddskk-ime-jisyo-normalize-file (expand-file-name path) code))))))
+
+(advice-add 'skk-get-jisyo-buffer :before #'ddskk-ime--normalize-jisyo)
 
 ;; record（統計）と study（学習）は使わない。どちらも Emacs の終了時
 ;; （kill-emacs-hook）にしか保存されず、常駐 Emacs はランチャーのジョブごと

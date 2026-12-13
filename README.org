@@ -21,6 +21,7 @@ Windows（PowerShell）では次のとおり。Emacs と cargo（MSVC）が PATH
 #+begin_src powershell
 powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1 $HOME\.ddskk-ime\ddskk
 powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 $HOME\.ddskk-ime\ddskk
+powershell -ExecutionPolicy Bypass -File tests\run-merge-test.ps1 $HOME\.ddskk-ime\ddskk   # --merge-jisyo
 #+end_src
 
 TSF を通した結合テスト（Windows）。テスト用のウィンドウが、インストール済みの DDSKK IME で
@@ -88,6 +89,24 @@ DDSKK IME が加わる（現れなければ「キーボードの追加」から�
 DDSKK IME では ASCII 入力から始まり、C-j で日本語入力、C-l で ASCII 入力に戻る。
 不具合が出たら Win+Space で Microsoft IME に戻し、アンインストールする。
 Emacs の出力は =%LOCALAPPDATA%\ddskk-ime\emacs.log= に残る。
+
+** 個人辞書
+個人辞書 =~/.ddskk-ime/user/jisyo= は UTF-8・改行 LF（Linux の DDSKK とそのまま行き来できる形）。
+以前の版が改行 CRLF で書いた辞書や EUC-JP の辞書は、最初に読むときに UTF-8・LF に直す
+（元のファイルは =jisyo.日付-時刻.bak= として残る）。共通辞書 SKK-JISYO.L は配布元のまま EUC-JP で読む。
+
+ほかで育てた個人辞書（Linux の DDSKK の =~/.emacs.d/skk/jisyo= など）は、取り込んで使える:
+#+begin_src powershell
+& "C:\Program Files\ddskk-ime\ddskk-ime-server.exe" --merge-jisyo D:\jisyo-from-linux
+#+end_src
+今の個人辞書の見出し・候補の順はそのまま残し、取り込む辞書にしかない候補・見出しを後ろに足す
+（送りありの =[る/…/]= も送り仮名ごとに同じ）。取り込む辞書は UTF-8 でも EUC-JP でも、改行が CRLF でもよい。
+結果はメッセージボックスで出る（標準出力をリダイレクトしたときはそちら）。何か足したときは、
+取り込む前の個人辞書を =jisyo.日付-時刻.bak= に残す。動いている ddskk-ime が取り込むので、
+個人辞書のファイルを直接置き換えないこと（メモリ上の辞書で上書きされる）。
+
+逆向き（ddskk-ime の個人辞書を通常の Emacs の DDSKK に取り込む）は、=lisp/ddskk-ime-jisyo.el= を読み込んで
+=M-x ddskk-ime-merge-jisyo= を使う。
 
 * ライセンス
 GPL-3.0-or-later。[[file:LICENSE][LICENSE]] を参照。

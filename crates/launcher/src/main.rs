@@ -19,7 +19,12 @@
 //! ```text
 //! ddskk-ime-server               # Windows: wait for requests (default)
 //! ddskk-ime-server --foreground  # start Emacs now (tests; elsewhere: exit when it exits)
+//! ddskk-ime-server --merge-jisyo FILE  # merge FILE into the personal dictionary
 //! ```
+//!
+//! `--merge-jisyo` (see `merge`) prints its result when its standard
+//! output is redirected, and otherwise shows it in a message box (the
+//! launcher has no console).
 //!
 //! Settings (environment variables):
 //! - `DDSKK_IME_EMACS`: Emacs executable. Default: the Emacs installed
@@ -47,6 +52,7 @@ use ddskk_ime_ipc_client::discovery::{self, ServerInfo};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 
+mod merge;
 #[cfg(windows)]
 mod windows_main;
 
@@ -194,6 +200,21 @@ fn report(config: &Config, message: &str) {
     eprintln!("ddskk-ime-server: {message}");
 }
 
+/// Show `text` to the user: on standard output if there is one (it was
+/// redirected), else in a message box on Windows.
+fn tell_user(text: &str, error: bool) {
+    #[cfg(windows)]
+    if !windows_main::has_stdout() {
+        windows_main::message_box(text, error);
+        return;
+    }
+    if error {
+        eprintln!("{text}");
+    } else {
+        println!("{text}");
+    }
+}
+
 fn main() -> ExitCode {
     let config = match Config::resolve() {
         Ok(config) => config,
@@ -202,11 +223,28 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let foreground = match std::env::args().nth(1).as_deref() {
-        None => false,
-        Some("--foreground") => true,
-        Some(arg) => {
-            eprintln!("usage: ddskk-ime-server [--foreground]  (unknown argument {arg})");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let foreground = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => false,
+        ["--foreground"] => true,
+        ["--merge-jisyo", file] => {
+            let file = std::path::Path::new(file);
+            let result = merge::merge_jisyo(&config, file);
+            tell_user(&merge::describe(file, &result), result.is_err());
+            return if result.is_ok() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            };
+        }
+        _ => {
+            tell_user(
+                &format!(
+                    "usage: ddskk-ime-server [--foreground | --merge-jisyo FILE]\n(got: {})",
+                    args.join(" ")
+                ),
+                true,
+            );
             return ExitCode::FAILURE;
         }
     };

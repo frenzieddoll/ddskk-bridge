@@ -73,23 +73,9 @@
 
 ;;;; 辞書の文字コード
 
-(defun my/skk-guess-jisyo-code (&optional file)
-  "Detect the coding system of FILE."
-  (let ((file (or file skk-initial-search-jisyo)))
-    (when (and file (file-readable-p file))
-      (with-temp-buffer
-        (insert-file-contents file nil 0 2048)
-        (if (eq (coding-system-base buffer-file-coding-system)
-                'japanese-iso-8bit)
-            'euc-jp
-          'utf-8)))))
-
-(defun my/skk-ensure-jisyo-code ()
-  "Set the dictionary coding system if necessary."
-  (unless skk-jisyo-code
-    (setq skk-jisyo-code (my/skk-guess-jisyo-code))))
-
-(add-hook 'skk-mode-hook #'my/skk-ensure-jisyo-code)
+;; 個人辞書は ddskk-ime-init.el が utf-8-unix にしている（CRLF や EUC-JP の
+;; 辞書は最初に読むときに直す）。通常の DDSKK のように中身から判別する設定は
+;; 要らない。
 
 ;;;; ローマ字入力の正規化
 

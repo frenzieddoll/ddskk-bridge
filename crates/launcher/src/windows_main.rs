@@ -341,3 +341,32 @@ unsafe fn kill_on_close_job() -> windows::core::Result<HANDLE> {
         Ok(job)
     }
 }
+
+/// Whether standard output leads somewhere (a file or pipe the parent
+/// gave us; the launcher is a GUI program, so there is no console).
+pub fn has_stdout() -> bool {
+    use windows::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
+    // SAFETY: GetStdHandle only reads the process parameters.
+    matches!(unsafe { GetStdHandle(STD_OUTPUT_HANDLE) }, Ok(h) if !h.is_invalid() && !h.0.is_null())
+}
+
+/// Show `text` in a message box and wait for the user to close it.
+pub fn message_box(text: &str, error: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MessageBoxW,
+    };
+    let icon = if error {
+        MB_ICONERROR
+    } else {
+        MB_ICONINFORMATION
+    };
+    // SAFETY: both strings outlive the call.
+    unsafe {
+        MessageBoxW(
+            None,
+            &HSTRING::from(text),
+            &HSTRING::from("ddskk-ime"),
+            MB_OK | icon,
+        );
+    }
+}

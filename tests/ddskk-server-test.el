@@ -240,6 +240,60 @@
                (insert-file-contents (skk-jisyo))
                (buffer-string))))))
 
+;; 取り込んだ候補は、そのまま変換に使われる（L 辞書にない見出しで確かめる）。
+(ert-deftest ddskk-server-merge-jisyo ()
+  (let* ((c (ddskk-server-test--connect))
+         (dir (make-temp-file "ddskk-merge" t))
+         (file (expand-file-name "jisyo-from-linux" dir))
+         backup)
+    (unwind-protect
+        (progn
+          (let ((coding-system-for-write 'euc-jp-dos))
+            (write-region (concat ";; okuri-ari entries.\n"
+                                  ";; okuri-nasi entries.\n"
+                                  "ぽけ /歩毛/\n")
+                          nil file nil 'nomsg))
+          (ddskk-server-test--hello c)
+          ;; トークンのない要求（launcher のパイプ経由のクライアント）は断る。
+          (should (equal (alist-get 'code (alist-get 'error
+                                                     (ddskk-server-test--req c :op "merge_jisyo"
+                                                                             :path file)))
+                         "unauthorized"))
+          (should (equal (alist-get 'code (alist-get 'error
+                                                     (ddskk-server-test--req c :op "merge_jisyo"
+                                                                             :token ddskk-server-test--token
+                                                                             :path "relative")))
+                         "bad_request"))
+          (let* ((r (ddskk-server-test--req c :op "merge_jisyo"
+                                            :token ddskk-server-test--token :path file))
+                 (merge (alist-get 'merge r)))
+            (should (alist-get 'ok r))
+            (should (equal (alist-get 'entries merge) 1))
+            (should (equal (alist-get 'candidates merge) 1))
+            (setq backup (alist-get 'backup merge))
+            (should (file-exists-p backup)))
+          (should (string-match-p
+                   "^ぽけ /歩毛/$"
+                   (with-temp-buffer
+                     (let ((coding-system-for-read 'utf-8-unix))
+                       (insert-file-contents (skk-jisyo)))
+                     (buffer-string))))
+          (ddskk-server-test--req c :op "open" :context "a")
+          (should (equal (alist-get 'effects (car (last (ddskk-server-test--type c "a" "C-j Poke SPC"))))
+                         '(((type . "set_preedit") (text . "▼歩毛") (cursor . 3)))))
+          ;; 同じ辞書をもう一度取り込んでも、何も増えない。
+          (let ((merge (alist-get 'merge (ddskk-server-test--req
+                                          c :op "merge_jisyo"
+                                          :token ddskk-server-test--token :path file))))
+            (should (equal (alist-get 'candidates merge) 0))
+            (should-not (alist-get 'backup merge))))
+      (delete-process c)
+      (ddskk-server-stop)
+      (when (and backup (file-exists-p backup))
+        (delete-file backup))
+      (delete-directory dir t)
+      (ddskk-engine-test--forget))))
+
 (ert-deftest ddskk-server-generation ()
   (let ((c (ddskk-server-test--connect)))
     (unwind-protect
