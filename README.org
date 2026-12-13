@@ -10,8 +10,7 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 [[file:protocol/specification.org][protocol/specification.org]] にある。
 
 * 現在の到達点（2026-12-13）
-*版 0.1.0。作者が普段使いしている段階で、正式なリリースはまだない*（GitHub の Releases に setup.exe はない。
-自分でビルドする）。
+*版 0.1.0（最初のリリース）*。setup.exe は [[https://github.com/frenzieddoll/ddskk-bridge/releases][GitHub の Releases]] にある。
 
 できていること:
 - Windows の設定から通常の IME（DDSKK Bridge）として選べ、メモ帳・Brave・Excel・スタートメニューの検索欄
@@ -28,7 +27,7 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 - 性能（Windows 実機・SKK-JISYO.L）: 1 キーの処理は中央値 0.16 ms・p99 0.83 ms（通信と DDSKK）、
   常駐 Emacs の使用メモリ約 47 MB、待機中の CPU はほぼ 0。詳細は計画書の「性能目標」。
 
-残っていること（計画書の Phase 6〜7）: 同梱 Emacs を pdmp で速くするかの判断（リリース後）、正式リリース。
+残っていること（計画書の Phase 7）: 同梱 Emacs を pdmp で速くするかの判断。
 
 * 制約・未対応
 - *対象*: x64 版 Windows 11（作者の環境は Windows 11 Home）。ARM64 版 Windows には対応しない。
@@ -62,8 +61,8 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 
 * 利用者向け
 ** インストール
-setup.exe は今のところ自分でビルドする（下の「開発者向け → setup.exe を作る」）。
-ddskk-bridge-VERSION-setup.exe を実行する（管理者権限が要る）。Emacs、DDSKK、SKK-JISYO.L を同梱しているので、
+[[https://github.com/frenzieddoll/ddskk-bridge/releases][GitHub の Releases]] から ddskk-bridge-VERSION-setup.exe を
+ダウンロードして実行する（自分でビルドするときは下の「開発者向け → setup.exe を作る」）（管理者権限が要る）。Emacs、DDSKK、SKK-JISYO.L を同梱しているので、
 ほかに入れるものはない。=C:\Program Files\ddskk-bridge= に入り、ログオン時に常駐ランチャー
 （ddskk-bridge-server.exe）が起動する。アンインストールは「設定 → アプリ」から。
 使用中だった DLL は次の再起動で消える（上書きもアンインストールも再起動は要らない）。
