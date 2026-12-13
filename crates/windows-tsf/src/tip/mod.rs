@@ -9,6 +9,7 @@ mod langbar;
 mod panel;
 mod register;
 mod service;
+mod trace;
 
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};

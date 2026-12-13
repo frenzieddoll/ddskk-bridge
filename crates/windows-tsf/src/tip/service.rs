@@ -26,6 +26,7 @@ use super::edit::{ApplyOps, CompositionSlot};
 use super::keys::key_event;
 use super::langbar::{ModeButton, as_item};
 use super::panel;
+use super::trace;
 use super::{ApartmentBound, DllRef, guard};
 use crate::frontend::{DocOp, Frontend};
 
@@ -138,11 +139,21 @@ impl TextService_Impl {
     }
 
     fn test_key(&self, wparam: WPARAM, lparam: LPARAM, kind: KeyKind) -> Result<BOOL> {
+        let t0 = trace::now();
         self.flush_terminated()?;
         let key = key_event(wparam, lparam, kind);
         let taken = self.frontend().test_key(&key);
         // Testing may have found a server started elsewhere.
         self.sync_mode();
+        if trace::enabled() {
+            let t1 = trace::now();
+            trace::record(format_args!(
+                "test {:?} {} {} {t0} {t1}",
+                kind,
+                wparam.0 & 0xFF,
+                u8::from(taken)
+            ));
+        }
         Ok(taken.into())
     }
 
@@ -153,11 +164,24 @@ impl TextService_Impl {
         lparam: LPARAM,
         kind: KeyKind,
     ) -> Result<BOOL> {
+        let t0 = trace::now();
         self.flush_terminated()?;
         let key = key_event(wparam, lparam, kind);
         let outcome = self.frontend().key(key);
+        let t1 = trace::now();
         self.sync_mode();
         self.apply(outcome.ops, context.as_ref())?;
+        if trace::enabled() {
+            // t1: the engine answered (IPC); t2: the edit session is done
+            // when TSF ran it synchronously.
+            let t2 = trace::now();
+            trace::record(format_args!(
+                "key {:?} {} {} {t0} {t1} {t2}",
+                kind,
+                wparam.0 & 0xFF,
+                u8::from(outcome.taken)
+            ));
+        }
         Ok(outcome.taken.into())
     }
 }

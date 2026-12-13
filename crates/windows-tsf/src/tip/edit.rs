@@ -17,7 +17,7 @@ use windows::Win32::UI::TextServices::{
 };
 use windows_core::{BOOL, Interface, Result, implement};
 
-use super::{ApartmentBound, guard, panel, wide};
+use super::{ApartmentBound, guard, panel, trace, wide};
 use crate::frontend::DocOp;
 
 /// The composition the text service owns, and the context it lives in.
@@ -63,11 +63,16 @@ impl ApplyOps {
 impl ITfEditSession_Impl for ApplyOps_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
         guard(|| {
+            let t0 = trace::now();
             let inner = &*self.inner;
             for op in &inner.ops {
                 // SAFETY: `ec` is the write cookie TSF passed to this
                 // session; it is valid for the duration of this call.
                 unsafe { inner.apply(ec, op)? };
+            }
+            if trace::enabled() {
+                let t1 = trace::now();
+                trace::record(format_args!("edit {} {t0} {t1}", inner.ops.len()));
             }
             Ok(())
         })
