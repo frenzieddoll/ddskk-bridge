@@ -184,7 +184,7 @@ For `emacs --batch'.  Prints the port to standard error."
 
 ;;;; Frontend settings
 ;;
-;; IME の画面（候補一覧・辞書登録）の設定。個人設定（~/.ddskk-ime/user/init）
+;; IME の画面（候補一覧・辞書登録）の設定。個人設定（~/.ddskk-ime/user/init.el）
 ;; に setq で書く。open の応答で各アプリの IME に渡すので、変えたら常駐
 ;; Emacs を再起動する。
 

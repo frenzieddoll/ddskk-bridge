@@ -75,7 +75,7 @@ modifiers は ctrl / shift / alt。repeat は将来用。Emacs のイベント�
 | warning | interaction-unsupported 等。エンジンが入力を取消したとき |
 | frontend | open の応答だけ。利用者のフロントエンド設定（下記） |
 
-frontend は個人設定（~/.ddskk-ime/user/init）の変数から作る。値のない項目は既定値を使う。
+frontend は個人設定（~/.ddskk-ime/user/init.el）の変数から作る。値のない項目は既定値を使う。
 - =panel_font= 候補一覧・辞書登録のフォント名（ddskk-ime-panel-font）。既定は Windows のメッセージ用フォント
 - =panel_font_percent= 文字の大きさ。Windows のメッセージ用フォントに対する百分率（ddskk-ime-panel-font-percent）。50〜400、既定 150
 

@@ -21,7 +21,7 @@ function New-TestHome([string]$Root, [string]$DdskkDir, [string]$Jisyo = '',
     # romaji rules). No user dictionary yet: the server settings make it.
     New-Item -ItemType Directory -Path (Join-Path $base 'user') | Out-Null
     Copy-Item -LiteralPath (Join-Path $Root 'examples\user-init.el') `
-        -Destination (Join-Path $base 'user\init')
+        -Destination (Join-Path $base 'user\init.el')
     $ddskk = Join-Path $base 'ddskk'
     New-Item -ItemType Directory -Path $ddskk | Out-Null
     Get-ChildItem -LiteralPath $DdskkDir -Force |

@@ -36,8 +36,9 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
   変換中は ESC も C-g として働き、C-f / C-b / C-a / C-e / C-d と矢印キー・Home・End・Delete が
   ▽ の読みの中で DDSKK と同じに動く。何も入力していないときの Emacs 風キー（C-f 等）はアプリに渡す。
 - *DDSKK の機能*: 再変換はない。候補一覧・辞書登録・登録削除の確認以外でミニバッファを使う機能
-  （read-string 等）は、変換を取り消す。辞書登録欄での編集は上のキーと Ctrl+V（貼り付け）。
-- *設定*: 設定画面はない。=~/.ddskk-ime/user/init= を編集し、常駐 Emacs を再起動して反映する。
+  （read-string 等）は、変換を取り消す（文字コード入力 =\= など）。辞書登録欄での編集は上のキーと Ctrl+V（貼り付け）。
+  候補の注釈（=;= の後ろ）は表示しない。S式の候補（プログラム実行変換）・数値変換・abbrev・接頭辞/接尾辞は使える。
+- *設定*: 設定画面はない。=~/.ddskk-ime/user/init.el= を編集し、常駐 Emacs を再起動して反映する。
 - *Emacs の中*: Windows 版 Emacs（emacs.exe）では IME を無効にする（Emacs 自身の DDSKK を使う）。
 - *初回*: 最初の C-j で常駐 Emacs を起動するので、0.5〜1 秒待つ。
 - *setup.exe にはコード署名がない*。実行時に SmartScreen の警告が出る。
@@ -73,12 +74,27 @@ ASCII 入力から始まり、C-j で日本語入力、C-l で ASCII 入力に�
 入力モードは全体で1つで、アプリや入力欄を移っても変わらない。未確定の文字はフォーカスを失うと取り消す。
 
 ** 設定
-個人の設定は =~/.ddskk-ime/user/init= に、通常の DDSKK と同じ書き方で書く（=~= は =%USERPROFILE%=）。
+個人の設定は =~/.ddskk-ime/user/init.el= に、通常の DDSKK と同じ書き方で書く（=~= は =%USERPROFILE%=）。
+DDSKK の =skk-init-file= なので、拡張子のない =init= でも読む（両方あれば =init.el=）。
 例は =C:\Program Files\ddskk-ime\doc\user-init-example.el=（作者の設定）。
 書き換えたら、タスクマネージャーで emacs.exe を終了してから C-j を押すと読み直す。
 候補一覧・辞書登録のフォントと文字の大きさも、ここで =ddskk-ime-panel-font= と
 =ddskk-ime-panel-font-percent= を設定する。
 Emacs の出力は =%LOCALAPPDATA%\ddskk-ime\emacs.log= に残る。
+
+日付・時刻などの S式の候補が欲しいときは、skk-dev/dict の SKK-JISYO.lisp（=きょう=・=あした=・=いま=・
+=#にちご= など）を置いて、init.el で共通辞書より先に引くようにする（SKK-JISYO.L の =きょう= や =today= には
+日付の候補がない）:
+#+begin_src elisp
+(defvar my/skk-lisp-jisyo '("~/.ddskk-ime/SKK-JISYO.lisp" . euc-jp))
+(setq skk-search-prog-list
+      (let (out)
+        (dolist (p skk-search-prog-list (nreverse out))
+          (when (equal p '(skk-search-jisyo-file skk-large-jisyo 10000))
+            (push `(skk-search-jisyo-file ',my/skk-lisp-jisyo 10000) out))
+          (push p out))))
+#+end_src
+=skk-extra-jisyo-file-list= に足すだけでもよいが、そのときは SKK-JISYO.L の候補の後になる。
 
 ** 個人辞書
 個人辞書 =~/.ddskk-ime/user/jisyo= は UTF-8・改行 LF（Linux の DDSKK とそのまま行き来できる形）。

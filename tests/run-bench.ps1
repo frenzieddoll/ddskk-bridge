@@ -33,7 +33,7 @@ try {
     $gcLog = Join-Path $h 'gc.txt'
     $setThreshold = ''
     if ($GcThreshold -gt 0) { $setThreshold = "(setq gc-cons-threshold $GcThreshold)" }
-    Add-Content -LiteralPath (Join-Path $h '.ddskk-ime\user\init') -Encoding ASCII -Value @"
+    Add-Content -LiteralPath (Join-Path $h '.ddskk-ime\user\init.el') -Encoding ASCII -Value @"
 
 ;; Added by tests\run-bench.ps1.
 $setThreshold

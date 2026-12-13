@@ -10,7 +10,7 @@ setup_test_home() {
   # 個人設定は作者の例（テストはそのローマ字規則などを前提にする）。
   # ユーザー辞書はまだないので、サーバーの設定が作る（初回起動）。
   mkdir -p "$home/.ddskk-ime/user"
-  cp "$_root/examples/user-init.el" "$home/.ddskk-ime/user/init"
+  cp "$_root/examples/user-init.el" "$home/.ddskk-ime/user/init.el"
   ln -s "$_ddskk" "$home/.ddskk-ime/ddskk"
   if [ -n "${3:-}" ]; then
     _jisyo=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")

@@ -216,7 +216,7 @@ init.el のうち isearch 用フック、find-file-hook による latin モー�
 
 *** 個人設定の分離（2026-12-13）
 - lisp/ddskk-ime-init.el（配布物）には IME として必要な設定だけを置く：DDSKKと辞書の置き場所、skk-large-jisyo の文字コード、skk-inhibit-ja-dic-search、skk-server-host nil、C-j（基本規則 skk-rom-kana-base-rule-list の skk-kakutei を ddskk-ime-hiragana-set に置き換え。個人設定で skk-rom-kana-rule-list を書き換えても消えない）、C-l、初回の辞書ファイル作成。
-- 個人の設定（上表のローマ字規則・動作・変換タイミング・入力の正規化・skk-initial-search-jisyo）は DDSKK 標準の skk-init-file、つまり ~/.ddskk-ime/user/init に書く。DDSKK が最初の skk-mode 起動時、ローマ字規則を組み立てる前に読み込む。作者の設定を examples/user-init.el に置き、テスト用 HOME もこれを使う。
+- 個人の設定（上表のローマ字規則・動作・変換タイミング・入力の正規化・skk-initial-search-jisyo）は DDSKK 標準の skk-init-file、つまり ~/.ddskk-ime/user/init.el に書く（DDSKK は load で読むので、拡張子なしの init も可）。DDSKK が最初の skk-mode 起動時、ローマ字規則を組み立てる前に読み込む。作者の設定を examples/user-init.el に置き、テスト用 HOME もこれを使う。
 - 設定変更のフロントエンド（設定画面）は持たない。設定は init（と必要なら ddskk-ime-init.el）を編集し、常駐Emacsを再起動して反映する。
 - IME側（フロントエンド）の設定も個人設定に書く。ddskk-ime- で始まる変数を setq し、サーバーが open の応答（frontend）で各アプリのIMEに渡す（ファイルに書き出す案もあったが、アプリごとの読み直しの管理やアクセス権が要らない応答方式を採用）。最初はパネルのフォント名（ddskk-ime-panel-font）と大きさ（ddskk-ime-panel-font-percent）だけ。Emacsの起動前に必要な設定（起動キー等）が要るようになったら、最後に受け取った値を保存する仕組みを足す。
 - record（統計）は Emacs 終了時（kill-emacs-hook）にだけ書かれるので、強制終了される常駐Emacsでは書かれない。study（skk-study）は使っていない。候補の順番の学習は個人辞書そのものに入り、更新の3秒後に保存される。record・study は作らない方針（2026-12-13決定、skk-keep-record nil）。
@@ -566,7 +566,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
   - 注意点: ①ビルド時のパスが焼き込まれる（skk-jisyo 等は defcustom の時点で展開される）ので、利用者ごとのパス・ユーザーディレクトリ作成・個人設定の読み込みは起動時に行う。dump の前に skk-mode を起動してはいけない（skk-init-file が読まれてしまう）。②autoload で後から読まれるDDSKKのファイル（ccc 等）は、dump 前にすべて読み込むか、load-path を起動時に設定する。③pdmp は同じ emacs.exe のビルドでしか読めない（fingerprint）。
   - 配布物の大きさ: scoop の Emacs 31.1 は全体 804MB（native-lisp 256MB、lisp 146MB、emacs.exe はデバッグ情報付きで143MB）。emacs.exe が起動時に必須とするDLLは libgmp と libwinpthread だけ（ほかは画像・TLS等で必要になったときに読む）。native compile なしでビルドして strip し、pdmp に必要なものを全部入れれば、emacs.exe・DLL 2つ・pdmp で数十MBに収まる見込み。WindowsのEmacsはw32のGUIコードを外せないが、--batch では初期化されないので大きさだけの問題。
   - GUIなし版（2026-12-13決定）: WindowsネイティブのEmacsはw32のGUIコードを外す構成オプションがない。Cygwin版（cygwin1.dllが要る）かソース改造なら原理的には可能だが、保守の手間に見合わないので、GUI版のまま削れるもの（native compile、画像・TLS等のライブラリ、デバッグ情報）を削って極力小さくする。ソースからのビルドは仕様が固まった最終版の近くで行い、それまでは既存のEmacsで進める。
-  - 方針案: MSYS2でEmacsを --without-native-compilation と画像・TLS・tree-sitter・sqlite等なしでビルドし、DDSKK・共通辞書・ddskk-ime-init.el を pdmp に入れる。利用者は ~/.ddskk-ime/user/init だけを編集する。GPLなのでEmacs・DDSKKのソースも配布する。
+  - 方針案: MSYS2でEmacsを --without-native-compilation と画像・TLS・tree-sitter・sqlite等なしでビルドし、DDSKK・共通辞書・ddskk-ime-init.el を pdmp に入れる。利用者は ~/.ddskk-ime/user/init.el だけを編集する。GPLなのでEmacs・DDSKKのソースも配布する。
 - [ ] CI、配布手順、バージョン固定、GPLのライセンス表示とソース公開を整備する（最初のリリース（タグ）以外はできた。CI は Linux・Windows とも通っている）。
   配布の方針（2026-12-13決定）:
   - 形式は Inno Setup の setup.exe。管理者権限で C:\Program Files\ddskk-ime に入れ、64・32 ビットの DLL を登録し、アンインストーラーとログオン時の launcher 起動も setup が受け持つ。
@@ -678,4 +678,5 @@ TSFへの接続前にこの経路を完成させる。これにより、難し�
 - 同梱 Emacs を pdmp にするか（起動と最初の変換が速くなる。パスの焼き込み等の注意点は Phase 7）。
 - 最初のリリースの時期と版番号。setup.exe へのコード署名。
 - 管理者として実行したアプリ、Windows 10、JIS 配列での動作（未確認）。
+- 辞書の取得（リリース後）: skk-get で SKK-JISYO.lisp などの辞書を取ってこられるようにする。今は各自が置いて init.el で検索順に加える（README の「設定」）。候補の注釈の表示も未対応。
 - 再変換、何も入力していないときの Emacs 風キー（koyubi 方式）、read-string 等のミニバッファへの対応（要望が出たら）。

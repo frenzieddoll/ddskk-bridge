@@ -79,7 +79,7 @@ try {
         Remove-Item -LiteralPath (Join-Path $h '.ddskk-ime\user') -Recurse -Force -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Path (Join-Path $h '.ddskk-ime\user') | Out-Null
         Copy-Item -LiteralPath (Join-Path $Root 'examples\user-init.el') `
-            -Destination (Join-Path $h '.ddskk-ime\user\init')
+            -Destination (Join-Path $h '.ddskk-ime\user\init.el')
         $server = Start-TestServer (Join-Path $release 'ddskk-ime-server.exe') $h (Join-Path $Root 'lisp') $Emacs
         try {
             # Through files, not a pipeline: PowerShell 5.1 waits on pipes

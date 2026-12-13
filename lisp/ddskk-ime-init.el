@@ -10,7 +10,7 @@
 ;; 本プロジェクト独自の設定形式は持たない。
 ;;
 ;; 個人の設定（ローマ字規則、変換の挙動、辞書の追加など）は DDSKK 標準の
-;; `skk-init-file'、つまり ~/.ddskk-ime/user/init に、通常の DDSKK と同じ
+;; `skk-init-file'、つまり ~/.ddskk-ime/user/init.el（拡張子なしの init も可）に、通常の DDSKK と同じ
 ;; 書き方で書く。DDSKK が最初の skk-mode 起動時（ローマ字規則を組み立てる前）
 ;; に読み込む。書き換えたら常駐 Emacs を再起動する（ランチャーを再起動するか、
 ;; タスクマネージャーで emacs.exe を終了して C-j）。設定画面は設けない。
