@@ -26,6 +26,16 @@
     (process-put client 'out "")
     client))
 
+(defun ddskk-server-test--connect-more ()
+  "Another client of the server started by `ddskk-server-test--connect'."
+  (let ((client (make-network-process
+                 :name "ddskk-test-client" :host "127.0.0.1"
+                 :service (process-contact ddskk-server--process :service)
+                 :family 'ipv4 :coding 'binary :noquery t
+                 :filter (lambda (p s) (process-put p 'out (concat (process-get p 'out) s))))))
+    (process-put client 'out "")
+    client))
+
 (defun ddskk-server-test--recv (client)
   "Wait for one reply line from CLIENT and return it parsed, or :closed."
   (let ((deadline (+ (float-time) 5)) nl)
@@ -239,6 +249,35 @@
              (with-temp-buffer
                (insert-file-contents (skk-jisyo))
                (buffer-string))))))
+
+(ert-deftest ddskk-server-stats ()
+  ;; 切断したクライアントのコンテキストは、エンジンのセッションごと消える。
+  (let ((c (ddskk-server-test--connect))
+        (d nil))
+    (unwind-protect
+        (let ((stats (lambda (client)
+                       (alist-get 'stats (ddskk-server-test--req
+                                          client :op "stats" :token ddskk-server-test--token)))))
+          (ddskk-server-test--hello c)
+          (should (equal (alist-get 'code (alist-get 'error (ddskk-server-test--req c :op "stats")))
+                         "unauthorized"))
+          ;; Sessions the engine tests opened directly stay; count from here.
+          (let ((base (alist-get 'sessions (funcall stats c))))
+            (should (equal (funcall stats c) `((connections . 1) (contexts . 0) (sessions . ,base))))
+            (setq d (ddskk-server-test--connect-more))
+            (ddskk-server-test--hello d)
+            (ddskk-server-test--req d :op "open" :context "a")
+            (ddskk-server-test--req d :op "open" :context "b")
+            (should (equal (funcall stats c) `((connections . 2) (contexts . 2) (sessions . ,(+ base 2)))))
+            (delete-process d)
+            (let ((deadline (+ (float-time) 3)))
+              (while (and (> (alist-get 'connections (funcall stats c)) 1)
+                          (< (float-time) deadline))
+		(accept-process-output nil 0.05)))
+            (should (equal (funcall stats c) `((connections . 1) (contexts . 0) (sessions . ,base))))))
+      (delete-process c)
+      (when d (delete-process d))
+      (ddskk-server-stop))))
 
 ;; 取り込んだ候補は、そのまま変換に使われる（L 辞書にない見出しで確かめる）。
 (ert-deftest ddskk-server-merge-jisyo ()

@@ -38,11 +38,16 @@ AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続�
 | reset | context | 未確定を取消し世代を進める |
 | close | context | コンテキストを破棄する |
 | merge_jisyo | token, path | 辞書ファイル path（絶対パス）を個人辞書へマージして保存する |
+| stats | token | サーバーが持っている接続・コンテキスト・エンジンのセッションの数（テスト用） |
 
 merge_jisyo は hello とは別に token を要る（launcher のパイプ経由のクライアント、つまり AppContainer の
 アプリはトークンを知らないので、任意のファイルを個人辞書へ読み込ませることはできない）。応答は
 ="merge":{"entries":N,"candidates":M,"backup":"…"}=（足した見出し・候補の数と、マージ前の個人辞書の
 バックアップ。何も足さなかったときは backup が null）。読めない・辞書でないファイルは =merge_failed=。
+
+stats も token を要る。応答は ="stats":{"connections":N,"contexts":M,"sessions":K}=（数えるのは
+問い合わせた接続も含む）。TSF の寿命テスト（ddskk-ime-tsf-harness lifetime）が、アプリの終了や IME の
+切替の後にサーバーへ何も残っていないことを確かめるのに使う。
 
 context は接続ごとの名前空間。切断すると、その接続のコンテキストはすべて破棄される。
 key の generation が現在の世代と違えば =stale_generation= で拒否する（省略時は検査しない）。

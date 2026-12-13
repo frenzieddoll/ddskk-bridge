@@ -5,10 +5,12 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use ddskk_ime_ipc_client::discovery;
-use ddskk_ime_protocol::Effect;
+use ddskk_ime_protocol::{Effect, ServerStats};
 use windows::Win32::Foundation::{CloseHandle, HMODULE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{DEFAULT_GUI_FONT, GetStockObject};
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, CoCreateInstance, CoFreeUnusedLibrariesEx,
+};
 use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, LoadLibraryW};
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
@@ -16,8 +18,8 @@ use windows::Win32::System::ProcessStatus::{
     EnumProcessModules, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
-    WaitForSingleObject,
+    GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetGuiResources, GetProcessHandleCount,
+    OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
@@ -28,8 +30,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::TextServices::{
     CLSID_TF_InputProcessorProfiles, GUID_TFCAT_TIP_KEYBOARD, ITfInputProcessorProfileMgr,
-    TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_FORPROCESS,
-    TF_PROFILETYPE_INPUTPROCESSOR, TF_PROFILETYPE_KEYBOARDLAYOUT,
+    TF_INPUTPROCESSORPROFILE, TF_IPP_FLAG_ENABLED, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+    TF_IPPMF_FORPROCESS, TF_PROFILETYPE_INPUTPROCESSOR, TF_PROFILETYPE_KEYBOARDLAYOUT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL,
@@ -37,8 +39,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetMessageW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, HMENU, MSG,
     MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW,
     SetForegroundWindow, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_APP, WM_DESTROY, WM_PAINT, WM_SETFONT, WM_SIZE, WM_USER, WNDCLASSW, WS_CHILD,
-    WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+    WINDOW_STYLE, WM_APP, WM_CLOSE, WM_DESTROY, WM_PAINT, WM_SETFONT, WM_SIZE, WM_USER, WNDCLASSW,
+    WS_CHILD, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 use windows_core::{GUID, PCWSTR, w};
 
@@ -52,6 +54,12 @@ const WM_APP_DONE: u32 = WM_APP + 1;
 const WM_APP_SNAPSHOT: u32 = WM_APP + 2;
 /// Empty the control.
 const WM_APP_CLEAR: u32 = WM_APP + 3;
+/// Switch to DDSKK IME (wparam 1) or to the plain Japanese layout (0).
+const WM_APP_PROFILE: u32 = WM_APP + 4;
+/// Let COM unload DLLs no longer in use, then record (wparam: id).
+const WM_APP_FREE: u32 = WM_APP + 5;
+/// Record the process's resources (wparam: id).
+const WM_APP_MEASURE: u32 = WM_APP + 6;
 /// Between a modifier and the key it modifies.
 const MODIFIER_GAP: Duration = Duration::from_millis(10);
 const EM_SETEDITSTYLE: u32 = WM_USER + 204;
@@ -208,6 +216,21 @@ pub enum Step {
     /// Kill the Emacs server named by the discovery file (tests of a
     /// server that stopped).
     KillEmacs,
+    /// Make DDSKK IME (`true`) or another Japanese input method the user
+    /// has the input method of this process.
+    Profile(bool),
+    /// Have COM unload unused DLLs (as applications do now and then) and
+    /// record which IME DLLs are still loaded, as `id`.
+    FreeLibraries(usize),
+    /// Record the process's resources as `id`.
+    Measure(usize),
+    /// Ask the Emacs server for its connections and contexts, as `id`.
+    Stats(usize),
+    /// Close the window, as a user closes an application.
+    Close,
+    /// End the process at once (ExitProcess), as an application that
+    /// exits without closing its windows.
+    Exit,
 }
 
 pub fn qpc() -> i64 {
@@ -225,12 +248,16 @@ pub fn ms_per_tick() -> f64 {
     1e3 / freq as f64
 }
 
-/// Process memory in MB, and how many ddskk_ime_tsf DLLs are loaded.
+/// Process memory in MB, how many ddskk_ime_tsf DLLs are loaded, and
+/// the process's kernel handles and GDI / USER objects.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Memory {
     pub working_set: f64,
     pub private: f64,
     pub ime_dlls: usize,
+    pub handles: u32,
+    pub gdi: u32,
+    pub user: u32,
 }
 
 pub fn memory() -> Memory {
@@ -247,10 +274,22 @@ pub fn memory() -> Memory {
         )
     };
     let mb = |b: usize| b as f64 / (1024.0 * 1024.0);
+    let mut handles = 0;
+    // SAFETY: plain queries about this process.
+    let (gdi, user) = unsafe {
+        let _ = GetProcessHandleCount(GetCurrentProcess(), &mut handles);
+        (
+            GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS),
+            GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS),
+        )
+    };
     Memory {
         working_set: mb(c.WorkingSetSize),
         private: mb(c.PrivateUsage),
         ime_dlls: ime_modules().len(),
+        handles,
+        gdi,
+        user,
     }
 }
 
@@ -295,12 +334,22 @@ pub struct Run {
     pub memory_window: Memory,
     pub memory_active: Memory,
     pub memory_end: Memory,
+    /// `Step::Measure` and `Step::FreeLibraries`: (id, resources).
+    pub measures: Vec<(usize, Memory)>,
+    /// `Step::Stats`: (id, the server's answer).
+    pub stats: Vec<(usize, Option<ServerStats>)>,
 }
 
 /// The DLL's trace.
 #[derive(Default)]
 pub struct Trace {
     pub tests: usize,
+    /// Text service objects created and freed, activations and
+    /// deactivations.
+    pub services_new: usize,
+    pub services_dropped: usize,
+    pub activations: usize,
+    pub deactivations: usize,
     pub keys: Vec<KeyEvent>,
     /// Edit sessions: (start, end).
     pub edits: Vec<(i64, i64)>,
@@ -327,6 +376,10 @@ fn parse_trace(text: &str) -> Trace {
         let n = |i: usize| f.get(i).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
         match f.first() {
             Some(&"test") => trace.tests += 1,
+            Some(&"service") if f.get(1) == Some(&"new") => trace.services_new += 1,
+            Some(&"service") if f.get(1) == Some(&"drop") => trace.services_dropped += 1,
+            Some(&"activate") => trace.activations += 1,
+            Some(&"deactivate") => trace.deactivations += 1,
             Some(&"key") if f.len() >= 7 => trace.keys.push(KeyEvent {
                 down: f[1] == "Down",
                 vk: n(2) as u16,
@@ -354,6 +407,73 @@ thread_local! {
     static SNAPSHOTS: RefCell<Vec<(usize, i64, String)>> = const { RefCell::new(Vec::new()) };
     static CONTROL: RefCell<HWND> = const { RefCell::new(HWND(std::ptr::null_mut())) };
     static MEMORY_END: RefCell<Memory> = RefCell::new(Memory::default());
+    static MEASURES: RefCell<Vec<(usize, Memory)>> = const { RefCell::new(Vec::new()) };
+    static PROFILES: RefCell<Option<ITfInputProcessorProfileMgr>> = const { RefCell::new(None) };
+}
+
+/// Another Japanese input method the user has enabled (Microsoft IME,
+/// a keyboard layout...), to switch away from DDSKK IME. The plain
+/// Japanese layout cannot be activated unless it is in the user's list.
+fn other_profile(profiles: &ITfInputProcessorProfileMgr) -> Option<TF_INPUTPROCESSORPROFILE> {
+    // SAFETY: TSF enumeration on the thread that created `profiles`.
+    unsafe {
+        let list = profiles.EnumProfiles(0x0411).ok()?;
+        loop {
+            let mut one = [TF_INPUTPROCESSORPROFILE::default()];
+            let mut fetched = 0;
+            list.Next(&mut one, &mut fetched).ok()?;
+            if fetched == 0 {
+                return None;
+            }
+            let p = one[0];
+            if p.dwFlags & TF_IPP_FLAG_ENABLED != 0 && p.clsid != CLSID_TEXT_SERVICE {
+                return Some(p);
+            }
+        }
+    }
+}
+
+/// Make DDSKK IME or another Japanese input method (`other_profile`)
+/// this process's input method.
+fn activate(profiles: &ITfInputProcessorProfileMgr, ddskk: bool) -> Result<(), String> {
+    // SAFETY: TSF profile calls on the thread that created `profiles` (STA).
+    unsafe {
+        if ddskk {
+            profiles.ActivateProfile(
+                TF_PROFILETYPE_INPUTPROCESSOR,
+                0x0411,
+                &CLSID_TEXT_SERVICE,
+                &GUID_PROFILE,
+                Default::default(),
+                TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+            )
+        } else {
+            let p = other_profile(profiles)
+                .ok_or("no other Japanese input method is enabled (add Microsoft IME)")?;
+            profiles.ActivateProfile(
+                p.dwProfileType,
+                p.langid,
+                &p.clsid,
+                &p.guidProfile,
+                p.hkl,
+                TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+            )
+        }
+    }
+    .map_err(|e| format!("ActivateProfile: {e}"))
+}
+
+/// The server's connections and contexts, over TCP with the token of the
+/// discovery file (the stats connection itself is one of them).
+pub fn server_stats() -> Option<ServerStats> {
+    let info = discovery::ServerInfo::read(&discovery::default_path()?)?;
+    let mut client =
+        ddskk_ime_ipc_client::Client::connect(info.addr(), &info.token, Duration::from_secs(3))
+            .ok()?;
+    client
+        .call(ddskk_ime_protocol::RequestBody::Stats { token: info.token })
+        .ok()?
+        .stats
 }
 
 fn control_text(control: HWND) -> String {
@@ -414,6 +534,25 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             }
             WM_APP_CLEAR => {
                 let _ = SetWindowTextW(control, w!(""));
+                LRESULT(0)
+            }
+            WM_APP_PROFILE => {
+                PROFILES.with(|p| {
+                    if let Some(profiles) = p.borrow().as_ref()
+                        && let Err(e) = activate(profiles, wparam.0 != 0)
+                    {
+                        eprintln!("ddskk-ime-tsf-harness: {e}");
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_APP_FREE => {
+                CoFreeUnusedLibrariesEx(0, None);
+                MEASURES.with(|m| m.borrow_mut().push((wparam.0, memory())));
+                LRESULT(0)
+            }
+            WM_APP_MEASURE => {
+                MEASURES.with(|m| m.borrow_mut().push((wparam.0, memory())));
                 LRESULT(0)
             }
             WM_APP_DONE => {
@@ -510,8 +649,46 @@ fn create_window(kind: Control) -> Result<(HWND, HWND), String> {
     }
 }
 
-/// How long `kill_emacs` waits for a server that is still starting.
+/// How long `kill_emacs` waits for a server that is still starting, and
+/// `wait_handled` for the DLL.
 const KILL_WAIT_FOR_START: Duration = Duration::from_secs(15);
+
+/// Wait until the DLL has handled `last`, the key sent last (virtual
+/// key and send time), and so every key before it.
+///
+/// Keys wait in the input queue while the DLL blocks (for one, while the
+/// first C-j starts Emacs), and the window procedure takes posted
+/// messages (`WM_APP_SNAPSHOT`) before input: without this, a snapshot
+/// could miss keys sent before it, and `<kill-emacs>` could come before
+/// keys the case puts before it.
+fn wait_handled(trace_path: &std::path::Path, last: Option<(u16, i64)>) {
+    let Some((vk, sent)) = last else { return };
+    // A key the DLL does not take leaves only its `test` line (TSF calls
+    // OnKeyDown only for keys OnTestKeyDown takes); none at all while
+    // DDSKK IME is not the input method (after `deactivate`).
+    let handled = || {
+        std::fs::read_to_string(trace_path).is_ok_and(|text| {
+            let mut active = false;
+            let mut seen = false;
+            for line in text.lines() {
+                let f: Vec<&str> = line.split(' ').collect();
+                match f[..] {
+                    ["activate", ..] => active = true,
+                    ["deactivate", ..] => active = false,
+                    ["test" | "key", "Down", v, _, t0, ..] => {
+                        seen |= v.parse() == Ok(vk) && t0.parse::<i64>().is_ok_and(|t| t >= sent);
+                    }
+                    _ => {}
+                }
+            }
+            seen || !active
+        })
+    };
+    let start = std::time::Instant::now();
+    while !handled() && start.elapsed() < KILL_WAIT_FOR_START {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
 
 /// Kill the Emacs of the discovery file and wait for it to exit.
 ///
@@ -519,7 +696,7 @@ const KILL_WAIT_FOR_START: Duration = Duration::from_secs(15);
 /// an earlier `<kill-emacs>`), which can take longer than the test's
 /// pauses: the file appears only once Emacs listens. Wait for it, then
 /// give the keys the DLL held meanwhile time to reach Emacs, so that the
-/// kill comes after them as the case says.
+/// kill comes after them as the case says (`wait_handled` before this).
 fn kill_emacs() {
     let read = || discovery::default_path().and_then(|path| discovery::ServerInfo::read(&path));
     let start = std::time::Instant::now();
@@ -608,25 +785,16 @@ pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
 
     let (hwnd, _control) = create_window(control)?;
     let memory_window = memory();
-    // SAFETY: TSF profile call on this (STA) thread.
-    unsafe {
-        profiles
-            .ActivateProfile(
-                TF_PROFILETYPE_INPUTPROCESSOR,
-                0x0411,
-                &CLSID_TEXT_SERVICE,
-                &GUID_PROFILE,
-                Default::default(),
-                TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
-            )
-            .map_err(|e| format!("ActivateProfile (is DDSKK IME installed?): {e}"))?;
-    }
+    activate(&profiles, true).map_err(|e| format!("{e} (is DDSKK IME installed?)"))?;
     let memory_active = memory();
+    PROFILES.with(|p| *p.borrow_mut() = Some(profiles.clone()));
 
     // The driver types into this window from another thread while this
     // one runs the message loop (and the IME).
     let hwnd_bits = hwnd.0 as usize;
-    let (tx, rx) = mpsc::channel::<(Vec<i64>, Option<String>)>();
+    type Stats = Vec<(usize, Option<ServerStats>)>;
+    let (tx, rx) = mpsc::channel::<(Vec<i64>, Option<String>, Stats)>();
+    let driver_trace = trace_path.clone();
     let driver = std::thread::spawn(move || {
         let hwnd = HWND(hwnd_bits as _);
         let post = |msg: u32, wparam: usize| {
@@ -646,7 +814,9 @@ pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
             waited += 1;
         }
         let mut sent = Vec::new();
+        let mut last_key: Option<(u16, i64)> = None;
         let mut aborted: Option<String> = None;
+        let mut stats = Vec::new();
         for step in steps {
             match step {
                 Step::Key(stroke, wait) => {
@@ -666,25 +836,40 @@ pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
                             send(std::slice::from_ref(modifier));
                             std::thread::sleep(MODIFIER_GAP);
                             sent.push(qpc());
+                            last_key = Some((stroke.vk, *sent.last().unwrap_or(&0)));
                             send(&[*down, *up]);
                             std::thread::sleep(MODIFIER_GAP);
                             send(std::slice::from_ref(modifier_up));
                         } else {
                             sent.push(qpc());
+                            last_key = Some((stroke.vk, *sent.last().unwrap_or(&0)));
                             send(&stroke.inputs);
                         }
                     }
                     std::thread::sleep(wait);
                 }
-                Step::Snapshot(id) => post(WM_APP_SNAPSHOT, id),
+                Step::Snapshot(id) => {
+                    wait_handled(&driver_trace, last_key);
+                    post(WM_APP_SNAPSHOT, id)
+                }
                 Step::Clear => post(WM_APP_CLEAR, 0),
                 Step::Pause(wait) => std::thread::sleep(wait),
-                Step::KillEmacs => kill_emacs(),
+                Step::KillEmacs => {
+                    wait_handled(&driver_trace, last_key);
+                    kill_emacs()
+                }
+                Step::Profile(ddskk) => post(WM_APP_PROFILE, usize::from(ddskk)),
+                Step::FreeLibraries(id) => post(WM_APP_FREE, id),
+                Step::Measure(id) => post(WM_APP_MEASURE, id),
+                Step::Stats(id) => stats.push((id, server_stats())),
+                Step::Close => post(WM_CLOSE, 0),
+                // Whatever state the IME is in: no deactivation, no cleanup.
+                Step::Exit => std::process::exit(0),
             }
         }
         std::thread::sleep(Duration::from_millis(300));
         let gave_up = aborted.is_some();
-        let _ = tx.send((sent, aborted));
+        let _ = tx.send((sent, aborted, stats));
         post(WM_APP_DONE, usize::from(gave_up));
     });
 
@@ -707,7 +892,8 @@ pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
         }
     }
     let _ = driver.join();
-    let (sent, aborted) = rx
+    PROFILES.with(|p| p.borrow_mut().take());
+    let (sent, aborted, stats) = rx
         .recv()
         .map_err(|_| "the driver thread failed".to_string())?;
     if let Some(window) = aborted {
@@ -739,5 +925,7 @@ pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
         memory_window,
         memory_active,
         memory_end: MEMORY_END.with(|m| *m.borrow()),
+        measures: MEASURES.with(|m| m.take()),
+        stats,
     })
 }

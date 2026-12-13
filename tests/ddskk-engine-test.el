@@ -310,6 +310,43 @@ after all commits and pass-through keys."
     (ddskk-engine-focus c t)
     (should (equal (car (ddskk-engine-test--run "Kanji SPC C-j" c)) "漢字"))))
 
+;; アプリが登録の途中で終わる（ExitProcess など、フォーカスの喪失なしに
+;; 接続が切れる）と、そのコンテキストだけが閉じられる。登録は全体で1つなので、
+;; 残っていると次のアプリのキーがそこへ入ってしまう。
+(ert-deftest ddskk-engine-registration-dropped-on-close ()
+  (let ((a (ddskk-engine-test--fresh-context)))
+    (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga SPC SPC Ka" a)
+    (should ddskk-engine--registrations)
+    (ddskk-engine-close a)
+    (should (null ddskk-engine--registrations))
+    (should (equal (car (ddskk-engine-test--run "C-j Kanji SPC C-j")) "漢字"))))
+
+;; ▼のまま閉じても確定しない（DDSKK はバッファを消す前に確定して学習する）。
+;; 選ばれていない候補を個人辞書が覚えてはいけない。
+(ert-deftest ddskk-engine-close-does-not-commit ()
+  (dolist (keys '("C-j Kanji SPC SPC" "C-j Kanji SPC SPC SPC SPC SPC"))
+    (let ((a (ddskk-engine-test--fresh-context))
+          ;; Not a fresh context: that would empty the personal dictionary.
+          (b (format "t%d" (cl-incf ddskk-engine-test--counter))))
+      (ddskk-engine-test--run keys a)
+      (ddskk-engine-close a)
+      (ddskk-engine-open b)
+      (ddskk-engine-focus b t)
+      (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Kanji SPC" b)) :preedit)
+                     "▼漢字"))
+      (ddskk-engine-close b))))
+
+;; ほかのコンテキストが閉じても、登録は続く。
+(ert-deftest ddskk-engine-registration-survives-other-close ()
+  (let ((a (ddskk-engine-test--fresh-context))
+        (b (format "t%d" (cl-incf ddskk-engine-test--counter))))
+    (ddskk-engine-open b)
+    (ddskk-engine-test--run "C-j Hoge SPC SPC" a)
+    (ddskk-engine-close b)
+    (should ddskk-engine--registrations)
+    (pcase-let ((`(,text ,_ ,_) (ddskk-engine-test--run "Kanji SPC RET" a)))
+      (should (equal text "漢字")))))
+
 (ert-deftest ddskk-engine-motion-in-reading ()
   ;; ▽の読みの中の移動・削除は DDSKK と同じ（AutoHotkey の矢印キーでも）。
   (dolist (keys '("C-j Kanji C-b C-b C-d" "C-j Kanji <left> <left> <delete>"))

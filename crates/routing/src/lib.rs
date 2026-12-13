@@ -455,6 +455,7 @@ mod tests {
             warning: None,
             frontend: None,
             merge: None,
+            stats: None,
         }
     }
 

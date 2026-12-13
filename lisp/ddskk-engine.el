@@ -662,8 +662,22 @@ gone.  During a registration, :mode is the registration's mode."
     (remhash context-id ddskk-engine--sessions)
     (when (equal ddskk-engine--focused context-id)
       (setq ddskk-engine--focused nil))
+    ;; アプリが ExitProcess などで終わると、フォーカスの喪失（取消）なしに
+    ;; ここへ来る。未確定を取消してから消す:
+    ;; - DDSKK はバッファを消す前に ▼ を確定する（kill-buffer-hook）ので、
+    ;;   選ばれていない候補を個人辞書が覚えてしまう。
+    ;; - 登録・確認は全体で1つなので、このセッションが始めたものを残すと、
+    ;;   次のセッションのキーがそこへ入る（`ddskk-engine--cancel' が捨てる）。
     (when (buffer-live-p buf)
+      (ddskk-engine--in-buffer buf
+        (ignore-errors (ddskk-engine--cancel))
+        ;; 取消せなかったときも、確定させない。
+        (setq skk-henkan-mode nil))
       (kill-buffer buf))
+    (when (and ddskk-engine--registrations
+               (not (buffer-live-p
+                     (plist-get (car (last ddskk-engine--registrations)) :requester))))
+      (ddskk-engine--drop-registrations))
     nil))
 
 (defun ddskk-engine--cancel ()

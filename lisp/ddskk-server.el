@@ -159,6 +159,29 @@ For `emacs --batch'.  Prints the port to standard error."
                           (backup . ,(or (plist-get result :backup) :null)))))))
         (error (ddskk-server--error-reply id "merge_failed" (error-message-string err))))))))
 
+;;;; Statistics (tests)
+;;
+;; 接続とコンテキストの数。アプリの終了や IME の切替の後に何も残らないことを
+;; テスト（ddskk-ime-tsf-harness lifetime）が確かめる。merge_jisyo と同じく
+;; トークンを要る。
+
+(defun ddskk-server--stats (id req)
+  "Handle a stats request REQ with ID."
+  (if (not (and (stringp (alist-get 'token req))
+                (string= (alist-get 'token req) ddskk-server--token)))
+      (ddskk-server--error-reply id "unauthorized" "stats needs the token")
+    (let ((connections 0) (contexts 0))
+      (dolist (p (process-list))
+        (let ((conn (process-get p 'ddskk-server-conn)))
+          (when (and conn (process-live-p p))
+            (setq connections (1+ connections)
+                  contexts (+ contexts (hash-table-count
+                                        (ddskk-server--conn-contexts conn)))))))
+      `((v . ,ddskk-server-protocol-version) (id . ,id) (ok . t)
+        (stats . ((connections . ,connections)
+                  (contexts . ,contexts)
+                  (sessions . ,(hash-table-count ddskk-engine--sessions))))))))
+
 ;;;; Frontend settings
 ;;
 ;; IME の画面（候補一覧・辞書登録）の設定。個人設定（~/.ddskk-ime/user/init）
@@ -392,6 +415,7 @@ the engine still sees it, to commit before the application gets it."
     (pcase op
       ("ping" `((v . ,ddskk-server-protocol-version) (id . ,id) (ok . t)))
       ("merge_jisyo" (ddskk-server--merge-jisyo id req))
+      ("stats" (ddskk-server--stats id req))
       ((guard (not (stringp context)))
        (ddskk-server--error-reply id "bad_request" "Missing context"))
       ("open"

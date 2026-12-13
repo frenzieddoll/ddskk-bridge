@@ -21,13 +21,12 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 - 常駐 Emacs が止まっても通常のキー入力は続けられ、次の C-j で起動し直す。
 - setup.exe（Emacs・DDSKK・SKK-JISYO.L を同梱）でのインストール・上書き・アンインストール。
 - 個人辞書は UTF-8・改行 LF。ほかで育てた辞書を取り込める（=--merge-jisyo=）。
-- 自動テスト: Emacs Lisp（ERT 65 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
+- 自動テスト: Emacs Lisp（ERT 69 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
   TSF を通した結合テスト（実機で手動実行）。GitHub Actions で Linux・Windows のテストを回している。
 - 性能（Windows 実機・SKK-JISYO.L）: 1 キーの処理は中央値 0.16 ms・p99 0.83 ms（通信と DDSKK）、
   常駐 Emacs の使用メモリ約 47 MB、待機中の CPU はほぼ 0。詳細は計画書の「性能目標」。
 
-残っていること（計画書の Phase 6〜7）: COM の寿命まわりのテスト（アプリ終了・IME 切替の繰り返し）、
-同梱 Emacs を pdmp で速くするかの判断、正式リリース。
+残っていること（計画書の Phase 6〜7）: 同梱 Emacs を pdmp で速くするかの判断（リリース後）、正式リリース。
 
 * 制約・未対応
 - *対象*: x64 版 Windows 11（作者の環境は Windows 11 Home）。ARM64 版 Windows には対応しない。
@@ -142,13 +141,15 @@ powershell -ExecutionPolicy Bypass -File tests\run-merge-test.ps1 $HOME\.ddskk-i
 TSF を通した結合テスト（Windows 実機）。テスト用のウィンドウが、インストール済みの DDSKK IME で
 tests/fixtures/e2e-cases.txt（CLI のテストと共通）のキーを自分に打ち込み、EDIT と RichEdit の
 両方で結果を確かめる。パスワード欄で IME がキーを受け取らないこと、Emacs が止まったときの動作も確かめる。
+-Control lifetime（既定の all に含む）は COM の寿命のテストで、別の日本語 IME（Microsoft IME が要る）との
+切替を繰り返し、入力中・候補一覧・辞書登録の途中でアプリを終わらせて、何も残らないことを確かめる。
 -AppContainer を付けるとテスト用のウィンドウをサンドボックス（AppContainer）の中で動かし、
 -Arch x86 で 32 ビットのウィンドウを使う。別の Emacs を一時 HOME で動かすので、普段の個人辞書は使わない。
 インストール済みの DLL（setup.exe で入れたものでよい）が環境変数で有効になるトレースを書き、テストはそれで結果を確かめる。
 -Install はビルドして installer\install.ps1 で入れ直す（UAC の確認が出る）ので、setup.exe で入れた環境では使わない。
-実行中の約1分はキーボードとマウスに触れないこと（キーはフォーカスのあるウィンドウに届く）。
+実行中の数分はキーボードとマウスに触れないこと（キーはフォーカスのあるウィンドウに届く）。
 #+begin_src powershell
-powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-ime\ddskk [-AppContainer] [-Arch x86] [-Emacs PATH] [-Install]
+powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-ime\ddskk [-Control edit|richedit|password|lifetime|all] [-AppContainer] [-Arch x86] [-Emacs PATH] [-Install]
 powershell -ExecutionPolicy Bypass -File tests\run-tsf-bench.ps1 $HOME\.ddskk-ime\ddskk $HOME\.ddskk-ime\SKK-JISYO.L   # 遅延の計測
 #+end_src
 

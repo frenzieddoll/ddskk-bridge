@@ -57,6 +57,11 @@ struct State {
 
 impl TextService {
     pub fn new() -> Self {
+        // Created and freed lines let tests count live objects (COM
+        // lifetime: ddskk-ime-tsf-harness lifetime).
+        if trace::enabled() {
+            trace::record(format_args!("service new {}", trace::now()));
+        }
         TextService {
             state: ApartmentBound::new(State {
                 thread_mgr: RefCell::new(None),
@@ -68,6 +73,14 @@ impl TextService {
                 terminated: Cell::new(false),
             }),
             _dll: DllRef::new(),
+        }
+    }
+}
+
+impl Drop for TextService {
+    fn drop(&mut self) {
+        if trace::enabled() {
+            trace::record(format_args!("service drop {}", trace::now()));
         }
     }
 }
@@ -193,6 +206,9 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
 
     fn Deactivate(&self) -> Result<()> {
         guard(|| {
+            if trace::enabled() {
+                trace::record(format_args!("deactivate {}", trace::now()));
+            }
             // End the composition while the client id is still valid.
             let ops = self.frontend().set_enabled(false);
             let _ = self.apply(ops, None);

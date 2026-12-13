@@ -19,6 +19,9 @@ function Start-TestServer([string]$Launcher, [string]$TestHome, [string]$LispDir
     $env:DDSKK_IME_EMACS = $Emacs
     $env:DDSKK_IME_PIPE = '\\.\pipe\ddskk-ime-test-' + [guid]::NewGuid()
     $discovery = Join-Path $env:LOCALAPPDATA 'ddskk-ime\server.json'
+    # The file of an earlier server in this HOME (the launcher removes it
+    # too, but maybe after the wait below has seen it).
+    Remove-Item -LiteralPath $discovery -Force -ErrorAction SilentlyContinue
     $server.Process = Start-Process -FilePath $Launcher -ArgumentList '--foreground' -PassThru
     $deadline = (Get-Date).AddSeconds(60)
     while (-not (Test-Path -LiteralPath $discovery)) {

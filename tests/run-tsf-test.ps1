@@ -4,10 +4,12 @@
 # e2e-tsf-cases.txt: Emacs stopping), and those of
 # e2e-password-cases.txt into a password field, against a separate Emacs in a test
 # HOME with the test dictionary (the user's own server and dictionary are
-# not used).
+# not used). -Control lifetime (also part of all, but not with
+# -AppContainer) switches input methods and exits applications while the
+# IME has state, and checks that nothing is left behind (COM lifetime).
 # Usage (from the repository root, as the normal user):
 #   powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 DDSKK_CHECKOUT_DIR `
-#       [-Control edit|richedit|password|all] [-Gap 30] [-Emacs PATH] [-Install] [-AppContainer]
+#       [-Control edit|richedit|password|lifetime|all] [-Gap 30] [-Emacs PATH] [-Install] [-AppContainer]
 #       [-Arch x64|x86]
 # The installed DLL must be a build that writes the trace (TSF loads the
 # registered DLL). -Install builds and installs it first, which asks for
@@ -22,7 +24,7 @@
 # ANSI code page.
 param(
     [Parameter(Mandatory)][string]$DdskkDir,
-    [ValidateSet('edit', 'richedit', 'password', 'all')][string]$Control = 'all',
+    [ValidateSet('edit', 'richedit', 'password', 'lifetime', 'all')][string]$Control = 'all',
     [int]$Gap = 30,
     [string]$Emacs = 'emacs',
     [switch]$Install,
@@ -64,7 +66,12 @@ if ($Install) {
 }
 
 $h = New-TestHome $Root (Resolve-Path $DdskkDir).Path '' $Emacs
-$controls = if ($Control -eq 'all') { @('edit', 'richedit', 'password') } else { @($Control) }
+$controls = if ($Control -ne 'all') { @($Control) }
+            elseif ($AppContainer) { @('edit', 'richedit', 'password') }
+            else { @('edit', 'richedit', 'password', 'lifetime') }
+# The lifetime test asks the server for its connections (with the token of
+# the discovery file) and runs itself again: not from inside an AppContainer.
+if ($AppContainer -and $controls -contains 'lifetime') { throw '-Control lifetime cannot run with -AppContainer' }
 $failed = $false
 try {
     foreach ($c in $controls) {
@@ -83,8 +90,9 @@ try {
             $cases = if ($c -eq 'password') { @('e2e-password-cases.txt') }
                      elseif ($AppContainer) { @('e2e-cases.txt') }
                      else { @('e2e-cases.txt', 'e2e-tsf-cases.txt') }
-            $harnessArgs = @('test') + @($cases | ForEach-Object { "`"$(Join-Path $Root "tests\fixtures\$_")`"" }) +
-                @('--control', $c, '--gap', $Gap)
+            $harnessArgs = if ($c -eq 'lifetime') { @('lifetime', '--gap', $Gap) }
+                           else { @('test') + @($cases | ForEach-Object { "`"$(Join-Path $Root "tests\fixtures\$_")`"" }) +
+                                  @('--control', $c, '--gap', $Gap) }
             if ($AppContainer) { $harnessArgs = @('--appcontainer') + $harnessArgs }
             $p = Start-Process -FilePath $harness -NoNewWindow -Wait -PassThru `
                 -ArgumentList $harnessArgs `

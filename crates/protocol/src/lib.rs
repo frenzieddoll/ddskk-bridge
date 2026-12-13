@@ -57,6 +57,11 @@ pub enum RequestBody {
         /// Absolute path of the dictionary to merge.
         path: String,
     },
+    /// How many connections and contexts the server has (tests). Needs
+    /// the token like `MergeJisyo`.
+    Stats {
+        token: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,6 +272,18 @@ pub struct Response {
     /// What `merge_jisyo` added.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge: Option<MergeResult>,
+    /// The reply of `stats`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<ServerStats>,
+}
+
+/// The reply of `stats`: open connections, their contexts, and the
+/// engine's sessions (one per context).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerStats {
+    pub connections: u64,
+    pub contexts: u64,
+    pub sessions: u64,
 }
 
 /// The reply of `merge_jisyo`: how many entries (midashi) and candidates
@@ -496,6 +513,26 @@ mod tests {
                 entries: 2,
                 candidates: 5,
                 backup: None,
+            })
+        );
+    }
+
+    #[test]
+    fn stats_round_trip() {
+        assert_eq!(
+            request(4, RequestBody::Stats { token: "t".into() }),
+            "{\"v\":1,\"id\":4,\"op\":\"stats\",\"token\":\"t\"}\n"
+        );
+        let r = decode_response(
+            br#"{"v":1,"id":4,"ok":true,"stats":{"connections":2,"contexts":1,"sessions":1}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            r.stats,
+            Some(ServerStats {
+                connections: 2,
+                contexts: 1,
+                sessions: 1,
             })
         );
     }

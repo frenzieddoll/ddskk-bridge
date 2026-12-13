@@ -11,7 +11,7 @@
 :END:
 
 現在の到達点（2026-12-13）: Phase 1〜3・5 は完了（Phase 4 は SampleIME を読む項目だけ残る）。作者が setup.exe で入れて普段使いしている。残りは Phase 6・7 の一部
-（COM寿命のテスト、pdmp の判断、最初のリリース）。利用者向けの説明・制約・作成環境は README.org にまとめた。
+（pdmp の判断、最初のリリース）。利用者向けの説明・制約・作成環境は README.org にまとめた。
 
 仮称: ddskk-ime（Windows側の表示名は DDSKK IME）。
 
@@ -554,7 +554,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
   - [X] TSF を通した結合テストを自動化する（2026-12-13。tests\run-tsf-test.ps1 と ddskk-ime-tsf-harness test。テスト用のウィンドウ（EDIT と RichEdit）が SendInput で自分に打ち込み、本文はコントロールの文字列、未確定・候補一覧・登録欄は DLL のトレース（適用した操作の JSON）から CLI と同じ1行にして比べる。ケースは tests/fixtures/e2e-cases.txt で CLI のテストと共通）。
     判明した点: ①TSF は登録済みの DLL を直接読み込み、COM のクラステーブル（CoRegisterClassObject）を見ないので、テストにはトレース入りのビルドのインストールが要る（-Install で UAC 付きで行う）。②修飾キーとキーを1回の SendInput でまとめて送ると、AutoHotkey のフックを通るときに修飾キーが抜けることがある。間を空けて送る。③AutoHotkey の C-g→ESC は、注入した Ctrl が押されたまま Ctrl+Esc（スタート・検索）になるので、テストのリセットは ESC で行う。④1つの Emacs で全ケースを流すので、学習するケースは後ろに置く。
   - [X] 保護入力欄（パスワード欄）、IPC エラー（Emacs 停止）のケースを足す（2026-12-13。パスワード欄（ES_PASSWORD）ではTSFがIMEにキーを1つも渡さず、パスワードがEmacsへ届かないことを確認（tests/fixtures/e2e-password-cases.txt）。Emacs停止は tests/fixtures/e2e-tsf-cases.txt の <kill-emacs>：止まった直後のキーは1つ失われ（Emacsが処理したか分からないため）未確定は取り消される、ASCII入力は続けられる、次のC-jでEmacsが起動し直る）。
-  - [ ] COM 寿命（アプリ終了・IME切替の繰り返し）のケースを足す。
+  - [X] COM 寿命（アプリ終了・IME切替の繰り返し）のケースを足す（2026-12-13。ddskk-ime-tsf-harness lifetime、run-tsf-test.ps1 の -Control lifetime（all に含む。AppContainer では動かさない）。(1) 1つのウィンドウで DDSKK IME と別の日本語 IME（Microsoft IME）を 20 回切り替え、切替で未確定が消えること、TextService の生成・解放と Activate/Deactivate が釣り合うこと（TSF はスレッドごとに1つを使い回す）、サーバーに接続・コンテキストが残らないこと（stats 要求）、ハンドル・GDI・USER オブジェクトが増え続けないこと、CoFreeUnusedLibrariesEx を挟んでも入力できることを確かめる。(2) 入力中・候補一覧・辞書登録の各状態で、ウィンドウを閉じる／ExitProcess で終わる別プロセスを起こし、アプリが正常に終わること、サーバーが同じプロセスのまま何も残さないこと、その後も変換できることを確かめる。見つかった不具合：ExitProcess で辞書登録中のアプリが終わると登録が残り、次のアプリのキーがそこへ入っていた。▼のまま終わると DDSKK がバッファを消す前に確定し、選んでいない候補を個人辞書が覚えていた。どちらも ddskk-engine-close で未確定を取消してから消すよう修正。あわせて、Emacs 再起動直後に DLL が待たされている間のキーをハーネスが追い越していた（スナップショットと <kill-emacs> が先に処理される）のを、直前のキーを DLL が処理したことをトレースで確かめてから進むよう直した）。
 - [X] ランチャー（遅延起動・単一起動・再起動）、登録解除、アンインストーラーを作成する（launcher は Phase 5・7、登録解除とアンインストーラーは setup.exe）。
 - [X] x86/ARM64の必要性を評価する（2026-12-13：x86（32 ビットアプリ）は対応する。ARM64 は普及していないので対応しない）。
 - [X] x86 の DLL をビルド・登録し、32 ビットのホストで TSF テストを流す（2026-12-13。rust-toolchain.toml に i686-pc-windows-msvc を加え、installer\install.ps1 が 32 ビット版（ddskk_ime_tsf32-*.dll）を SysWOW64 の regsvr32 で、続けて 64 ビット版を登録する。tests\run-tsf-test.ps1 -Arch x86 で 32 ビットのテストウィンドウ（AppContainer も）を使い、全ケースが通った）。

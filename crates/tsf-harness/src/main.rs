@@ -4,6 +4,7 @@
 //! ```text
 //! ddskk-ime-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]
 //! ddskk-ime-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [KEYS...]
+//! ddskk-ime-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]
 //! ```
 //!
 //! It opens a window with a text control (EDIT, which uses TSF through
@@ -18,6 +19,9 @@
 //!   control's text; the rest is what the DLL showed.
 //! - `bench` types KEYS (default: the sequence of `ddskk-cli --bench`)
 //!   repeatedly and reports latencies.
+//! - `lifetime` switches input methods and exits applications while the
+//!   IME has state, and checks that nothing is left behind (see
+//!   `lifetime`).
 //!
 //! The DLL writes a trace when the process has `DDSKK_IME_TRACE` set (this
 //! program sets it): QueryPerformanceCounter times of each key, and every
@@ -48,6 +52,8 @@ mod bench;
 #[cfg(windows)]
 mod host;
 #[cfg(windows)]
+mod lifetime;
+#[cfg(windows)]
 mod test;
 
 #[cfg(windows)]
@@ -66,6 +72,8 @@ fn main() -> std::process::ExitCode {
     let result = match args.next().as_deref() {
         Some("test") => test::main(args),
         Some("bench") => bench::main(args),
+        Some("lifetime") => lifetime::main(args),
+        Some("lifetime-child") => lifetime::child(args),
         _ => Err(String::new()),
     };
     match result {
@@ -77,7 +85,8 @@ fn main() -> std::process::ExitCode {
             }
             eprintln!(
                 "usage: ddskk-ime-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]\n       \
-                 ddskk-ime-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [KEYS...]"
+                 ddskk-ime-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [KEYS...]\n       \
+                 ddskk-ime-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]"
             );
             std::process::ExitCode::from(2)
         }
