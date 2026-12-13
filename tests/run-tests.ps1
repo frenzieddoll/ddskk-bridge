@@ -8,7 +8,7 @@ param(
 )
 . "$PSScriptRoot\test-home.ps1"
 $Root = Split-Path $PSScriptRoot -Parent
-$TestHome = New-TestHome $Root (Resolve-Path $DdskkDir).Path $Jisyo
+$TestHome = New-TestHome $Root (Resolve-Path $DdskkDir).Path $Jisyo $Emacs
 $oldHome = $env:HOME
 try {
     $env:HOME = $TestHome

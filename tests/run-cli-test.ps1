@@ -25,7 +25,7 @@ $cases = Get-Content -LiteralPath (Join-Path $Root 'tests\fixtures\e2e-cases.txt
     Where-Object { $_ -and -not $_.StartsWith('#') } |
     ForEach-Object { , ($_ -split "`t", 2) }
 
-$TestHome = New-TestHome $Root (Resolve-Path $DdskkDir).Path
+$TestHome = New-TestHome $Root (Resolve-Path $DdskkDir).Path '' $Emacs
 # From here on, native commands write to stderr; with 'Stop', Windows
 # PowerShell 5.1 would treat each such line as a terminating error.
 $ErrorActionPreference = 'Continue'

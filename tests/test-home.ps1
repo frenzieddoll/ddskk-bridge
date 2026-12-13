@@ -1,7 +1,7 @@
 # Dot-sourced by tests/*.ps1. Creates a throwaway HOME with ~/.ddskk-ime/
 # (the Windows counterpart of test-home.sh).
 #   . "$PSScriptRoot\test-home.ps1"
-#   $TestHome = New-TestHome $Root $DdskkDir [$Jisyo]
+#   $TestHome = New-TestHome $Root $DdskkDir [$Jisyo] [$Emacs]
 #   ...
 #   Remove-TestHome $TestHome
 #
@@ -13,7 +13,8 @@
 
 $ErrorActionPreference = 'Stop'
 
-function New-TestHome([string]$Root, [string]$DdskkDir, [string]$Jisyo = '') {
+function New-TestHome([string]$Root, [string]$DdskkDir, [string]$Jisyo = '',
+                      [string]$Emacs = 'emacs') {
     $testHome = Join-Path ([IO.Path]::GetTempPath()) ('ddskk-ime-test-' + [guid]::NewGuid())
     $base = Join-Path $testHome '.ddskk-ime'
     # Personal settings: the author's example (the tests rely on its
@@ -33,7 +34,7 @@ function New-TestHome([string]$Root, [string]$DdskkDir, [string]$Jisyo = '') {
         # No double quotes in native arguments: PowerShell 5.1 drops them.
         # 'Stop' would turn any stderr line of a native command into an error.
         $ErrorActionPreference = 'Continue'
-        & emacs -Q --batch -l (Join-Path $Root 'tests\convert-jisyo.el') `
+        & $Emacs -Q --batch -l (Join-Path $Root 'tests\convert-jisyo.el') `
             (Join-Path $Root 'tests\fixtures\SKK-JISYO.test') $target 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'cannot convert the test dictionary' }
     }

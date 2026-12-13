@@ -63,7 +63,7 @@ if ($Install) {
     if ($p.ExitCode -ne 0) { throw "install failed (exit code $($p.ExitCode))" }
 }
 
-$h = New-TestHome $Root (Resolve-Path $DdskkDir).Path
+$h = New-TestHome $Root (Resolve-Path $DdskkDir).Path '' $Emacs
 $controls = if ($Control -eq 'all') { @('edit', 'richedit', 'password') } else { @($Control) }
 $failed = $false
 try {
