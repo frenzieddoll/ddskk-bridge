@@ -42,7 +42,7 @@ cargo run -p ddskk-ime-cli                            # 1 行ずつ対話的に�
 #+end_src
 
 * Windows で IME として使う（Phase 5 の試作）
-構成: アプリに読み込まれる TSF DLL（ddskk_ime_tsf.dll）、ログオン時に常駐する
+構成: アプリに読み込まれる TSF DLL（ddskk_ime_tsf.dll。64 ビット版と 32 ビット版）、ログオン時に常駐する
 launcher（ddskk-ime-server.exe）、launcher が起動する専用 Emacs。
 Emacs は最初に C-j を押したときに起動する（0.5〜1 秒ほど待つ）。
 
@@ -56,6 +56,7 @@ Emacs は最初に C-j を押したときに起動する（0.5〜1 秒ほど待�
 #+begin_src powershell
 # 普段のユーザーで、リポジトリのディレクトリで
 cargo build --release -p ddskk-ime-tsf -p ddskk-ime-launcher
+cargo build --release --target i686-pc-windows-msvc -p ddskk-ime-tsf   # 32 ビットアプリ用の DLL
 # 管理者の PowerShell で、リポジトリのディレクトリで
 powershell -ExecutionPolicy Bypass -File installer\install.ps1              # 登録
 powershell -ExecutionPolicy Bypass -File installer\install.ps1 -Uninstall   # 解除

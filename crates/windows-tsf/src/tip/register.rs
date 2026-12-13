@@ -1,7 +1,9 @@
 //! COM and TSF registration, called by `regsvr32` (as administrator).
 //!
 //! - COM: HKLM\SOFTWARE\Classes\CLSID\{CLSID}\InprocServer32 = this DLL,
-//!   apartment-threaded.
+//!   apartment-threaded. The 32-bit DLL runs in the 32-bit regsvr32, so
+//!   WOW64 writes the same key in the registry's 32-bit view
+//!   (WOW6432Node), where 32-bit applications look it up.
 //! - TSF: a Japanese input profile and the categories of a keyboard TIP.
 //!   Not registered as secure-mode capable, so TSF does not load it into
 //!   the logon screen and other secure desktops.

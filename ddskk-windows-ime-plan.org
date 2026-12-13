@@ -49,7 +49,7 @@ SKK互換エンジンの新規実装ではない。DDSKKのローマ字規則、
 | 優先アプリ | メモ帳、Brave、Excel（利用可能な環境で） |
 | ライセンス | GPL（DDSKK・Emacsに合わせる。GPL-3.0-or-later を予定） |
 
-Windows x86/ARM64、AppContainer、昇格アプリ等の互換性は別途検証する。
+対象は x64 版 Windows。64 ビットアプリと 32 ビットアプリ（x86 の DLL）に対応し、ARM64 には対応しない（2026-12-13 決定）。AppContainer、昇格アプリ等の互換性は別途検証する。
 
 ** 決定済みの利用者向け仕様
 | 項目 | 決定 |
@@ -560,7 +560,9 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
   - [X] 保護入力欄（パスワード欄）、IPC エラー（Emacs 停止）のケースを足す（2026-12-13。パスワード欄（ES_PASSWORD）ではTSFがIMEにキーを1つも渡さず、パスワードがEmacsへ届かないことを確認（tests/fixtures/e2e-password-cases.txt）。Emacs停止は tests/fixtures/e2e-tsf-cases.txt の <kill-emacs>：止まった直後のキーは1つ失われ（Emacsが処理したか分からないため）未確定は取り消される、ASCII入力は続けられる、次のC-jでEmacsが起動し直る）。
   - [ ] COM 寿命（アプリ終了・IME切替の繰り返し）のケースを足す。
 - [ ] ランチャー（遅延起動・単一起動・再起動）、登録解除、アンインストーラーを作成する。
-- [ ] x86/ARM64の必要性を評価し、対応する場合は各バイナリでテストする。
+- [X] x86/ARM64の必要性を評価する（2026-12-13：x86（32 ビットアプリ）は対応する。ARM64 は普及していないので対応しない）。
+- [X] x86 の DLL をビルド・登録し、32 ビットのホストで TSF テストを流す（2026-12-13。rust-toolchain.toml に i686-pc-windows-msvc を加え、installer\install.ps1 が 32 ビット版（ddskk_ime_tsf32-*.dll）を SysWOW64 の regsvr32 で、続けて 64 ビット版を登録する。tests\run-tsf-test.ps1 -Arch x86 で 32 ビットのテストウィンドウ（AppContainer も）を使い、全ケースが通った）。
+  判明した点: ①i686 でもエクスポート名は修飾なし（DllGetClassObject 等）で、コードの変更は要らなかった。launcher と Emacs は 64 ビットのままでよい（名前付きパイプはビット数をまたげる）。②<kill-emacs> のケースは、直前の C-j で Emacs を起動し直している最中に止めにいくと、discovery file がまだ無く何も止めずに進んで不安定に落ちていた。ハーネスはファイルが現れるまで待ち、待ったときは保留されたキーが届くまで置いてから止める。あわせて launcher は、記録している Emacs が終了していれば（監視スレッドが気づく前でも）片付けて起動し直し、discovery file の削除は lock の中で行う（新しい Emacs のファイルを消さない）。
 - [ ] 配布用の専用Emacsを用意する（2026-12-13の方針）。DDSKKサーバーとして不要なGUIやElispライブラリを落として軽くする。利用者がEmacsを別途入れなくてよい形にする。
   検討（2026-12-13、Windows・Emacs 31.1・SKK-JISYO.L）:
   - 現状（素のEmacsで毎回読み込み）: 起動〜待受 0.12秒、最初の変換 0.12秒（共通辞書の読み込み）、2回目以降 1ミリ秒前後。常駐時の使用メモリ 約47MB。

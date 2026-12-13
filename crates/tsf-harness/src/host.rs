@@ -510,13 +510,31 @@ fn create_window(kind: Control) -> Result<(HWND, HWND), String> {
     }
 }
 
+/// How long `kill_emacs` waits for a server that is still starting.
+const KILL_WAIT_FOR_START: Duration = Duration::from_secs(15);
+
 /// Kill the Emacs of the discovery file and wait for it to exit.
+///
+/// A key just before may have asked the launcher to start Emacs (after
+/// an earlier `<kill-emacs>`), which can take longer than the test's
+/// pauses: the file appears only once Emacs listens. Wait for it, then
+/// give the keys the DLL held meanwhile time to reach Emacs, so that the
+/// kill comes after them as the case says.
 fn kill_emacs() {
-    let Some(info) = discovery::default_path().and_then(|path| discovery::ServerInfo::read(&path))
-    else {
+    let read = || discovery::default_path().and_then(|path| discovery::ServerInfo::read(&path));
+    let start = std::time::Instant::now();
+    let mut info = read();
+    while info.is_none() && start.elapsed() < KILL_WAIT_FOR_START {
+        std::thread::sleep(Duration::from_millis(50));
+        info = read();
+    }
+    let Some(info) = info else {
         eprintln!("ddskk-ime-tsf-harness: <kill-emacs>: no discovery file");
         return;
     };
+    if start.elapsed() > Duration::from_millis(50) {
+        std::thread::sleep(Duration::from_millis(500));
+    }
     // SAFETY: plain Win32 calls; the handle is closed before returning.
     unsafe {
         if let Ok(process) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, info.pid) {

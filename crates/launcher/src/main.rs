@@ -166,7 +166,9 @@ fn start_emacs(config: &Config) -> Result<Running, String> {
     Ok(Running { child, info })
 }
 
-/// Wait for Emacs to exit, then remove its discovery file.
+/// Wait for Emacs to exit, then remove its discovery file. (On Windows
+/// the launcher's watcher does this under its lock.)
+#[cfg(not(windows))]
 fn wait_for_exit(config: &Config, mut running: Running) {
     let _ = running.child.wait();
     let _ = running.info.remove_if_current(&config.discovery);

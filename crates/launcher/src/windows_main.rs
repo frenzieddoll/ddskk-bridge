@@ -28,6 +28,7 @@ use ddskk_ime_ipc_client::pipe;
 use ddskk_ime_protocol::{
     MAX_LINE_BYTES, PROTOCOL_VERSION, Request, RequestBody, decode_response, encode_request,
 };
+use windows::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, LocalFree,
 };
@@ -47,10 +48,12 @@ use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
     PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
-use windows::Win32::System::Threading::GetCurrentProcess;
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+};
 use windows::core::HSTRING;
 
-use crate::{Config, Running, report, start_emacs, wait_for_exit};
+use crate::{Config, Running, report, start_emacs};
 
 /// How long the relay waits for Emacs to answer a request. The client
 /// gives up much earlier; this only frees the relay of a hung Emacs.
@@ -73,6 +76,14 @@ impl Emacs {
     /// The running server; with `start`, start it if there is none.
     fn server(self: &Arc<Self>, start: bool) -> Option<ServerInfo> {
         let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
+        // Emacs may have exited before its watcher noticed: a client
+        // asking right after a crash would otherwise get a dead port.
+        if let Some(i) = info.as_ref()
+            && !alive(i.pid)
+        {
+            let _ = i.remove_if_current(&self.config.discovery);
+            *info = None;
+        }
         if info.is_none() && start {
             match start_emacs(&self.config) {
                 Ok(running) => {
@@ -86,12 +97,33 @@ impl Emacs {
         info.clone()
     }
 
-    fn watch(&self, running: Running) {
-        let pid = running.info.pid;
-        wait_for_exit(&self.config, running);
+    fn watch(&self, mut running: Running) {
+        let _ = running.child.wait();
+        // Under the lock, so that the file of a server started meanwhile
+        // is never removed. `running` (and with it the process handle,
+        // which keeps the pid from being reused) lives until after this.
         let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
-        if info.as_ref().is_some_and(|i| i.pid == pid) {
+        if info.as_ref() == Some(&running.info) {
+            let _ = running.info.remove_if_current(&self.config.discovery);
             *info = None;
+        }
+    }
+}
+
+/// Whether process `pid` is still running. Called only for the Emacs
+/// whose watcher still holds its handle, so the pid is not reused.
+fn alive(pid: u32) -> bool {
+    // SAFETY: plain Win32 calls; the handle is closed before returning.
+    unsafe {
+        match OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            Ok(process) => {
+                let running = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+                let _ = CloseHandle(process);
+                running
+            }
+            // An exited process still open elsewhere can be opened; one
+            // that cannot be opened is gone.
+            Err(_) => false,
         }
     }
 }

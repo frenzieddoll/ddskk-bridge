@@ -8,13 +8,15 @@
 # Usage (from the repository root, as the normal user):
 #   powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 DDSKK_CHECKOUT_DIR `
 #       [-Control edit|richedit|password|all] [-Gap 30] [-Emacs PATH] [-Install] [-AppContainer]
+#       [-Arch x64|x86]
 # The installed DLL must be a build that writes the trace (TSF loads the
 # registered DLL). -Install builds and installs it first, which asks for
 # administrator rights (UAC). Do not type or click while it runs: the
 # keys go to the focused window, and the run stops if that is not the
 # test window. Pass the real emacs.exe as -Emacs if `emacs` is a launcher
 # shim (scoop). -AppContainer runs the test window inside an AppContainer,
-# like a sandboxed (packaged) application.
+# like a sandboxed (packaged) application. -Arch x86 runs a 32-bit test
+# window, which loads the 32-bit DLL (the launcher and Emacs stay 64-bit).
 #
 # Keep this file ASCII: Windows PowerShell 5.1 reads BOM-less UTF-8 as the
 # ANSI code page.
@@ -24,7 +26,8 @@ param(
     [int]$Gap = 30,
     [string]$Emacs = 'emacs',
     [switch]$Install,
-    [switch]$AppContainer
+    [switch]$AppContainer,
+    [ValidateSet('x64', 'x86')][string]$Arch = 'x64'
 )
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -36,15 +39,27 @@ try {
     if ($Install) { $packages += ' -p ddskk-ime-tsf' }
     cmd /c "cargo build -q --release $packages 2>&1"
     if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+    # The installer takes both DLLs; the 32-bit harness hosts the 32-bit one.
+    $packages32 = @()
+    if ($Install) { $packages32 += '-p ddskk-ime-tsf' }
+    if ($Arch -eq 'x86') { $packages32 += '-p ddskk-ime-tsf-harness' }
+    if ($packages32.Count -gt 0) {
+        cmd /c "cargo build -q --release --target i686-pc-windows-msvc $($packages32 -join ' ') 2>&1"
+        if ($LASTEXITCODE -ne 0) { throw 'build failed (i686)' }
+    }
     $meta = & cargo metadata -q --format-version 1 --no-deps | ConvertFrom-Json
 } finally {
     Pop-Location
 }
 $release = Join-Path $meta.target_directory 'release'
+$release32 = Join-Path $meta.target_directory 'i686-pc-windows-msvc\release'
+$harness = if ($Arch -eq 'x86') { Join-Path $release32 'ddskk-ime-tsf-harness.exe' }
+           else { Join-Path $release 'ddskk-ime-tsf-harness.exe' }
 if ($Install) {
     $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
-        "`"$(Join-Path $Root 'installer\install.ps1')`"", '-BuildDir', "`"$release`"")
+        "`"$(Join-Path $Root 'installer\install.ps1')`"", '-BuildDir', "`"$release`"",
+        '-BuildDir32', "`"$release32`"")
     if ($p.ExitCode -ne 0) { throw "install failed (exit code $($p.ExitCode))" }
 }
 
@@ -71,7 +86,7 @@ try {
             $harnessArgs = @('test') + @($cases | ForEach-Object { "`"$(Join-Path $Root "tests\fixtures\$_")`"" }) +
                 @('--control', $c, '--gap', $Gap)
             if ($AppContainer) { $harnessArgs = @('--appcontainer') + $harnessArgs }
-            $p = Start-Process -FilePath (Join-Path $release 'ddskk-ime-tsf-harness.exe') -NoNewWindow -Wait -PassThru `
+            $p = Start-Process -FilePath $harness -NoNewWindow -Wait -PassThru `
                 -ArgumentList $harnessArgs `
                 -RedirectStandardOutput $out -RedirectStandardError $err
             Get-Content $out -Encoding UTF8
