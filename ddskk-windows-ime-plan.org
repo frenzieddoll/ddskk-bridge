@@ -572,6 +572,19 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
   - GUIなし版（2026-12-13決定）: WindowsネイティブのEmacsはw32のGUIコードを外す構成オプションがない。Cygwin版（cygwin1.dllが要る）かソース改造なら原理的には可能だが、保守の手間に見合わないので、GUI版のまま削れるもの（native compile、画像・TLS等のライブラリ、デバッグ情報）を削って極力小さくする。ソースからのビルドは仕様が固まった最終版の近くで行い、それまでは既存のEmacsで進める。
   - 方針案: MSYS2でEmacsを --without-native-compilation と画像・TLS・tree-sitter・sqlite等なしでビルドし、DDSKK・共通辞書・ddskk-ime-init.el を pdmp に入れる。利用者は ~/.ddskk-ime/user/init だけを編集する。GPLなのでEmacs・DDSKKのソースも配布する。
 - [ ] CI、配布手順、バージョン固定、GPLのライセンス表示とソース公開を整備する。
+  配布の方針（2026-12-13決定）:
+  - 形式は Inno Setup の setup.exe。管理者権限で C:\Program Files\ddskk-ime に入れ、64・32 ビットの DLL を登録し、アンインストーラーとログオン時の launcher 起動も setup が受け持つ。
+  - Emacs は GNU 公式の Windows 版（ftp.gnu.org の emacs-31.1.zip、sha256 で固定）から ddskk-ime に要るものだけを残して同梱する。pdmp にするかは保留。
+  - DDSKK（固定コミット）と SKK-JISYO.L を同梱する。どちらも GPL なので、ライセンス表示とソースの入手先を添える。
+  - GitHub Actions の Windows ランナーで、ビルド（x64・x86）、clippy、単体テスト、ERT を回し、タグを打ったら setup.exe を Release に付ける。TSF の結合テストは実機で流す。
+  実装（2026-12-13）: installer\build-package.ps1 が材料を固定版でダウンロードしてハッシュを確かめ、target\package\stage にインストール後のツリーを組み、Inno Setup（installer\ddskk-ime.iss）で setup.exe にする。CI は .github/workflows/ci.yml。
+  - 同梱の Emacs（全体 70.5MB、元は 800MB）: llvm-objcopy（Rust の llvm-tools）でデバッグ情報を除いた emacs.exe（143MB→4MB）、libgmp・libwinpthread、pdmp と preloaded の .eln、lisp の直下・emacs-lisp・international・language の .elc、etc/charsets。これで ERT 56 件と CLI の結合テストが通る。
+  - DDSKK は *.el と LICENSE だけを入れ、削る前の公式版 Emacs で skk-autoloads.el を作ってバイトコンパイルする（44 ファイルすべてコンパイルできた）。Program Files は書き込めないので、初回起動時の生成には頼れない。
+  - ddskk-ime-init.el は、lisp ディレクトリと並ぶ ddskk と dict/SKK-JISYO.L があればそれを、なければ ~/.ddskk-ime の下を使う。launcher は DDSKK_IME_EMACS がなければ隣の emacs\bin\emacs.exe、それもなければ PATH の emacs。同梱の .elc を読んだときに .eln を作り始めないよう、native-comp-jit-compilation を nil にする。
+  - 材料の入手元: Emacs は ftpmirror.gnu.org（ftp.gnu.org は 403 や接続不可になることがあった）、DDSKK は git で固定コミットを fetch、辞書は skk-dev/dict のコミット 0a164e6b の raw。PowerShell 5.1 の WebClient は ftp.gnu.org に拒まれるので curl.exe を使う。
+  - setup.exe: 使用中の DLL は名前を変えて退避し、再起動時に消す（アップグレードに再起動は要らない）。DLL のファイル名にはビルド時刻を入れる（ddskk_ime_tsf64-YYYYMMDDhhmmss.dll）。同じ名前だと、アンインストール時に予約した削除が、再起動前に入れ直した新しい DLL に当たって IME が壊れる。PendingFileRenameOperations は Windows Update も使うので書き換えない。launcher は HKLM Run で全ユーザーのログオン時に起動し、インストール直後はインストールした人の権限で起動する。インストール前・アンインストール前に全ユーザーの launcher を止める。
+  - 実機確認（2026-12-13）: install.ps1 の開発版からの移行、上書きインストール、「設定 → アプリ」からのアンインストール（COM 登録・自動起動・TSF のキー・ファイルが消え、使用中の DLL とフォルダーは再起動時に消える）、ウィザードからの入れ直しまで確認し、同梱の Emacs で変換できた。
+  - ライセンス: licenses\ に ddskk-ime・Emacs・DDSKK のライセンス、Rust の依存クレートのライセンスファイル、SOURCES.txt（各同梱物の版・入手先・ハッシュとソースの場所）を置く。
 終了条件: 対応範囲・測定結果・既知の制約を明記して配布できる。
 
 ** TODO Phase 8: EWMとの共通化（将来）

@@ -23,14 +23,28 @@
 ;; - isearch 用フック、find-file-hook での latin モード化、C-x j / C-\ は使わない。
 ;;   初期モード（ASCII）はサーバー側（ddskk-engine.el）が決める。
 ;;
-;; 下の「環境ごとの設定」の 3 つのパスを各マシンに合わせて書き換える。
+;; DDSKK と共通辞書は、インストールしたもの（このファイルの lisp ディレクトリと
+;; 並ぶ ddskk と dict/SKK-JISYO.L）があればそれを、なければ ~/.ddskk-ime の下の
+;; ものを使う（開発・テスト用）。
 
 ;;; Code:
 
 ;;;; 環境ごとの設定
 
-;; DDSKK の git チェックアウト（固定コミット）。ccc.el / cdb.el も同梱されている。
-(defconst ddskk-ime-ddskk-directory (expand-file-name "~/.ddskk-ime/ddskk"))
+;; ddskk-ime のインストール先（lisp ディレクトリの親）。
+(defconst ddskk-ime-root
+  (file-name-directory
+   (directory-file-name
+    (file-name-directory (or load-file-name buffer-file-name)))))
+
+(defun ddskk-ime--installed-or (installed fallback)
+  "INSTALLED（ddskk-ime-root からの相対パス）があればそれを、なければ FALLBACK。"
+  (let ((path (expand-file-name installed ddskk-ime-root)))
+    (if (file-exists-p path) path (expand-file-name fallback))))
+
+;; DDSKK（固定コミット）。ccc.el / cdb.el も同梱されている。
+(defconst ddskk-ime-ddskk-directory
+  (ddskk-ime--installed-or "ddskk" "~/.ddskk-ime/ddskk"))
 
 ;; サーバー専用のユーザーディレクトリ。DDSKK の読み込み前に設定すること
 ;; （skk-jisyo 等の既定値はこの値から決まる）。
@@ -39,7 +53,9 @@
 ;; 共有辞書（読み取り専用）。通常の Emacs と同じファイルを参照してよい。
 ;; SKK-JISYO.L は EUC-JP。skk-jisyo-code（ユーザー辞書に合わせて utf-8 になる）
 ;; が使われないよう、ファイルごとに文字コードを指定する。
-(setq skk-large-jisyo '("~/.ddskk-ime/SKK-JISYO.L" . euc-jp))
+(setq skk-large-jisyo
+      (cons (ddskk-ime--installed-or "dict/SKK-JISYO.L" "~/.ddskk-ime/SKK-JISYO.L")
+            'euc-jp))
 
 ;; DDSKK は skk-large-jisyo が文字列でないと「辞書がない」とみなし、
 ;; leim/ja-dic も検索してしまう（init.el では起きない）。
@@ -53,6 +69,10 @@
 (setq skk-server-host nil)
 
 ;;;; DDSKK の読み込み
+
+;; ネイティブコンパイル版の Emacs は、.elc を読み込むとその .eln を裏で作り
+;; 始める（~/.emacs.d/eln-cache に書く）。常駐サーバーには不要な負荷なので止める。
+(setq native-comp-jit-compilation nil)
 
 (add-to-list 'load-path ddskk-ime-ddskk-directory)
 

@@ -22,7 +22,9 @@
 //! ```
 //!
 //! Settings (environment variables):
-//! - `DDSKK_IME_EMACS`: Emacs executable (default `emacs` on PATH).
+//! - `DDSKK_IME_EMACS`: Emacs executable. Default: the Emacs installed
+//!   with ddskk-ime (`emacs\bin\emacs.exe` next to this executable), or
+//!   else `emacs` on PATH.
 //! - `DDSKK_IME_LISP`: directory with ddskk-ime-init.el and
 //!   ddskk-server.el (default: `lisp` next to this executable).
 //! - `DDSKK_IME_PIPE`: the pipe name (tests run their own launcher).
@@ -58,12 +60,22 @@ struct Config {
 
 impl Config {
     fn resolve() -> Result<Config, String> {
-        let emacs = std::env::var("DDSKK_IME_EMACS").unwrap_or_else(|_| "emacs".into());
+        let exe =
+            std::env::current_exe().map_err(|e| format!("cannot find this executable: {e}"))?;
+        let emacs = match std::env::var("DDSKK_IME_EMACS") {
+            Ok(emacs) => emacs,
+            Err(_) => {
+                let bundled = exe.with_file_name("emacs").join("bin").join("emacs.exe");
+                if bundled.is_file() {
+                    bundled.to_string_lossy().into_owned()
+                } else {
+                    "emacs".into()
+                }
+            }
+        };
         let lisp_dir = match std::env::var_os("DDSKK_IME_LISP") {
             Some(dir) => PathBuf::from(dir),
-            None => std::env::current_exe()
-                .map_err(|e| format!("cannot find this executable: {e}"))?
-                .with_file_name("lisp"),
+            None => exe.with_file_name("lisp"),
         };
         let state = discovery::state_dir().ok_or("cannot find the state directory")?;
         Ok(Config {

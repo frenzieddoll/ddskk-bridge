@@ -1,0 +1,269 @@
+# Build the ddskk-ime installer (setup.exe): the TSF DLLs (64- and
+# 32-bit), the launcher, the Emacs Lisp files, DDSKK, SKK-JISYO.L and a
+# trimmed copy of GNU Emacs for Windows, with their licenses.
+#
+# Usage (from the repository, as the normal user; needs git, the MSVC
+# build tools and Inno Setup 6):
+#   powershell -ExecutionPolicy Bypass -File installer\build-package.ps1 [-Iscc PATH] [-NoSetup]
+#
+# Output: target\package\stage (the installed tree) and
+# target\package\ddskk-ime-VERSION-setup.exe. Downloads are kept in
+# target\package\cache and checked against the pinned hashes below.
+# -NoSetup stops after the tree (no Inno Setup needed); tests can then
+# run against it, e.g.
+#   tests\run-cli-test.ps1 target\package\stage\ddskk -Emacs target\package\stage\emacs\bin\emacs.exe
+#
+# Keep this file ASCII: Windows PowerShell 5.1 reads BOM-less UTF-8 as the
+# ANSI code page.
+param(
+    [string]$Iscc = '',
+    [switch]$NoSetup
+)
+# Cmdlets stop on errors; native tools are judged by their exit code
+# (Invoke-Native), not by what they write to stderr (with 'Stop',
+# Windows PowerShell 5.1 would end the script at their first such line).
+$ErrorActionPreference = 'Continue'
+$PSDefaultParameterValues = @{ '*:ErrorAction' = 'Stop' }
+
+# Pinned inputs. Update together with the plan (ddskk-windows-ime-plan.org).
+$EmacsVersion = '31.1'
+$EmacsUrl = "https://ftp.gnu.org/gnu/emacs/windows/emacs-31/emacs-$EmacsVersion.zip"
+# GNU's mirror redirector first (ftp.gnu.org itself is often slow or
+# unreachable); the hash makes any mirror as good as the original.
+$EmacsUrls = @("https://ftpmirror.gnu.org/emacs/windows/emacs-31/emacs-$EmacsVersion.zip", $EmacsUrl)
+$EmacsSha256 = '96a1018e9de877e77768ca884007f1a9df44889e9ae81ae3ca3d904b5681b8b6'
+$DdskkRepo = 'https://github.com/skk-dev/ddskk.git'
+$DdskkCommit = 'e8bf68b27021c29781dbfa6a8ef7b770565bdb5b'
+$DictCommit = '0a164e6b990c5eb5b59eb7d8789f08865dc2f644'
+$JisyoUrl = "https://raw.githubusercontent.com/skk-dev/dict/$DictCommit/SKK-JISYO.L"
+$JisyoSha256 = 'c791f578d1b4040fce282db29bc22b2cc7ea46f83e269fab2e0fa779e2967e40'
+
+# What of Emacs ddskk-ime needs (everything else is left out): emacs.exe
+# without its debug information and the two DLLs it cannot start
+# without; the dump (pdmp) and the natively compiled files it refers to;
+# the byte-compiled Lisp of these directories; and the charset maps (the
+# EUC-JP dictionary is decoded through them). The tests run against the
+# result (see -NoSetup above).
+$EmacsDlls = @('libgmp-10.dll', 'libwinpthread-1.dll')
+$EmacsLispDirs = @('.', 'emacs-lisp', 'international', 'language')
+
+$Root = Split-Path $PSScriptRoot -Parent
+
+function Invoke-Native([string]$What) {
+    if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE)" }
+}
+
+function Get-Checked([string[]]$Urls, [string]$Sha256, [string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) {
+        $tmp = "$Path.part"
+        $ok = $false
+        foreach ($url in $Urls) {
+            Write-Host "Downloading $url"
+            # curl.exe (Windows 10+): ftp.gnu.org refuses .NET's WebClient.
+            & curl.exe -fsSL --retry 2 --connect-timeout 30 -o $tmp $url
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+        }
+        if (-not $ok) { throw "Could not download $Path" }
+        Move-Item -LiteralPath $tmp -Destination $Path -Force
+    }
+    $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower()
+    if ($actual -ne $Sha256) {
+        throw "$Path has SHA-256 $actual, expected $Sha256 (delete it to download again)"
+    }
+}
+
+function Copy-Dir([string]$From, [string]$To) {
+    New-Item -ItemType Directory -Force -Path (Split-Path $To -Parent) | Out-Null
+    Copy-Item -LiteralPath $From -Destination $To -Recurse -Force
+}
+
+Push-Location $Root
+try {
+    # --- Build ---
+    cmd /c 'cargo build -q --release -p ddskk-ime-tsf -p ddskk-ime-launcher 2>&1'
+    Invoke-Native 'cargo build (x64)'
+    cmd /c 'cargo build -q --release --target i686-pc-windows-msvc -p ddskk-ime-tsf 2>&1'
+    Invoke-Native 'cargo build (x86)'
+    $meta = & cargo metadata -q --format-version 1 --no-deps | ConvertFrom-Json
+    Invoke-Native 'cargo metadata'
+    $sysroot = (& rustc --print sysroot).Trim()
+    Invoke-Native 'rustc --print sysroot'
+} finally {
+    Pop-Location
+}
+$Version = ($meta.packages | Where-Object { $_.name -eq 'ddskk-ime-launcher' }).version
+$release = Join-Path $meta.target_directory 'release'
+$release32 = Join-Path $meta.target_directory 'i686-pc-windows-msvc\release'
+$objcopy = Join-Path $sysroot 'lib\rustlib\x86_64-pc-windows-msvc\bin\llvm-objcopy.exe'
+if (-not (Test-Path -LiteralPath $objcopy)) {
+    throw "Not found: $objcopy (rustup component add llvm-tools)"
+}
+
+$Package = Join-Path $meta.target_directory 'package'
+$Cache = Join-Path $Package 'cache'
+# A fresh directory per run: files of an earlier run (or ones an
+# application still holds open) never mix in.
+$Stage = Join-Path $Package 'stage'
+if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $Cache, $Stage | Out-Null
+
+# --- Inputs ---
+$emacsZip = Join-Path $Cache "emacs-$EmacsVersion.zip"
+Get-Checked $EmacsUrls $EmacsSha256 $emacsZip
+$emacsFull = Join-Path $Cache "emacs-$EmacsVersion"
+if (-not (Test-Path -LiteralPath (Join-Path $emacsFull 'bin\emacs.exe'))) {
+    Write-Host "Extracting $emacsZip"
+    New-Item -ItemType Directory -Force -Path $emacsFull | Out-Null
+    # tar.exe (bsdtar, Windows 10+) is much faster than Expand-Archive.
+    & tar.exe -xf $emacsZip -C $emacsFull
+    Invoke-Native 'tar (Emacs)'
+}
+$jisyo = Join-Path $Cache "SKK-JISYO.L-$($DictCommit.Substring(0, 8))"
+Get-Checked @($JisyoUrl) $JisyoSha256 $jisyo
+$ddskkGit = Join-Path $Cache 'ddskk.git'
+if (-not (Test-Path -LiteralPath $ddskkGit)) {
+    & git init -q --bare $ddskkGit
+    Invoke-Native 'git init'
+}
+# A commit id names its content, so this is as good as a hash check.
+& git -C $ddskkGit cat-file -e "$DdskkCommit^{commit}" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    & git -C $ddskkGit fetch -q --depth 1 $DdskkRepo $DdskkCommit
+    Invoke-Native 'git fetch (DDSKK)'
+}
+
+# --- ddskk-ime ---
+$dlls = Join-Path $Stage 'bin'
+New-Item -ItemType Directory -Force -Path $dlls | Out-Null
+Copy-Item -LiteralPath (Join-Path $release 'ddskk-ime-server.exe') -Destination $Stage
+Copy-Item -LiteralPath (Join-Path $release 'ddskk_ime_tsf.dll') -Destination (Join-Path $dlls 'ddskk_ime_tsf64.dll')
+Copy-Item -LiteralPath (Join-Path $release32 'ddskk_ime_tsf.dll') -Destination (Join-Path $dlls 'ddskk_ime_tsf32.dll')
+New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'lisp') | Out-Null
+Copy-Item -Path (Join-Path $Root 'lisp\*.el') -Destination (Join-Path $Stage 'lisp')
+New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'dict') | Out-Null
+Copy-Item -LiteralPath $jisyo -Destination (Join-Path $Stage 'dict\SKK-JISYO.L')
+New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'doc') | Out-Null
+Copy-Item -LiteralPath (Join-Path $Root 'examples\user-init.el') -Destination (Join-Path $Stage 'doc\user-init-example.el')
+
+# --- Emacs (trimmed) ---
+$emacs = Join-Path $Stage 'emacs'
+New-Item -ItemType Directory -Force -Path (Join-Path $emacs 'bin') | Out-Null
+& $objcopy --strip-debug (Join-Path $emacsFull 'bin\emacs.exe') (Join-Path $emacs 'bin\emacs.exe')
+Invoke-Native 'llvm-objcopy'
+foreach ($dll in $EmacsDlls) {
+    Copy-Item -LiteralPath (Join-Path $emacsFull "bin\$dll") -Destination (Join-Path $emacs 'bin')
+}
+$libexec = Get-ChildItem -Path (Join-Path $emacsFull "libexec\emacs\$EmacsVersion") -Directory | Select-Object -First 1
+$pdmp = Get-ChildItem -LiteralPath $libexec.FullName -Filter 'emacs*.pdmp'
+$pdmpDir = Join-Path $emacs "libexec\emacs\$EmacsVersion\$($libexec.Name)"
+New-Item -ItemType Directory -Force -Path $pdmpDir | Out-Null
+$pdmp | Copy-Item -Destination $pdmpDir
+$eln = Get-ChildItem -Path (Join-Path $emacsFull "lib\emacs\$EmacsVersion\native-lisp") -Directory | Select-Object -First 1
+Copy-Dir (Join-Path $eln.FullName 'preloaded') (Join-Path $emacs "lib\emacs\$EmacsVersion\native-lisp\$($eln.Name)\preloaded")
+$share = "share\emacs\$EmacsVersion"
+foreach ($dir in $EmacsLispDirs) {
+    $to = Join-Path $emacs "$share\lisp\$dir"
+    New-Item -ItemType Directory -Force -Path $to | Out-Null
+    Copy-Item -Path (Join-Path $emacsFull "$share\lisp\$dir\*.elc") -Destination $to
+}
+Copy-Item -LiteralPath (Join-Path $emacsFull "$share\lisp\subdirs.el") -Destination (Join-Path $emacs "$share\lisp")
+Copy-Dir (Join-Path $emacsFull "$share\etc\charsets") (Join-Path $emacs "$share\etc\charsets")
+Copy-Item -LiteralPath (Join-Path $emacsFull "$share\etc\COPYING") -Destination (Join-Path $emacs "$share\etc")
+
+# --- DDSKK ---
+$ddskk = Join-Path $Stage 'ddskk'
+$archive = Join-Path $Package 'ddskk.tar'
+& git -C $ddskkGit archive --format=tar -o $archive $DdskkCommit
+Invoke-Native 'git archive (DDSKK)'
+$ddskkAll = Join-Path $Package 'ddskk-src'
+if (Test-Path -LiteralPath $ddskkAll) { Remove-Item -LiteralPath $ddskkAll -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $ddskkAll, $ddskk | Out-Null
+& tar.exe -xf $archive -C $ddskkAll
+Invoke-Native 'tar (DDSKK)'
+Remove-Item -LiteralPath $archive
+# The Lisp files are DDSKK itself (and their own source); the rest
+# (manual, tutorial, build files) is not used by ddskk-ime.
+Copy-Item -Path (Join-Path $ddskkAll '*.el') -Destination $ddskk
+Copy-Item -LiteralPath (Join-Path $ddskkAll 'LICENSE') -Destination $ddskk
+Remove-Item -LiteralPath $ddskkAll -Recurse -Force
+# Compiled with the full Emacs: optional DDSKK files may need libraries
+# the trimmed one leaves out. Same Emacs version, so the .elc fit.
+& (Join-Path $emacsFull 'bin\emacs.exe') -Q --batch -l (Join-Path $PSScriptRoot 'compile-ddskk.el') $ddskk 2>&1 |
+    Where-Object { "$_" -match '^Not compiled|rror' } | ForEach-Object { Write-Host "$_" }
+Invoke-Native 'compile DDSKK'
+
+# --- Licenses and sources ---
+$licenses = Join-Path $Stage 'licenses'
+New-Item -ItemType Directory -Force -Path $licenses | Out-Null
+Copy-Item -LiteralPath (Join-Path $Root 'LICENSE') -Destination (Join-Path $licenses 'ddskk-ime-LICENSE.txt')
+Copy-Item -LiteralPath (Join-Path $emacsFull "$share\etc\COPYING") -Destination (Join-Path $licenses 'Emacs-COPYING.txt')
+Copy-Item -LiteralPath (Join-Path $ddskk 'LICENSE') -Destination (Join-Path $licenses 'DDSKK-LICENSE.txt')
+# Licenses of the Rust crates compiled into the DLLs and the launcher.
+Push-Location $Root
+try {
+    $full = & cargo metadata -q --format-version 1 --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
+    Invoke-Native 'cargo metadata (dependencies)'
+} finally {
+    Pop-Location
+}
+$crates = New-Object System.Collections.Generic.List[string]
+foreach ($p in $full.packages | Sort-Object name, version) {
+    if ($p.source -eq $null) { continue }  # our own crates
+    $dir = Split-Path $p.manifest_path -Parent
+    $files = Get-ChildItem -LiteralPath $dir -File |
+        Where-Object { $_.Name -match '^(LICENSE|LICENCE|COPYING|NOTICE)' }
+    $crates.Add("$($p.name) $($p.version): $($p.license)")
+    foreach ($f in $files) {
+        Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $licenses "crate-$($p.name)-$($p.version)-$($f.Name).txt")
+    }
+}
+$sources = @"
+ddskk-ime $Version
+https://github.com/frenzieddoll/ddskk-ime (GPL-3.0-or-later)
+
+This package contains the following free software. Each is
+distributed under its own license (see the files in this folder).
+Where the license asks for it (GPL), the complete corresponding
+source code is available at the places below.
+
+GNU Emacs $EmacsVersion (GPL-3.0-or-later), from the official Windows build
+  $EmacsUrl
+  SHA-256 $EmacsSha256
+  Only part of it is included (emacs\); nothing was changed except that
+  the debug information was removed from emacs.exe.
+  Source: https://ftp.gnu.org/gnu/emacs/emacs-$EmacsVersion.tar.xz
+  Sources of the bundled libraries (libgmp, libwinpthread):
+  https://ftp.gnu.org/gnu/emacs/windows/emacs-31/
+
+DDSKK (GPL-2.0-or-later), commit $DdskkCommit
+  $DdskkRepo
+  The Lisp files are included as source (ddskk\), with byte-compiled
+  copies and a generated skk-autoloads.el.
+
+SKK-JISYO.L (GPL-2.0-or-later), skk-dev/dict commit $DictCommit
+  $JisyoUrl
+  SHA-256 $JisyoSha256
+
+Rust crates compiled into ddskk-ime-server.exe and the TSF DLLs:
+$(($crates | ForEach-Object { "  $_" }) -join "`r`n")
+"@
+Set-Content -LiteralPath (Join-Path $licenses 'SOURCES.txt') -Value $sources -Encoding ASCII
+
+$size = (Get-ChildItem -LiteralPath $Stage -Recurse -File | Measure-Object Length -Sum).Sum
+Write-Host ("Staged ddskk-ime {0} in {1} ({2:N1} MB)" -f $Version, $Stage, ($size / 1MB))
+if ($NoSetup) { exit 0 }
+
+# --- Installer ---
+if (-not $Iscc) {
+    $candidates = @(
+        (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+        (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
+    )
+    $Iscc = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $Iscc) { $Iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source }
+    if (-not $Iscc) { throw 'Inno Setup 6 (ISCC.exe) not found; give -Iscc PATH or use -NoSetup' }
+}
+& $Iscc /Q "/DAppVersion=$Version" "/DStageDir=$Stage" "/O$Package" (Join-Path $PSScriptRoot 'ddskk-ime.iss')
+Invoke-Native 'ISCC'
+Write-Host "Built $(Join-Path $Package "ddskk-ime-$Version-setup.exe")"

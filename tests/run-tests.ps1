@@ -1,9 +1,10 @@
 # Run the Elisp tests (ERT) on Windows; same as tests/run-tests.sh.
-#   powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1 DDSKK_DIR [SKK_JISYO_L]
+#   powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1 DDSKK_DIR [SKK_JISYO_L] [-Emacs PATH]
 # Without SKK_JISYO_L, tests/fixtures/SKK-JISYO.test is used.
 param(
     [Parameter(Mandatory = $true)][string]$DdskkDir,
-    [string]$Jisyo = ''
+    [string]$Jisyo = '',
+    [string]$Emacs = 'emacs'
 )
 . "$PSScriptRoot\test-home.ps1"
 $Root = Split-Path $PSScriptRoot -Parent
@@ -11,7 +12,7 @@ $TestHome = New-TestHome $Root (Resolve-Path $DdskkDir).Path $Jisyo
 $oldHome = $env:HOME
 try {
     $env:HOME = $TestHome
-    & emacs -Q --batch `
+    & $Emacs -Q --batch `
         -L "$Root\lisp" `
         -l "$Root\lisp\ddskk-ime-init.el" `
         -l "$Root\tests\ddskk-ime-init-test.el" `

@@ -1,6 +1,6 @@
 [toolchain]
 channel = "1.95.0"
-components = ["rustfmt", "clippy"]
+components = ["rustfmt", "clippy", "llvm-tools"]
 # x86_64: the DLL for 64-bit applications and every other binary.
 # i686: the DLL for 32-bit applications (and the test harness that hosts it).
 targets = ["x86_64-pc-windows-msvc", "i686-pc-windows-msvc"]

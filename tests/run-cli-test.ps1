@@ -1,8 +1,11 @@
 # End-to-end test on Windows: Rust CLI -> Emacs server -> DDSKK.
 # Same as tests/run-cli-test.sh.
-#   powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 DDSKK_DIR
-# Needs the MSVC build tools (cargo build) and emacs on PATH.
-param([Parameter(Mandatory = $true)][string]$DdskkDir)
+#   powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 DDSKK_DIR [-Emacs PATH]
+# Needs the MSVC build tools (cargo build) and emacs on PATH (or -Emacs).
+param(
+    [Parameter(Mandatory = $true)][string]$DdskkDir,
+    [string]$Emacs = 'emacs'
+)
 . "$PSScriptRoot\test-home.ps1"
 $Root = Split-Path $PSScriptRoot -Parent
 
@@ -34,7 +37,7 @@ try {
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
     foreach ($case in $cases) {
         $keys, $expected = $case
-        $out = & $cli --lisp-dir (Join-Path $Root 'lisp') $keys 2>$null | Select-Object -Last 1
+        $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') $keys 2>$null | Select-Object -Last 1
         if ($out -eq $expected) {
             Write-Output "ok    $keys"
         } else {
@@ -48,7 +51,7 @@ try {
     $sequences = Get-Content (Join-Path $Root 'tests\fixtures\routing-sequences.txt') |
         Where-Object { $_ }
     foreach ($keys in $sequences) {
-        $out = & $cli --lisp-dir (Join-Path $Root 'lisp') --check-routing $keys 2>&1
+        $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') --check-routing $keys 2>&1
         if ($LASTEXITCODE -eq 0) {
             Write-Output "ok    routing: $keys"
         } else {
