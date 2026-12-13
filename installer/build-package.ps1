@@ -138,6 +138,16 @@ New-Item -ItemType Directory -Force -Path $dlls | Out-Null
 Copy-Item -LiteralPath (Join-Path $release 'ddskk-bridge-server.exe') -Destination $Stage
 Copy-Item -LiteralPath (Join-Path $release 'ddskk_bridge_tsf.dll') -Destination (Join-Path $dlls 'ddskk_bridge_tsf64.dll')
 Copy-Item -LiteralPath (Join-Path $release32 'ddskk_bridge_tsf.dll') -Destination (Join-Path $dlls 'ddskk_bridge_tsf32.dll')
+# A fresh Windows has no Visual C++ Redistributable: the C runtime must be
+# linked in (.cargo\config.toml), or regsvr32 cannot load the DLLs. The
+# CI runners have the runtime installed, so check the imports here.
+$objdump = Join-Path (Split-Path $objcopy -Parent) 'llvm-objdump.exe'
+foreach ($bin in @((Join-Path $Stage 'ddskk-bridge-server.exe')) + (Get-ChildItem -LiteralPath $dlls -Filter '*.dll').FullName) {
+    $imports = & $objdump -p $bin | Select-String 'DLL Name: (.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() }
+    Invoke-Native "llvm-objdump ($bin)"
+    $runtime = $imports | Where-Object { $_ -match '^(vcruntime|msvcp|api-ms-win-crt-)' }
+    if ($runtime) { throw "$bin needs the Visual C++ runtime: $($runtime -join ', ')" }
+}
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'lisp') | Out-Null
 Copy-Item -Path (Join-Path $Root 'lisp\*.el') -Destination (Join-Path $Stage 'lisp')
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'dict') | Out-Null

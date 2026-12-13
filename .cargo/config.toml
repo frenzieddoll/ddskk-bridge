@@ -1,0 +1,6 @@
+# Link the C runtime statically on Windows, so the TSF DLLs and the
+# launcher do not need VCRUNTIME140.dll (the Visual C++ Redistributable),
+# which a fresh Windows does not have: without it regsvr32 cannot load
+# the DLL and setup.exe fails.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
