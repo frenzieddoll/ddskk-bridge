@@ -10,6 +10,11 @@
 //! there is no Emacs and the client only probed. After `ready` the pipe
 //! carries the protocol as is: the launcher relays each request line to
 //! Emacs and its reply back (one request in flight, as on TCP).
+//!
+//! The line may instead be one of the [`COMMANDS`] of the IME's menu
+//! (see [`command`]): the launcher answers [`DONE`] at once and then does
+//! the work itself, as the user (restarting Emacs, opening files,
+//! dialogs), which an application in an AppContainer could not do.
 
 use std::io::{self, Read, Write};
 use std::time::Duration;
@@ -43,6 +48,31 @@ pub const PROBE: &str = "probe";
 pub const READY: &str = "ready";
 /// Launcher to client: no Emacs (after `probe`).
 pub const NONE: &str = "none";
+
+/// Client to launcher (menu): save the dictionary, restart Emacs.
+pub const RESTART: &str = "restart";
+/// Client to launcher (menu): open the settings file (init.el) in an
+/// editor, creating it from the example if there is none.
+pub const OPEN_SETTINGS: &str = "open-settings";
+/// Client to launcher (menu): open the settings folder in Explorer.
+pub const OPEN_FOLDER: &str = "open-folder";
+/// Client to launcher (menu): open emacs.log.
+pub const OPEN_LOG: &str = "open-log";
+/// Client to launcher (menu): choose a dictionary and merge it.
+pub const MERGE: &str = "merge";
+/// Client to launcher (menu): show the versions.
+pub const VERSION: &str = "version";
+/// Every menu command.
+pub const COMMANDS: [&str; 6] = [
+    RESTART,
+    OPEN_SETTINGS,
+    OPEN_FOLDER,
+    OPEN_LOG,
+    MERGE,
+    VERSION,
+];
+/// Launcher to client: the command was taken (it runs on its own).
+pub const DONE: &str = "done";
 
 /// Overrides the pipe name (tests run their own launcher).
 pub const NAME_ENV: &str = "DDSKK_IME_PIPE";
@@ -89,6 +119,40 @@ pub fn user_sid() -> io::Result<String> {
     }
 }
 
+/// Send a menu command (one of [`COMMANDS`]) to the launcher at `name`.
+/// Returns once the launcher took it; the work goes on in the launcher.
+pub fn command(name: &str, command: &str, deadline: Duration) -> io::Result<()> {
+    let Some(mut stream) = PipeStream::open(name)? else {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "ddskk-ime-server is not running",
+        ));
+    };
+    stream.set_timeout(deadline)?;
+    stream.write_all(format!("{command}\n").as_bytes())?;
+    let answer = read_answer(&mut stream)?;
+    if answer == DONE {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("launcher answered {answer:?}")))
+    }
+}
+
+/// The launcher's one-line answer, read byte by byte so that nothing
+/// after it is consumed.
+fn read_answer(stream: &mut PipeStream) -> io::Result<String> {
+    let mut answer = Vec::new();
+    let mut byte = [0u8];
+    while answer.len() < 64 {
+        match stream.read(&mut byte)? {
+            0 => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+            _ if byte[0] == b'\n' => break,
+            _ => answer.push(byte[0]),
+        }
+    }
+    Ok(String::from_utf8_lossy(&answer).into_owned())
+}
+
 /// Connect to the launcher at `name`. `start`: have it start Emacs if it
 /// is not running (waiting up to `deadline` for that). `Ok(None)`: no
 /// launcher, or no Emacs and `start` was false.
@@ -101,24 +165,15 @@ pub fn connect(name: &str, start: bool, deadline: Duration) -> Result<Option<Cli
     stream
         .write_all(format!("{request}\n").as_bytes())
         .map_err(crate::io_error)?;
-    // The answer is one short line; read it byte by byte so that nothing
-    // after it is consumed.
-    let mut answer = Vec::new();
-    let mut byte = [0u8];
-    while answer.len() < 64 {
-        match stream.read(&mut byte).map_err(crate::io_error)? {
-            0 => return Err(Error::Closed),
-            _ if byte[0] == b'\n' => break,
-            _ => answer.push(byte[0]),
-        }
-    }
-    match std::str::from_utf8(&answer) {
-        Ok(READY) => Client::over(Box::new(stream), deadline).map(Some),
-        Ok(NONE) => Ok(None),
-        _ => Err(Error::Protocol(format!(
-            "launcher answered {:?}",
-            String::from_utf8_lossy(&answer)
-        ))),
+    let answer = match read_answer(&mut stream) {
+        Ok(answer) => answer,
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Err(Error::Closed),
+        Err(e) => return Err(crate::io_error(e)),
+    };
+    match answer.as_str() {
+        READY => Client::over(Box::new(stream), deadline).map(Some),
+        NONE => Ok(None),
+        _ => Err(Error::Protocol(format!("launcher answered {answer:?}"))),
     }
 }
 

@@ -279,6 +279,31 @@
       (when d (delete-process d))
       (ddskk-server-stop))))
 
+;; shutdown は保存待ちの個人辞書を保存してから、サーバーを止める。
+(ert-deftest ddskk-server-shutdown ()
+  (let ((c (ddskk-server-test--connect))
+        saved)
+    (unwind-protect
+        (cl-letf (((symbol-function 'ddskk-server--save-jisyo)
+                   (lambda () (setq saved t ddskk-server--save-timer nil)))
+                  ;; Not `kill-emacs': this is the test's own Emacs.
+                  (ddskk-server-exit-function #'ddskk-server-stop))
+          (let ((hello (ddskk-server-test--hello c)))
+            (should (string-match-p "\\`ddskk-ime (Emacs " (alist-get 'server hello))))
+          (should (equal (alist-get 'code (alist-get 'error (ddskk-server-test--req c :op "shutdown")))
+                         "unauthorized"))
+          (should (process-live-p ddskk-server--process))
+          (ddskk-server--schedule-save)
+          (should (alist-get 'ok (ddskk-server-test--req c :op "shutdown" :token ddskk-server-test--token)))
+          (should saved)
+          (should (null ddskk-server--save-timer))
+          (let ((deadline (+ (float-time) 3)))
+            (while (and (process-live-p ddskk-server--process) (< (float-time) deadline))
+              (accept-process-output nil 0.05)))
+          (should-not (process-live-p ddskk-server--process)))
+      (delete-process c)
+      (ddskk-server-stop))))
+
 ;; 取り込んだ候補は、そのまま変換に使われる（L 辞書にない見出しで確かめる）。
 (ert-deftest ddskk-server-merge-jisyo ()
   (let* ((c (ddskk-server-test--connect))

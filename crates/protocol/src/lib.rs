@@ -62,6 +62,11 @@ pub enum RequestBody {
     Stats {
         token: String,
     },
+    /// Save the personal dictionary and exit (the launcher's restart).
+    /// Needs the token like `MergeJisyo`.
+    Shutdown {
+        token: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -534,6 +539,14 @@ mod tests {
                 contexts: 1,
                 sessions: 1,
             })
+        );
+    }
+
+    #[test]
+    fn shutdown_round_trip() {
+        assert_eq!(
+            request(5, RequestBody::Shutdown { token: "t".into() }),
+            "{\"v\":1,\"id\":5,\"op\":\"shutdown\",\"token\":\"t\"}\n"
         );
     }
 

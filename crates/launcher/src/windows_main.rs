@@ -49,7 +49,8 @@ use windows::Win32::System::Pipes::{
     PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    GetCurrentProcess, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows::core::HSTRING;
 
@@ -64,17 +65,21 @@ const RELAY_TIMEOUT: Duration = Duration::from_secs(60);
 /// the launcher.
 const CLIENT_ACCESS: u32 = 0x0012_008B;
 
+/// How long a restart waits for Emacs to save and exit by itself.
+const SHUTDOWN_WAIT: Duration = Duration::from_secs(10);
+
 /// Emacs as the launcher knows it.
-struct Emacs {
-    config: Config,
+pub struct Emacs {
+    pub config: Config,
     /// The running server; also held while starting one, so that
     /// concurrent clients wait for it instead of starting another.
     info: Mutex<Option<ServerInfo>>,
 }
 
 impl Emacs {
-    /// The running server; with `start`, start it if there is none.
-    fn server(self: &Arc<Self>, start: bool) -> Option<ServerInfo> {
+    /// The running server; with `start`, start it if there is none
+    /// (`reason` goes into the log).
+    pub fn server(self: &Arc<Self>, start: bool, reason: &str) -> Option<ServerInfo> {
         let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
         // Emacs may have exited before its watcher noticed: a client
         // asking right after a crash would otherwise get a dead port.
@@ -85,7 +90,7 @@ impl Emacs {
             *info = None;
         }
         if info.is_none() && start {
-            match start_emacs(&self.config) {
+            match start_emacs(&self.config, reason) {
                 Ok(running) => {
                     *info = Some(running.info.clone());
                     let emacs = Arc::clone(self);
@@ -95,6 +100,26 @@ impl Emacs {
             }
         }
         info.clone()
+    }
+
+    /// Have Emacs save the personal dictionary and exit (killing it if it
+    /// does not), then start a new one: it reads the settings again.
+    pub fn restart(self: &Arc<Self>) -> Result<ServerInfo, String> {
+        let old = self.info.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(info) = &old {
+            let asked = shutdown(info);
+            if !(asked && wait_exit(info.pid, SHUTDOWN_WAIT)) {
+                terminate(info.pid);
+            }
+            // The watcher forgets it too, unless a new one came meanwhile.
+            let mut current = self.info.lock().unwrap_or_else(|e| e.into_inner());
+            if current.as_ref() == Some(info) {
+                let _ = info.remove_if_current(&self.config.discovery);
+                *current = None;
+            }
+        }
+        self.server(true, "restart from the menu")
+            .ok_or_else(|| format!("Emacs did not start; see {}", self.config.log.display()))
     }
 
     fn watch(&self, mut running: Running) {
@@ -108,6 +133,58 @@ impl Emacs {
             *info = None;
         }
     }
+}
+
+/// Ask Emacs to save and exit (`shutdown`); whether it agreed.
+fn shutdown(info: &ServerInfo) -> bool {
+    let Ok(mut client) =
+        ddskk_ime_ipc_client::Client::connect(info.addr(), &info.token, Duration::from_secs(3))
+    else {
+        return false;
+    };
+    client
+        .call(RequestBody::Shutdown {
+            token: info.token.clone(),
+        })
+        .is_ok_and(|r| r.ok)
+}
+
+/// Wait up to `timeout` for process `pid` to exit; whether it did.
+fn wait_exit(pid: u32, timeout: Duration) -> bool {
+    let ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: plain Win32 calls; the handle is closed before returning.
+    unsafe {
+        match OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            Ok(process) => {
+                let exited = WaitForSingleObject(process, ms) != WAIT_TIMEOUT;
+                let _ = CloseHandle(process);
+                exited
+            }
+            Err(_) => true,
+        }
+    }
+}
+
+/// Kill process `pid` and wait for it to go.
+fn terminate(pid: u32) {
+    // SAFETY: plain Win32 calls; the handle is closed before returning.
+    unsafe {
+        if let Ok(process) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) {
+            let _ = TerminateProcess(process, 1);
+            let _ = WaitForSingleObject(process, 5000);
+            let _ = CloseHandle(process);
+        }
+    }
+}
+
+/// The local time as `YYYY-MM-DD hh:mm:ss`.
+pub fn local_time() -> String {
+    // SAFETY: GetLocalTime only fills the returned struct.
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+    )
 }
 
 /// Whether process `pid` is still running. Called only for the Emacs
@@ -171,7 +248,7 @@ pub fn serve(config: Config, foreground: bool) -> ExitCode {
         info: Mutex::new(None),
     });
     if foreground {
-        match emacs.server(true) {
+        match emacs.server(true, "--foreground") {
             Some(info) => eprintln!("Emacs server on {} (pid {})", info.addr(), info.pid),
             None => return ExitCode::FAILURE,
         }
@@ -269,9 +346,15 @@ fn relay(emacs: &Arc<Emacs>, pipe: File) -> Result<(), String> {
     let start = match request.trim_end() {
         pipe::START => true,
         pipe::PROBE => false,
+        command if pipe::COMMANDS.contains(&command) => {
+            // Answer at once: the IME's menu must not wait for dialogs.
+            writeln!(pipe_out, "{}", pipe::DONE).map_err(|e| e.to_string())?;
+            crate::menu::run(emacs, command);
+            return Ok(());
+        }
         other => return Err(format!("unknown request {other:?}")),
     };
-    let Some(info) = emacs.server(start) else {
+    let Some(info) = emacs.server(start, "asked by the IME") else {
         let _ = writeln!(pipe_out, "{}", pipe::NONE);
         return Ok(());
     };
@@ -353,7 +436,7 @@ pub fn has_stdout() -> bool {
 /// Show `text` in a message box and wait for the user to close it.
 pub fn message_box(text: &str, error: bool) {
     use windows::Win32::UI::WindowsAndMessaging::{
-        MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MessageBoxW,
+        MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
     };
     let icon = if error {
         MB_ICONERROR
@@ -366,7 +449,9 @@ pub fn message_box(text: &str, error: bool) {
             None,
             &HSTRING::from(text),
             &HSTRING::from("ddskk-ime"),
-            MB_OK | icon,
+            // In front: the launcher has no window of its own (the menu's
+            // DLL allowed us to take the foreground).
+            MB_OK | icon | MB_SETFOREGROUND | MB_TOPMOST,
         );
     }
 }

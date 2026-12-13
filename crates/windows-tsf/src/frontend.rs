@@ -408,6 +408,7 @@ mod tests {
                 RequestBody::Close { .. } => "close",
                 RequestBody::MergeJisyo { .. } => "merge_jisyo",
                 RequestBody::Stats { .. } => "stats",
+                RequestBody::Shutdown { .. } => "shutdown",
             };
             self.log.borrow_mut().push(op.into());
             if op == "key" {

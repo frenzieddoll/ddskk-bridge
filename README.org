@@ -17,11 +17,12 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
   （サンドボックス＝AppContainer の中のアプリ）で、DDSKK で変換した日本語をインライン入力できる。
 - 64 ビットのアプリと 32 ビットのアプリの両方で動く。パスワード欄では IME はキーを受け取らない。
 - かな入力、漢字変換、送り仮名、候補一覧（Windows の候補ウィンドウ）、辞書登録、登録の削除（▼で X）、
-  タスクバーの入力モード表示（あ / ア / A）。
+  タスクバーの入力モード表示（あ / ア / A）と、その右クリックメニュー（Emacs の再起動、設定・ログを開く、
+  辞書の取り込みなど）。
 - 常駐 Emacs が止まっても通常のキー入力は続けられ、次の C-j で起動し直す。
 - setup.exe（Emacs・DDSKK・SKK-JISYO.L を同梱）でのインストール・上書き・アンインストール。
 - 個人辞書は UTF-8・改行 LF。ほかで育てた辞書を取り込める（=--merge-jisyo=）。
-- 自動テスト: Emacs Lisp（ERT 69 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
+- 自動テスト: Emacs Lisp（ERT 70 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
   TSF を通した結合テスト（実機で手動実行）。GitHub Actions で Linux・Windows のテストを回している。
 - 性能（Windows 実機・SKK-JISYO.L）: 1 キーの処理は中央値 0.16 ms・p99 0.83 ms（通信と DDSKK）、
   常駐 Emacs の使用メモリ約 47 MB、待機中の CPU はほぼ 0。詳細は計画書の「性能目標」。
@@ -38,7 +39,7 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 - *DDSKK の機能*: 再変換はない。候補一覧・辞書登録・登録削除の確認以外でミニバッファを使う機能
   （read-string 等）は、変換を取り消す（文字コード入力 =\= など）。辞書登録欄での編集は上のキーと Ctrl+V（貼り付け）。
   候補の注釈（=;= の後ろ）は表示しない。S式の候補（プログラム実行変換）・数値変換・abbrev・接頭辞/接尾辞は使える。
-- *設定*: 設定画面はない。=~/.ddskk-ime/user/init.el= を編集し、常駐 Emacs を再起動して反映する。
+- *設定*: 設定画面はない。=~/.ddskk-ime/user/init.el= を編集し、メニューの「Emacs を再起動」で反映する。
 - *Emacs の中*: Windows 版 Emacs（emacs.exe）では IME を無効にする（Emacs 自身の DDSKK を使う）。
 - *初回*: 最初の C-j で常駐 Emacs を起動するので、0.5〜1 秒待つ。
 - *setup.exe にはコード署名がない*。実行時に SmartScreen の警告が出る。
@@ -73,14 +74,28 @@ ASCII 入力から始まり、C-j で日本語入力、C-l で ASCII 入力に�
 （大文字で変換開始、SPC で次の候補、x で前の候補、候補がなくなれば辞書登録）。
 入力モードは全体で1つで、アプリや入力欄を移っても変わらない。未確定の文字はフォーカスを失うと取り消す。
 
+タスクバーの入力モード表示（あ / ア / A）を右クリックすると、次のメニューが出る。
+| 項目 | すること |
+|------+----------|
+| Emacs を再起動（設定を読み直す） | 保存待ちの個人辞書を保存してから常駐 Emacs を終わらせ、起動し直す（1 秒ほど） |
+| 設定ファイルを開く（init.el） | =~/.ddskk-ime/user/init.el= を開く。なければ作者の設定例から作る（=init= だけあればそれを開く） |
+| 設定フォルダを開く | =~/.ddskk-ime/user= をエクスプローラーで開く |
+| 個人辞書を取り込む… | 辞書ファイルを選んで個人辞書に取り込む（下の「個人辞書」の =--merge-jisyo= と同じ） |
+| ログを開く | =%LOCALAPPDATA%\ddskk-ime\emacs.log= を開く |
+| バージョン情報 | ddskk-ime・Emacs・DDSKK の版を出す |
+メニューの仕事は常駐ランチャー（ddskk-ime-server.exe）がする。そのため、スタートメニューの検索欄のような
+サンドボックスの中のアプリで開いても使える。
+
 ** 設定
 個人の設定は =~/.ddskk-ime/user/init.el= に、通常の DDSKK と同じ書き方で書く（=~= は =%USERPROFILE%=）。
 DDSKK の =skk-init-file= なので、拡張子のない =init= でも読む（両方あれば =init.el=）。
 例は =C:\Program Files\ddskk-ime\doc\user-init-example.el=（作者の設定）。
-書き換えたら、タスクマネージャーで emacs.exe を終了してから C-j を押すと読み直す。
+書き換えたら、メニューの「Emacs を再起動」で読み直す（メニューの項目は「使い方」を参照）。
 候補一覧・辞書登録のフォントと文字の大きさも、ここで =ddskk-ime-panel-font= と
 =ddskk-ime-panel-font-percent= を設定する。
-Emacs の出力は =%LOCALAPPDATA%\ddskk-ime\emacs.log= に残る。
+Emacs の出力は =%LOCALAPPDATA%\ddskk-ime\emacs.log= に残る。Emacs を起動するたびに新しく作り直し、
+先頭に起動の時刻・ランチャーの版・起動の理由を書く。続く行は Emacs と DDSKK の版。ひとつ前の Emacs のログは
+=emacs.log.old= に残る。入力した文字はログに書かない。
 
 日付・時刻などの S式の候補が欲しいときは、skk-dev/dict の SKK-JISYO.lisp（=きょう=・=あした=・=いま=・
 =#にちご= など）を置いて、init.el で共通辞書より先に引くようにする（SKK-JISYO.L の =きょう= や =today= には
@@ -114,6 +129,7 @@ Emacs の出力は =%LOCALAPPDATA%\ddskk-ime\emacs.log= に残る。
 
 逆向き（ddskk-ime の個人辞書を通常の Emacs の DDSKK に取り込む）は、=lisp/ddskk-ime-jisyo.el= を読み込んで
 =M-x ddskk-ime-merge-jisyo= を使う。
+メニューの「個人辞書を取り込む…」でも、ファイルを選んで同じように取り込める。
 
 ** ライセンスと同梱物
 GPL-3.0-or-later（[[file:LICENSE][LICENSE]]）。同梱物（Emacs、DDSKK、SKK-JISYO.L、Rust のクレート）のライセンスと

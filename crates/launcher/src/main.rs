@@ -36,7 +36,10 @@
 //! - `HOME` is set to the user profile for Emacs if it is not set, so that
 //!   `~/.ddskk-ime` means the same directory as in the tests.
 //!
-//! Emacs's messages go to `emacs.log` next to the discovery file.
+//! Emacs's messages go to `emacs.log` next to the discovery file,
+//! started anew (after a heading line: time, version, why) each time
+//! Emacs starts; the previous one is kept as `emacs.log.old`. What the
+//! user types is never written there.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -52,6 +55,8 @@ use ddskk_ime_ipc_client::discovery::{self, ServerInfo};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 
+#[cfg(windows)]
+mod menu;
 mod merge;
 #[cfg(windows)]
 mod windows_main;
@@ -106,9 +111,20 @@ struct Running {
 }
 
 /// Start Emacs, wait for its port and write the discovery file.
-fn start_emacs(config: &Config) -> Result<Running, String> {
+/// `reason` (why it starts) goes into the log's heading.
+fn start_emacs(config: &Config, reason: &str) -> Result<Running, String> {
     if let Some(dir) = config.log.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {dir:?}: {e}"))?;
+    }
+    // Keep the log of the Emacs before (it may tell why that one ended).
+    let _ = std::fs::rename(&config.log, old_log(config));
+    if let Ok(mut log) = File::create(&config.log) {
+        let _ = writeln!(
+            log,
+            "ddskk-ime-server {}: starting Emacs ({reason}) at {}",
+            env!("CARGO_PKG_VERSION"),
+            now()
+        );
     }
     let token = random_token()?;
     let lisp = |name: &str| config.lisp_dir.join(name);
@@ -143,7 +159,7 @@ fn start_emacs(config: &Config) -> Result<Running, String> {
     // Emacs reports the port on stderr; the rest goes to the log. Keep
     // reading so that Emacs never blocks on a full pipe.
     let stderr = child.stderr.take().expect("stderr is piped");
-    let mut log = File::create(&config.log).ok();
+    let mut log = File::options().append(true).open(&config.log).ok();
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut sent = false;
@@ -151,7 +167,9 @@ fn start_emacs(config: &Config) -> Result<Running, String> {
             if !sent && let Some(port) = line.strip_prefix("DDSKK-IME-PORT ") {
                 let _ = tx.send(port.trim().parse::<u16>().ok());
                 sent = true;
-            } else if let Some(log) = log.as_mut() {
+            } else if let Some(log) = log.as_mut()
+                && !line.trim().is_empty()
+            {
                 let _ = writeln!(log, "{line}");
             }
         }
@@ -190,6 +208,26 @@ fn start_emacs(config: &Config) -> Result<Running, String> {
 fn wait_for_exit(config: &Config, mut running: Running) {
     let _ = running.child.wait();
     let _ = running.info.remove_if_current(&config.discovery);
+}
+
+/// The previous Emacs's log.
+fn old_log(config: &Config) -> PathBuf {
+    config.log.with_file_name("emacs.log.old")
+}
+
+/// The local time, for the log.
+fn now() -> String {
+    #[cfg(windows)]
+    {
+        windows_main::local_time()
+    }
+    #[cfg(not(windows))]
+    {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        format!("unix time {secs}")
+    }
 }
 
 /// Append a launcher message to the log (there is no console).
@@ -258,7 +296,7 @@ fn main() -> ExitCode {
             eprintln!("ddskk-ime-server: without --foreground this runs on Windows only");
             return ExitCode::FAILURE;
         }
-        match start_emacs(&config) {
+        match start_emacs(&config, "--foreground") {
             Ok(running) => {
                 eprintln!(
                     "Emacs server on {} (pid {})",

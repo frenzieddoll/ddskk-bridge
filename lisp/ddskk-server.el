@@ -94,6 +94,8 @@ For `emacs --batch'.  Prints the port to standard error."
          (port (ddskk-server-start token)))
     (setenv "DDSKK_IME_TOKEN" nil)
     (message "DDSKK-IME-PORT %d" port)
+    ;; ランチャーのログ（emacs.log）の見出しに続く1行。
+    (message "%s" (ddskk-server--version))
     (while (process-live-p ddskk-server--process)
       (accept-process-output nil 60))))
 
@@ -158,6 +160,41 @@ For `emacs --batch'.  Prints the port to standard error."
                           (candidates . ,(plist-get result :candidates))
                           (backup . ,(or (plist-get result :backup) :null)))))))
         (error (ddskk-server--error-reply id "merge_failed" (error-message-string err))))))))
+
+;;;; Version and shutdown
+;;
+;; hello の応答の server は版を含む（ランチャーのバージョン情報が使う）。
+;; shutdown はランチャーの「Emacs を再起動」が送る: 保存待ちの個人辞書を
+;; すぐに保存してから終わる（強制終了だと最後の数秒の更新が失われる）。
+;; トークンを要る（AppContainer のアプリが直接止めることはできない。止めたい
+;; ときはランチャーに頼む）。
+
+(defvar ddskk-server-exit-function #'ddskk-server--exit
+  "Called after the reply to shutdown (tests replace it).")
+
+(defun ddskk-server--exit ()
+  "Stop serving and exit Emacs.
+`ddskk-server-run-batch' waits in `accept-process-output', which a timer
+does not end: exit here rather than wait for its loop to notice."
+  (ddskk-server-stop)
+  (kill-emacs 0))
+
+(defun ddskk-server--version ()
+  "The server's name and versions, for hello and the log."
+  (format "ddskk-ime (Emacs %s; %s)" emacs-version
+          (if (fboundp 'skk-version) (skk-version) "DDSKK")))
+
+(defun ddskk-server--shutdown (id req)
+  "Handle a shutdown request REQ with ID: save, reply, then stop serving."
+  (if (not (and (stringp (alist-get 'token req))
+                (string= (alist-get 'token req) ddskk-server--token)))
+      (ddskk-server--error-reply id "unauthorized" "shutdown needs the token")
+    (when (timerp ddskk-server--save-timer)
+      (cancel-timer ddskk-server--save-timer)
+      (ddskk-server--save-jisyo))
+    ;; 応答を送ってから終わる。
+    (run-at-time 0.2 nil ddskk-server-exit-function)
+    `((v . ,ddskk-server-protocol-version) (id . ,id) (ok . t))))
 
 ;;;; Statistics (tests)
 ;;
@@ -318,7 +355,7 @@ In percent of Windows's message font (9 pt at 100% scaling), from 50 to
             (ddskk-server--send process
                                 `((v . ,ddskk-server-protocol-version)
                                   (id . ,id) (ok . t)
-                                  (server . "ddskk-ime")
+                                  (server . ,(ddskk-server--version))
                                   (mode . ,(symbol-name ddskk-engine-mode)))))
         (ddskk-server--send process (ddskk-server--error-reply id "unauthorized" "Authentication failed"))
         (delete-process process)))
@@ -416,6 +453,7 @@ the engine still sees it, to commit before the application gets it."
       ("ping" `((v . ,ddskk-server-protocol-version) (id . ,id) (ok . t)))
       ("merge_jisyo" (ddskk-server--merge-jisyo id req))
       ("stats" (ddskk-server--stats id req))
+      ("shutdown" (ddskk-server--shutdown id req))
       ((guard (not (stringp context)))
        (ddskk-server--error-reply id "bad_request" "Missing context"))
       ("open"

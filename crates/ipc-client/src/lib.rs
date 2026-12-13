@@ -79,6 +79,8 @@ pub struct Client {
     stream: BufReader<Box<dyn Transport>>,
     next_id: u64,
     broken: bool,
+    /// The server's name and versions, from `hello` (`connect` only).
+    server: Option<String>,
 }
 
 impl Client {
@@ -87,9 +89,10 @@ impl Client {
         let stream = TcpStream::connect_timeout(&addr, deadline).map_err(Error::Io)?;
         stream.set_nodelay(true).map_err(Error::Io)?;
         let mut client = Client::over(Box::new(stream), deadline)?;
-        client.call(RequestBody::Hello {
+        let hello = client.call(RequestBody::Hello {
             token: token.to_owned(),
         })?;
+        client.server = hello.server;
         Ok(client)
     }
 
@@ -100,6 +103,7 @@ impl Client {
             stream: BufReader::new(stream),
             next_id: 1,
             broken: false,
+            server: None,
         };
         client.set_deadline(deadline)?;
         Ok(client)
@@ -111,6 +115,12 @@ impl Client {
             .get_mut()
             .set_timeout(deadline)
             .map_err(Error::Io)
+    }
+
+    /// What the server said it is in `hello` (after [`Client::connect`]),
+    /// e.g. `ddskk-ime (Emacs 31.1; Daredevil SKK/17.1)`.
+    pub fn server_name(&self) -> Option<&str> {
+        self.server.as_deref()
     }
 
     pub fn is_broken(&self) -> bool {

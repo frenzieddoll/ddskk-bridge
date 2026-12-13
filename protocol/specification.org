@@ -21,8 +21,31 @@ AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続�
   =start= のときだけ起動し、トークンで =hello= を済ませて =ready= を返す。=probe= で Emacs がなければ =none= を返して切断する。
 - =ready= の後は上のとおりの JSON Lines。launcher は要求1行を Emacs へ、応答1行をクライアントへ中継する。
   クライアントは =hello= を送らない。
+- 最初の1行は、=start= / =probe= の代わりに IME のメニューのコマンドでもよい（下）。
 - クライアントは SECURITY_IDENTIFICATION で開く（launcher はクライアントになりすませない）。
 - launcher は従来どおり %LOCALAPPDATA%\ddskk-ime\server.json（ポート・トークン・pid）も書く（テスト・ツール用）。
+
+*** メニューのコマンド
+タスクバーの入力モード表示の右クリックメニューで項目を選ぶと、DLL はパイプにつないで1行だけ送る。
+launcher はすぐに =done= を返し、その後でユーザー本人として仕事をする（ダイアログを待たせないため）。
+メニューを開いたアプリは AppContainer の中かもしれず、Emacs の再起動もユーザーのファイルを開くこともできないので、
+仕事は launcher がする。DLL は送る前に AllowSetForegroundWindow で、launcher のダイアログが前面に出られるようにする。
+| 行 | launcher がすること |
+|----+---------------------|
+| =restart= | Emacs に =shutdown= を送り（保存待ちの個人辞書を保存して終わる）、終わりを待って起動し直す。10 秒で終わらなければ強制終了する |
+| =open-settings= | ~/.ddskk-ime/user/init.el を関連付けで開く。なければ同梱の設定例から作る（=init= だけあればそれを開く） |
+| =open-folder= | ~/.ddskk-ime/user をエクスプローラーで開く |
+| =open-log= | emacs.log（なければ emacs.log.old）を開く |
+| =merge= | ファイル選択ダイアログで辞書を選ばせ、=merge_jisyo= で個人辞書に取り込み、結果をメッセージボックスで出す |
+| =version= | launcher の版と hello の =server=（Emacs・DDSKK の版）をメッセージボックスで出す |
+関連付けのないファイル（拡張子のない =init=、Emacs がないときの =.el=）はメモ帳で開く。
+失敗は launcher のログに書き、メッセージボックスでも出す。=start= / =probe= / これら以外の行には何も返さずに切断する。
+
+*** ログ
+launcher は Emacs を起動するたびに %LOCALAPPDATA%\ddskk-ime\emacs.log を作り直す（前のものは emacs.log.old）。
+先頭は =ddskk-ime-server <版>: starting Emacs (<理由>) at <時刻>= の1行。続いて Emacs の標準エラーのうち
+=DDSKK-IME-PORT= 以外の空でない行を書く。サーバーは起動直後に版（hello の =server= と同じ）を1行出す。
+要求・応答の中身（入力した文字）は書かない。
 
 * 認証
 最初の要求は =hello= でなければならない。共有秘密（トークン、32文字以上）は起動側が安全な乱数で作り、環境変数 =DDSKK_IME_TOKEN= でEmacsに渡す。Emacsは読んだ後この環境変数を消す。不一致・hello以外の要求は =unauthorized= を返して切断する。
@@ -30,7 +53,7 @@ AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続�
 * 要求
 | op | フィールド | 意味 |
 |----+------------+------|
-| hello | token | 認証。応答に server, mode |
+| hello | token | 認証。応答に server（=ddskk-ime (Emacs <版>; <DDSKK の版>)=）, mode |
 | ping | | 疎通確認 |
 | open | context | 入力コンテキストを作る（世代1） |
 | key | context, generation?, key | キーを1つ処理する |
@@ -39,6 +62,7 @@ AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続�
 | close | context | コンテキストを破棄する |
 | merge_jisyo | token, path | 辞書ファイル path（絶対パス）を個人辞書へマージして保存する |
 | stats | token | サーバーが持っている接続・コンテキスト・エンジンのセッションの数（テスト用） |
+| shutdown | token | 保存待ちの個人辞書を保存し、応答を返してから Emacs を終える（launcher の再起動用） |
 
 merge_jisyo は hello とは別に token を要る（launcher のパイプ経由のクライアント、つまり AppContainer の
 アプリはトークンを知らないので、任意のファイルを個人辞書へ読み込ませることはできない）。応答は
@@ -48,6 +72,9 @@ merge_jisyo は hello とは別に token を要る（launcher のパイプ経由
 stats も token を要る。応答は ="stats":{"connections":N,"contexts":M,"sessions":K}=（数えるのは
 問い合わせた接続も含む）。TSF の寿命テスト（ddskk-ime-tsf-harness lifetime）が、アプリの終了や IME の
 切替の後にサーバーへ何も残っていないことを確かめるのに使う。
+
+shutdown も token を要る（AppContainer のアプリが Emacs を止めることはできない。止めたいときは
+launcher に =restart= を頼む）。応答は ="ok":true= だけで、その約 0.2 秒後に Emacs が終わる。
 
 context は接続ごとの名前空間。切断すると、その接続のコンテキストはすべて破棄される。
 key の generation が現在の世代と違えば =stale_generation= で拒否する（省略時は検査しない）。
@@ -106,7 +133,7 @@ code: bad_json（切断）, too_long（切断）, bad_request, bad_version, unau
 * 例
 #+begin_src json
 {"v":1,"id":1,"op":"hello","token":"..."}
-{"v":1,"id":1,"ok":true,"server":"ddskk-ime","mode":"latin"}
+{"v":1,"id":1,"ok":true,"server":"ddskk-ime (Emacs 31.1; <DDSKK の版>)","mode":"latin"}
 {"v":1,"id":7,"op":"key","context":"c1","key":{"symbol":"space"}}
 {"v":1,"id":7,"ok":true,"context":"c1","generation":1,"seq":6,"handled":true,"mode":"hiragana","composing":true,"effects":[{"type":"set_preedit","text":"▼漢字","cursor":3}]}
 #+end_src
