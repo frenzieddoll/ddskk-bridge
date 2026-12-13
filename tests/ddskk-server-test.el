@@ -178,8 +178,8 @@
           (let ((r (ddskk-server-test--req c :op "open" :context "a")))
             (should (assq 'frontend r))
             (should-not (alist-get 'frontend r)))
-          (let ((ddskk-ime-panel-font "BIZ UDGothic")
-                (ddskk-ime-panel-font-percent 175))
+          (let ((ddskk-bridge-panel-font "BIZ UDGothic")
+                (ddskk-bridge-panel-font-percent 175))
             (should (equal (alist-get 'frontend
                                       (ddskk-server-test--req c :op "open" :context "b"))
                            '((panel_font . "BIZ UDGothic")
@@ -289,7 +289,7 @@
                   ;; Not `kill-emacs': this is the test's own Emacs.
                   (ddskk-server-exit-function #'ddskk-server-stop))
           (let ((hello (ddskk-server-test--hello c)))
-            (should (string-match-p "\\`ddskk-ime (Emacs " (alist-get 'server hello))))
+            (should (string-match-p "\\`ddskk-bridge (Emacs " (alist-get 'server hello))))
           (should (equal (alist-get 'code (alist-get 'error (ddskk-server-test--req c :op "shutdown")))
                          "unauthorized"))
           (should (process-live-p ddskk-server--process))
@@ -379,7 +379,7 @@
       (ddskk-server-stop))))
 
 (defun ddskk-server-test--z-buffer-p ()
-  (cl-some (lambda (b) (string-match-p "\\` \\*ddskk-ime [0-9]+/z\\*" (buffer-name b)))
+  (cl-some (lambda (b) (string-match-p "\\` \\*ddskk-bridge [0-9]+/z\\*" (buffer-name b)))
            (buffer-list)))
 
 (ert-deftest ddskk-server-close-releases-contexts ()

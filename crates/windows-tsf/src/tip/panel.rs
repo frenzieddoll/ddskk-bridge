@@ -12,7 +12,7 @@
 
 use std::cell::RefCell;
 
-use ddskk_ime_protocol::{CandidateList, FrontendSettings, Registration};
+use ddskk_bridge_protocol::{CandidateList, FrontendSettings, Registration};
 use windows::Win32::Foundation::{
     ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
@@ -35,14 +35,14 @@ use windows_core::{Error, PCWSTR, Result, w};
 
 use super::module;
 
-const CLASS: PCWSTR = w!("DdskkImePanel");
+const CLASS: PCWSTR = w!("DdskkBridgePanel");
 
 /// Space around the text, in pixels.
 const PADDING: i32 = 4;
 
 /// Default size of the text relative to Windows's message font (9 pt at
 /// 100%), in percent. That font is meant for dialog text and reads small
-/// here. The user can change it (`ddskk-ime-panel-font-percent`).
+/// here. The user can change it (`ddskk-bridge-panel-font-percent`).
 const DEFAULT_FONT_PERCENT: u32 = 150;
 /// Limits for the user's size, in percent.
 const FONT_PERCENT_RANGE: std::ops::RangeInclusive<u32> = 50..=400;

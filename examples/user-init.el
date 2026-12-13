@@ -1,22 +1,22 @@
-;;; init.el --- DDSKK personal settings for ddskk-ime  -*- lexical-binding: t; -*-
+;;; init.el --- DDSKK personal settings for ddskk-bridge  -*- lexical-binding: t; -*-
 
-;; ddskk-ime の個人設定の例（作者の ~/.emacs.d/init.el の leaf ddskk より）。
-;; ~/.ddskk-ime/user/init.el（Windows では %USERPROFILE%\.ddskk-ime\user\init.el）
+;; ddskk-bridge の個人設定の例（作者の ~/.emacs.d/init.el の leaf ddskk より）。
+;; ~/.ddskk-bridge/user/init.el（Windows では %USERPROFILE%\.ddskk-bridge\user\init.el）
 ;; にコピーして使う。DDSKK 標準の `skk-init-file' なので、通常の DDSKK と同じ
 ;; 変数・関数で書ける。DDSKK が最初の skk-mode 起動時に読み込む。
 ;; 書き換えたら常駐 Emacs を再起動する（タスクマネージャーで emacs.exe を
 ;; 終了してから C-j）。
 ;;
 ;; IME として必要な設定（辞書の置き場所、C-j・C-l の扱い）は
-;; ddskk-ime-init.el にあるので、ここには書かなくてよい。C-j は基本規則で
+;; ddskk-bridge-init.el にあるので、ここには書かなくてよい。C-j は基本規則で
 ;; 割り当てているので、`skk-rom-kana-rule-list' を書き換えても消えない。
 
 ;;;; IME の画面（候補一覧・辞書登録）
 
 ;; フォント名（nil なら Windows のメッセージ用フォント）と、文字の大きさ
 ;; （Windows のメッセージ用フォントに対する百分率。50〜400、nil なら 150）。
-;; (setq ddskk-ime-panel-font "BIZ UDGothic")
-;; (setq ddskk-ime-panel-font-percent 175)
+;; (setq ddskk-bridge-panel-font "BIZ UDGothic")
+;; (setq ddskk-bridge-panel-font-percent 175)
 
 ;;;; 辞書
 
@@ -73,7 +73,7 @@
 
 ;;;; 辞書の文字コード
 
-;; 個人辞書は ddskk-ime-init.el が utf-8-unix にしている（CRLF や EUC-JP の
+;; 個人辞書は ddskk-bridge-init.el が utf-8-unix にしている（CRLF や EUC-JP の
 ;; 辞書は最初に読むときに直す）。通常の DDSKK のように中身から判別する設定は
 ;; 要らない。
 

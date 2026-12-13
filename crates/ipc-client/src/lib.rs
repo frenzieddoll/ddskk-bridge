@@ -1,4 +1,4 @@
-//! Blocking client for the ddskk-ime Emacs server.
+//! Blocking client for the ddskk-bridge Emacs server.
 //!
 //! One persistent connection, one request in flight at a time. Every call
 //! has a deadline; after a timeout or any I/O error the connection is
@@ -14,7 +14,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
-use ddskk_ime_protocol::{
+use ddskk_bridge_protocol::{
     DecodeError, MAX_LINE_BYTES, PROTOCOL_VERSION, Request, RequestBody, Response, decode_response,
     encode_request,
 };
@@ -118,7 +118,7 @@ impl Client {
     }
 
     /// What the server said it is in `hello` (after [`Client::connect`]),
-    /// e.g. `ddskk-ime (Emacs 31.1; Daredevil SKK/17.1)`.
+    /// e.g. `ddskk-bridge (Emacs 31.1; Daredevil SKK/17.1)`.
     pub fn server_name(&self) -> Option<&str> {
         self.server.as_deref()
     }
@@ -146,7 +146,7 @@ impl Client {
         if !response.ok {
             let info = response
                 .error
-                .unwrap_or_else(|| ddskk_ime_protocol::ErrorInfo {
+                .unwrap_or_else(|| ddskk_bridge_protocol::ErrorInfo {
                     code: "unknown".into(),
                     message: String::new(),
                 });

@@ -1,10 +1,10 @@
-//! `ddskk-ime-tsf-harness`: drives the installed DDSKK IME through TSF,
+//! `ddskk-bridge-tsf-harness`: drives the installed DDSKK Bridge through TSF,
 //! the way an application sees it.
 //!
 //! ```text
-//! ddskk-ime-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]
-//! ddskk-ime-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [KEYS...]
-//! ddskk-ime-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]
+//! ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]
+//! ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [KEYS...]
+//! ddskk-bridge-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]
 //! ```
 //!
 //! It opens a window with a text control (EDIT, which uses TSF through
@@ -23,14 +23,14 @@
 //!   IME has state, and checks that nothing is left behind (see
 //!   `lifetime`).
 //!
-//! The DLL writes a trace when the process has `DDSKK_IME_TRACE` set (this
+//! The DLL writes a trace when the process has `DDSKK_BRIDGE_TRACE` set (this
 //! program sets it): QueryPerformanceCounter times of each key, and every
 //! operation it applied to the document. TSF loads the registered DLL
 //! itself (not through COM's class table), so the installed DLL must be a
 //! build with tracing.
 //!
 //! The engine is found like in any application (the discovery file under
-//! `%LOCALAPPDATA%\ddskk-ime`): tests\run-tsf-test.ps1 and
+//! `%LOCALAPPDATA%\ddskk-bridge`): tests\run-tsf-test.ps1 and
 //! tests\run-tsf-bench.ps1 point LOCALAPPDATA at a temporary directory
 //! and start a separate Emacs there, so the user's own dictionary is not
 //! touched.
@@ -64,7 +64,7 @@ fn main() -> std::process::ExitCode {
         return match appcontainer::run(args.collect()) {
             Ok(code) => std::process::ExitCode::from(u8::try_from(code).unwrap_or(1)),
             Err(message) => {
-                eprintln!("ddskk-ime-tsf-harness: {message}");
+                eprintln!("ddskk-bridge-tsf-harness: {message}");
                 std::process::ExitCode::FAILURE
             }
         };
@@ -81,12 +81,12 @@ fn main() -> std::process::ExitCode {
         Ok(false) => std::process::ExitCode::FAILURE,
         Err(message) => {
             if !message.is_empty() {
-                eprintln!("ddskk-ime-tsf-harness: {message}");
+                eprintln!("ddskk-bridge-tsf-harness: {message}");
             }
             eprintln!(
-                "usage: ddskk-ime-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]\n       \
-                 ddskk-ime-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [KEYS...]\n       \
-                 ddskk-ime-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]"
+                "usage: ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]\n       \
+                 ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [KEYS...]\n       \
+                 ddskk-bridge-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]"
             );
             std::process::ExitCode::from(2)
         }
@@ -95,6 +95,6 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("ddskk-ime-tsf-harness runs on Windows only");
+    eprintln!("ddskk-bridge-tsf-harness runs on Windows only");
     std::process::exit(2);
 }

@@ -19,7 +19,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $Root 'tests\test-home.ps1')
 Push-Location $Root
 try {
-    cmd /c "cargo build -q --release -p ddskk-ime-cli 2>&1"
+    cmd /c "cargo build -q --release -p ddskk-bridge-cli 2>&1"
     $meta = & cargo metadata -q --format-version 1 --no-deps | ConvertFrom-Json
 } finally {
     Pop-Location
@@ -33,7 +33,7 @@ try {
     $gcLog = Join-Path $h 'gc.txt'
     $setThreshold = ''
     if ($GcThreshold -gt 0) { $setThreshold = "(setq gc-cons-threshold $GcThreshold)" }
-    Add-Content -LiteralPath (Join-Path $h '.ddskk-ime\user\init.el') -Encoding ASCII -Value @"
+    Add-Content -LiteralPath (Join-Path $h '.ddskk-bridge\user\init.el') -Encoding ASCII -Value @"
 
 ;; Added by tests\run-bench.ps1.
 $setThreshold

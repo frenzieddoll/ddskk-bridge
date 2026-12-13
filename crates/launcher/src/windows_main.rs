@@ -1,5 +1,5 @@
 //! The resident launcher on Windows: the named pipe that the TSF DLL
-//! connects to (see `ddskk_ime_ipc_client::pipe`), starting Emacs on
+//! connects to (see `ddskk_bridge_ipc_client::pipe`), starting Emacs on
 //! demand, and a job object that ties Emacs's lifetime to the launcher's.
 //!
 //! The pipe is the IME's only way to Emacs: applications in an
@@ -23,9 +23,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use ddskk_ime_ipc_client::discovery::ServerInfo;
-use ddskk_ime_ipc_client::pipe;
-use ddskk_ime_protocol::{
+use ddskk_bridge_ipc_client::discovery::ServerInfo;
+use ddskk_bridge_ipc_client::pipe;
+use ddskk_bridge_protocol::{
     MAX_LINE_BYTES, PROTOCOL_VERSION, Request, RequestBody, decode_response, encode_request,
 };
 use windows::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
@@ -138,7 +138,7 @@ impl Emacs {
 /// Ask Emacs to save and exit (`shutdown`); whether it agreed.
 fn shutdown(info: &ServerInfo) -> bool {
     let Ok(mut client) =
-        ddskk_ime_ipc_client::Client::connect(info.addr(), &info.token, Duration::from_secs(3))
+        ddskk_bridge_ipc_client::Client::connect(info.addr(), &info.token, Duration::from_secs(3))
     else {
         return false;
     };
@@ -448,7 +448,7 @@ pub fn message_box(text: &str, error: bool) {
         MessageBoxW(
             None,
             &HSTRING::from(text),
-            &HSTRING::from("ddskk-ime"),
+            &HSTRING::from("ddskk-bridge"),
             // In front: the launcher has no window of its own (the menu's
             // DLL allowed us to take the foreground).
             MB_OK | icon | MB_SETFOREGROUND | MB_TOPMOST,

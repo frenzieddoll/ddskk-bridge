@@ -1,4 +1,4 @@
-//! OS-independent key routing and frontend state for ddskk-ime.
+//! OS-independent key routing and frontend state for ddskk-bridge.
 //!
 //! The TSF layer must decide whether to take a key (`OnTestKeyDown`)
 //! before asking Emacs, and must never take a key it cannot give back.
@@ -12,7 +12,7 @@
 //! `tests/run-cli-test.sh` checks the two against each other with the
 //! real engine.
 
-use ddskk_ime_protocol::{Effect, InputMode, KeyEvent, KeyKind, Modifier, Response};
+use ddskk_bridge_protocol::{Effect, InputMode, KeyEvent, KeyKind, Modifier, Response};
 
 /// Identifies one input context (one TSF document context).
 pub type ContextId = String;
@@ -422,7 +422,7 @@ fn apply_reply_state(state: &mut State, response: &Response, actions: &mut Vec<A
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ddskk_ime_protocol::NamedKey;
+    use ddskk_bridge_protocol::NamedKey;
 
     fn ready(mode: InputMode, composing: bool) -> State {
         State {

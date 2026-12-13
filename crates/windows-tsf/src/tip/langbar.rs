@@ -8,14 +8,14 @@
 //! Right-clicking it shows [`MENU`]: through TSF (`InitMenu`) where
 //! Windows asks for it, else as our own popup menu (`OnClick`); whichever
 //! comes first within [`MENU_DEBOUNCE`] wins. The launcher does what the items say
-//! (`ddskk_ime_ipc_client::pipe::command`): the application we run in
+//! (`ddskk_bridge_ipc_client::pipe::command`): the application we run in
 //! may be sandboxed, and must not wait for dialogs.
 
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-use ddskk_ime_ipc_client::pipe;
-use ddskk_ime_protocol::InputMode;
+use ddskk_bridge_ipc_client::pipe;
+use ddskk_bridge_protocol::InputMode;
 use windows::Win32::Foundation::{E_INVALIDARG, E_POINTER, POINT, RECT};
 use windows::Win32::UI::TextServices::{
     GUID_LBI_INPUTMODE, ITfLangBarItem, ITfLangBarItem_Impl, ITfLangBarItemButton,
@@ -312,15 +312,15 @@ fn run_menu_item(id: u32) {
         pipe::default_name().and_then(|name| pipe::command(&name, command, COMMAND_DEADLINE));
     if let Err(e) = sent {
         let text = HSTRING::from(format!(
-            "ddskk-ime-server に頼めませんでした（{e}）。\n\
-             サインインし直すか、C:\\Program Files\\ddskk-ime\\ddskk-ime-server.exe を起動してください。"
+            "ddskk-bridge-server に頼めませんでした（{e}）。\n\
+             サインインし直すか、C:\\Program Files\\ddskk-bridge\\ddskk-bridge-server.exe を起動してください。"
         ));
         // SAFETY: the strings outlive the call.
         unsafe {
             MessageBoxW(
                 None,
                 &text,
-                &HSTRING::from("ddskk-ime"),
+                &HSTRING::from("ddskk-bridge"),
                 MB_OK | MB_ICONERROR,
             );
         }

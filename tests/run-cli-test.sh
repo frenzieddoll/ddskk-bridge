@@ -7,7 +7,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 # HOME を変える前にビルドする（cargo / rustup は HOME 配下を使う）。
-cargo build -q -p ddskk-ime-cli
+cargo build -q -p ddskk-bridge-cli
 cli=$(cargo metadata -q --format-version 1 --no-deps |
       sed 's/.*"target_directory":"\([^"]*\)".*/\1/')/debug/ddskk-cli
 . "$root/tests/test-home.sh"

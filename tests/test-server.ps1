@@ -1,5 +1,5 @@
 # Dot-sourced by tests\run-tsf-*.ps1. Starts a separate launcher and
-# Emacs for the IME in a test HOME, on its own pipe (DDSKK_IME_PIPE): the
+# Emacs for the IME in a test HOME, on its own pipe (DDSKK_BRIDGE_PIPE): the
 # DLL in this process's children connects to it and not to the user's
 # own server. LOCALAPPDATA points into the test HOME (the discovery file
 # and the Emacs log).
@@ -15,10 +15,10 @@ function Start-TestServer([string]$Launcher, [string]$TestHome, [string]$LispDir
     $server = @{ Saved = @{ HOME = $env:HOME; LOCALAPPDATA = $env:LOCALAPPDATA }; Process = $null; Info = $null }
     $env:HOME = $TestHome
     $env:LOCALAPPDATA = Join-Path $TestHome 'localappdata'
-    $env:DDSKK_IME_LISP = $LispDir
-    $env:DDSKK_IME_EMACS = $Emacs
-    $env:DDSKK_IME_PIPE = '\\.\pipe\ddskk-ime-test-' + [guid]::NewGuid()
-    $discovery = Join-Path $env:LOCALAPPDATA 'ddskk-ime\server.json'
+    $env:DDSKK_BRIDGE_LISP = $LispDir
+    $env:DDSKK_BRIDGE_EMACS = $Emacs
+    $env:DDSKK_BRIDGE_PIPE = '\\.\pipe\ddskk-bridge-test-' + [guid]::NewGuid()
+    $discovery = Join-Path $env:LOCALAPPDATA 'ddskk-bridge\server.json'
     # The file of an earlier server in this HOME (the launcher removes it
     # too, but maybe after the wait below has seen it).
     Remove-Item -LiteralPath $discovery -Force -ErrorAction SilentlyContinue
@@ -26,7 +26,7 @@ function Start-TestServer([string]$Launcher, [string]$TestHome, [string]$LispDir
     $deadline = (Get-Date).AddSeconds(60)
     while (-not (Test-Path -LiteralPath $discovery)) {
         if ((Get-Date) -gt $deadline -or $server.Process.HasExited) {
-            Get-Content (Join-Path $env:LOCALAPPDATA 'ddskk-ime\emacs.log') -ErrorAction SilentlyContinue
+            Get-Content (Join-Path $env:LOCALAPPDATA 'ddskk-bridge\emacs.log') -ErrorAction SilentlyContinue
             Stop-TestServer $server
             throw 'Emacs did not start'
         }
@@ -46,5 +46,5 @@ function Stop-TestServer($server) {
     Start-Sleep -Milliseconds 500
     $env:HOME = $server.Saved.HOME
     $env:LOCALAPPDATA = $server.Saved.LOCALAPPDATA
-    Remove-Item Env:DDSKK_IME_LISP, Env:DDSKK_IME_EMACS, Env:DDSKK_IME_PIPE -ErrorAction SilentlyContinue
+    Remove-Item Env:DDSKK_BRIDGE_LISP, Env:DDSKK_BRIDGE_EMACS, Env:DDSKK_BRIDGE_PIPE -ErrorAction SilentlyContinue
 }

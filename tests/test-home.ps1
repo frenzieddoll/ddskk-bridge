@@ -1,4 +1,4 @@
-# Dot-sourced by tests/*.ps1. Creates a throwaway HOME with ~/.ddskk-ime/
+# Dot-sourced by tests/*.ps1. Creates a throwaway HOME with ~/.ddskk-bridge/
 # (the Windows counterpart of test-home.sh).
 #   . "$PSScriptRoot\test-home.ps1"
 #   $TestHome = New-TestHome $Root $DdskkDir [$Jisyo] [$Emacs]
@@ -15,8 +15,8 @@ $ErrorActionPreference = 'Stop'
 
 function New-TestHome([string]$Root, [string]$DdskkDir, [string]$Jisyo = '',
                       [string]$Emacs = 'emacs') {
-    $testHome = Join-Path ([IO.Path]::GetTempPath()) ('ddskk-ime-test-' + [guid]::NewGuid())
-    $base = Join-Path $testHome '.ddskk-ime'
+    $testHome = Join-Path ([IO.Path]::GetTempPath()) ('ddskk-bridge-test-' + [guid]::NewGuid())
+    $base = Join-Path $testHome '.ddskk-bridge'
     # Personal settings: the author's example (the tests rely on its
     # romaji rules). No user dictionary yet: the server settings make it.
     New-Item -ItemType Directory -Path (Join-Path $base 'user') | Out-Null

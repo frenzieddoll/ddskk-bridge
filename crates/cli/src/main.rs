@@ -2,11 +2,11 @@
 //!
 //! ```text
 //! ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--verbose] [--check-routing] [KEYS...]
-//! ddskk-cli --server 127.0.0.1:PORT [KEYS...]   # token from DDSKK_IME_TOKEN
+//! ddskk-cli --server 127.0.0.1:PORT [KEYS...]   # token from DDSKK_BRIDGE_TOKEN
 //! ddskk-cli --bench ROUNDS [KEYS...]           # latency of keys sent to DDSKK
 //! ```
 //!
-//! Keys are routed like the TSF frontend does: `ddskk-ime-routing` decides
+//! Keys are routed like the TSF frontend does: `ddskk-bridge-routing` decides
 //! from its cached state whether a key goes to DDSKK; other keys go to the
 //! "application" (a simple text model) without any IPC. With
 //! `--check-routing` every key is sent to DDSKK anyway, and the CLI reports
@@ -25,11 +25,11 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ddskk_ime_ipc_client::{Client, discovery};
-use ddskk_ime_protocol::{
+use ddskk_bridge_ipc_client::{Client, discovery};
+use ddskk_bridge_protocol::{
     CandidateList, Effect, KeyEvent, NamedKey, Registration, RequestBody, Response,
 };
-use ddskk_ime_routing::{Action, Connection, Event, State, update};
+use ddskk_bridge_routing::{Action, Connection, Event, State, update};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const CALL_DEADLINE: Duration = Duration::from_secs(5);
@@ -150,10 +150,10 @@ impl EmacsServer {
         let mut child = Command::new(emacs)
             .args(["-Q", "--batch", "-L"])
             .arg(lisp_dir)
-            .args(["-l", &lisp("ddskk-ime-init.el")])
+            .args(["-l", &lisp("ddskk-bridge-init.el")])
             .args(["-l", &lisp("ddskk-server.el")])
             .args(["-f", "ddskk-server-run-batch"])
-            .env("DDSKK_IME_TOKEN", token)
+            .env("DDSKK_BRIDGE_TOKEN", token)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -167,7 +167,7 @@ impl EmacsServer {
         thread::spawn(move || {
             let mut sent = false;
             for line in discovery::lossy_lines(BufReader::new(stderr)) {
-                if !sent && let Some(port) = line.strip_prefix("DDSKK-IME-PORT ") {
+                if !sent && let Some(port) = line.strip_prefix("DDSKK-BRIDGE-PORT ") {
                     let _ = tx.send(port.trim().parse::<u16>().ok());
                     sent = true;
                 } else if verbose {
@@ -371,8 +371,8 @@ impl Session {
 fn run(options: Options) -> Result<(), String> {
     let (_server, addr, token) = match options.server {
         Some(addr) => {
-            let token = std::env::var("DDSKK_IME_TOKEN")
-                .map_err(|_| "--server needs DDSKK_IME_TOKEN".to_string())?;
+            let token = std::env::var("DDSKK_BRIDGE_TOKEN")
+                .map_err(|_| "--server needs DDSKK_BRIDGE_TOKEN".to_string())?;
             (None, addr, token)
         }
         None => {
@@ -504,7 +504,7 @@ fn main() -> ExitCode {
             }
             eprintln!(
                 "usage: ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--verbose] [--check-routing] [KEYS...]\n       \
-                 ddskk-cli --server 127.0.0.1:PORT [KEYS...]  (token in DDSKK_IME_TOKEN)\n       \
+                 ddskk-cli --server 127.0.0.1:PORT [KEYS...]  (token in DDSKK_BRIDGE_TOKEN)\n       \
                  ddskk-cli --bench ROUNDS [KEYS...]"
             );
             ExitCode::from(2)

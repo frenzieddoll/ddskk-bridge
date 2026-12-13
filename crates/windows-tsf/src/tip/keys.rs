@@ -1,7 +1,7 @@
 //! Windows key events to protocol [`KeyEvent`]s.
 
-use ddskk_ime_protocol::{KeyEvent, KeyKind, Modifier, NamedKey};
-use ddskk_ime_routing::MODIFIER_SYMBOL;
+use ddskk_bridge_protocol::{KeyEvent, KeyKind, Modifier, NamedKey};
+use ddskk_bridge_routing::MODIFIER_SYMBOL;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, GetKeyboardState, ToUnicodeEx, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE,

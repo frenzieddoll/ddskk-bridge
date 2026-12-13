@@ -1,4 +1,4 @@
-;;; ddskk-server.el --- IPC server for ddskk-ime  -*- lexical-binding: t; -*-
+;;; ddskk-server.el --- IPC server for ddskk-bridge  -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026  frenzieddoll
 ;; SPDX-License-Identifier: GPL-3.0-or-later
@@ -11,15 +11,15 @@
 ;;
 ;; - 最初の要求は hello で、共有秘密（トークン）が一致しなければ切断する。
 ;;   トークンは起動側（ランチャー・CLI）が安全な乱数で作り、環境変数
-;;   DDSKK_IME_TOKEN で渡す。
+;;   DDSKK_BRIDGE_TOKEN で渡す。
 ;; - 任意の Elisp 評価は提供しない。許可した op だけを処理する。
 ;; - 受信はプロセスフィルタでバッファに溜めるだけにし、DDSKK の処理は
 ;;   タイマーから行う（フィルタ内でキーボードマクロを実行しない）。
 ;;
 ;; バッチ起動:
-;;   DDSKK_IME_TOKEN=... emacs -Q --batch -L lisp -l ddskk-ime-init.el \
+;;   DDSKK_BRIDGE_TOKEN=... emacs -Q --batch -L lisp -l ddskk-bridge-init.el \
 ;;     -l ddskk-server.el -f ddskk-server-run-batch
-;; 待ち受けポートは標準エラーに "DDSKK-IME-PORT <port>" の 1 行で出す
+;; 待ち受けポートは標準エラーに "DDSKK-BRIDGE-PORT <port>" の 1 行で出す
 ;; （バッチモードの標準出力はパイプだとバッファリングされ、すぐに届かない）。
 
 ;;; Code:
@@ -65,7 +65,7 @@ The TSF DLL opens one per UI thread of each application using the IME.")
   (setq ddskk-server--token token)
   (setq ddskk-server--process
         (make-network-process
-         :name "ddskk-ime-server"
+         :name "ddskk-bridge-server"
          :server t
          :host "127.0.0.1"
          :service (or port 0)
@@ -90,10 +90,10 @@ The TSF DLL opens one per UI thread of each application using the IME.")
 (defun ddskk-server-run-batch ()
   "Start the server from the environment and serve until killed.
 For `emacs --batch'.  Prints the port to standard error."
-  (let* ((token (getenv "DDSKK_IME_TOKEN"))
+  (let* ((token (getenv "DDSKK_BRIDGE_TOKEN"))
          (port (ddskk-server-start token)))
-    (setenv "DDSKK_IME_TOKEN" nil)
-    (message "DDSKK-IME-PORT %d" port)
+    (setenv "DDSKK_BRIDGE_TOKEN" nil)
+    (message "DDSKK-BRIDGE-PORT %d" port)
     ;; ランチャーのログ（emacs.log）の見出しに続く1行。
     (message "%s" (ddskk-server--version))
     (while (process-live-p ddskk-server--process)
@@ -129,11 +129,11 @@ For `emacs --batch'.  Prints the port to standard error."
 
 ;;;; Merging a dictionary into the personal dictionary
 ;;
-;; ddskk-ime-server.exe --merge-jisyo FILE が送る。要求はトークンも持つ:
+;; ddskk-bridge-server.exe --merge-jisyo FILE が送る。要求はトークンも持つ:
 ;; launcher の名前付きパイプ経由のクライアント（AppContainer のアプリを含む）は
 ;; トークンを知らないので、任意のファイルを個人辞書へ読み込ませることはできない。
 
-(declare-function ddskk-ime-merge-jisyo "ddskk-ime-jisyo")
+(declare-function ddskk-bridge-merge-jisyo "ddskk-bridge-jisyo")
 
 (defun ddskk-server--ensure-ddskk ()
   "Start DDSKK (and read the personal settings) if no context did yet."
@@ -154,7 +154,7 @@ For `emacs --batch'.  Prints the port to standard error."
       (condition-case err
           (progn
             (ddskk-server--ensure-ddskk)
-            (let ((result (ddskk-ime-merge-jisyo path)))
+            (let ((result (ddskk-bridge-merge-jisyo path)))
               `((v . ,ddskk-server-protocol-version) (id . ,id) (ok . t)
                 (merge . ((entries . ,(plist-get result :entries))
                           (candidates . ,(plist-get result :candidates))
@@ -181,7 +181,7 @@ does not end: exit here rather than wait for its loop to notice."
 
 (defun ddskk-server--version ()
   "The server's name and versions, for hello and the log."
-  (format "ddskk-ime (Emacs %s; %s)" emacs-version
+  (format "ddskk-bridge (Emacs %s; %s)" emacs-version
           (if (fboundp 'skk-version) (skk-version) "DDSKK")))
 
 (defun ddskk-server--shutdown (id req)
@@ -199,7 +199,7 @@ does not end: exit here rather than wait for its loop to notice."
 ;;;; Statistics (tests)
 ;;
 ;; 接続とコンテキストの数。アプリの終了や IME の切替の後に何も残らないことを
-;; テスト（ddskk-ime-tsf-harness lifetime）が確かめる。merge_jisyo と同じく
+;; テスト（ddskk-bridge-tsf-harness lifetime）が確かめる。merge_jisyo と同じく
 ;; トークンを要る。
 
 (defun ddskk-server--stats (id req)
@@ -221,15 +221,15 @@ does not end: exit here rather than wait for its loop to notice."
 
 ;;;; Frontend settings
 ;;
-;; IME の画面（候補一覧・辞書登録）の設定。個人設定（~/.ddskk-ime/user/init.el）
+;; IME の画面（候補一覧・辞書登録）の設定。個人設定（~/.ddskk-bridge/user/init.el）
 ;; に setq で書く。open の応答で各アプリの IME に渡すので、変えたら常駐
 ;; Emacs を再起動する。
 
-(defvar ddskk-ime-panel-font nil
+(defvar ddskk-bridge-panel-font nil
   "Font name for the candidate list and the registration, or nil.
 nil uses Windows's message font.")
 
-(defvar ddskk-ime-panel-font-percent nil
+(defvar ddskk-bridge-panel-font-percent nil
   "Text size of the candidate list and the registration, or nil.
 In percent of Windows's message font (9 pt at 100% scaling), from 50 to
 400.  nil uses the IME's default (150).")
@@ -237,11 +237,11 @@ In percent of Windows's message font (9 pt at 100% scaling), from 50 to
 (defun ddskk-server--frontend-settings ()
   "Return the frontend settings for the reply to `open'."
   (append
-   (when (and (stringp ddskk-ime-panel-font)
-              (not (string-empty-p ddskk-ime-panel-font)))
-     `((panel_font . ,ddskk-ime-panel-font)))
-   (when (natnump ddskk-ime-panel-font-percent)
-     `((panel_font_percent . ,ddskk-ime-panel-font-percent)))))
+   (when (and (stringp ddskk-bridge-panel-font)
+              (not (string-empty-p ddskk-bridge-panel-font)))
+     `((panel_font . ,ddskk-bridge-panel-font)))
+   (when (natnump ddskk-bridge-panel-font-percent)
+     `((panel_font_percent . ,ddskk-bridge-panel-font-percent)))))
 
 ;;;; Connections
 

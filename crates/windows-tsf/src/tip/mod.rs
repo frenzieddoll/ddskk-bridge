@@ -31,7 +31,7 @@ pub const CLSID_TEXT_SERVICE: GUID = GUID::from_u128(0xf496280c_36c8_4eeb_8559_1
 pub const GUID_PROFILE: GUID = GUID::from_u128(0x441e3222_0eb2_489b_b4b6_57e0eae381ea);
 
 /// Name shown in the Windows input method list.
-pub const DESCRIPTION: &str = "DDSKK IME";
+pub const DESCRIPTION: &str = "DDSKK Bridge";
 
 /// MAKELANGID(LANG_JAPANESE, SUBLANG_DEFAULT).
 pub const LANGID_JAPANESE: u16 = 0x0411;

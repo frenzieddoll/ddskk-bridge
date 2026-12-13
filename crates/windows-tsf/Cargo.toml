@@ -1,19 +1,19 @@
 [package]
-name = "ddskk-ime-tsf"
-description = "Windows TSF text input processor (in-process COM DLL) for ddskk-ime"
+name = "ddskk-bridge-tsf"
+description = "Windows TSF text input processor (in-process COM DLL) for ddskk-bridge"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [lib]
-name = "ddskk_ime_tsf"
+name = "ddskk_bridge_tsf"
 crate-type = ["cdylib"]
 
 [dependencies]
-ddskk-ime-protocol.workspace = true
-ddskk-ime-routing.workspace = true
-ddskk-ime-ipc-client.workspace = true
+ddskk-bridge-protocol.workspace = true
+ddskk-bridge-routing.workspace = true
+ddskk-bridge-ipc-client.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]

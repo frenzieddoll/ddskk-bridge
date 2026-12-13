@@ -1,6 +1,6 @@
 //! Timing trace for latency measurements (tests\run-tsf-bench.ps1).
 //!
-//! Off unless the host process has `DDSKK_IME_TRACE` set to a file path
+//! Off unless the host process has `DDSKK_BRIDGE_TRACE` set to a file path
 //! when the DLL first looks (only the benchmark host sets it). Each line
 //! is an event with QueryPerformanceCounter values, which are comparable
 //! across processes, so the host can line them up with the keys it sent
@@ -16,7 +16,7 @@ static FILE: OnceLock<Option<Mutex<File>>> = OnceLock::new();
 
 fn file() -> Option<&'static Mutex<File>> {
     FILE.get_or_init(|| {
-        let path = std::env::var_os("DDSKK_IME_TRACE")?;
+        let path = std::env::var_os("DDSKK_BRIDGE_TRACE")?;
         File::create(path).ok().map(Mutex::new)
     })
     .as_ref()

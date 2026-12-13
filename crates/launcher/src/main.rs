@@ -1,13 +1,13 @@
-//! `ddskk-ime-server`: starts the ddskk-ime Emacs server for the current
+//! `ddskk-bridge-server`: starts the ddskk-bridge Emacs server for the current
 //! user, on demand, and tells frontends how to reach it.
 //!
 //! On Windows it runs from logon without a window, one per user and
 //! session, and serves the named pipe the TSF DLL connects to (see
-//! `ddskk_ime_ipc_client::pipe`). When the user first turns Japanese
+//! `ddskk_bridge_ipc_client::pipe`). When the user first turns Japanese
 //! input on, the DLL asks it through the pipe to start Emacs; the
 //! launcher authenticates to Emacs and relays the protocol, so that
 //! sandboxed (AppContainer) applications can use the IME too. It also
-//! writes the discovery file (`ddskk_ime_ipc_client::discovery`) for
+//! writes the discovery file (`ddskk_bridge_ipc_client::discovery`) for
 //! other tools. Emacs runs in a job object that is closed with the
 //! launcher, so the two always exit together.
 //!
@@ -17,9 +17,9 @@
 //! its own view of AppData.
 //!
 //! ```text
-//! ddskk-ime-server               # Windows: wait for requests (default)
-//! ddskk-ime-server --foreground  # start Emacs now (tests; elsewhere: exit when it exits)
-//! ddskk-ime-server --merge-jisyo FILE  # merge FILE into the personal dictionary
+//! ddskk-bridge-server               # Windows: wait for requests (default)
+//! ddskk-bridge-server --foreground  # start Emacs now (tests; elsewhere: exit when it exits)
+//! ddskk-bridge-server --merge-jisyo FILE  # merge FILE into the personal dictionary
 //! ```
 //!
 //! `--merge-jisyo` (see `merge`) prints its result when its standard
@@ -27,14 +27,14 @@
 //! launcher has no console).
 //!
 //! Settings (environment variables):
-//! - `DDSKK_IME_EMACS`: Emacs executable. Default: the Emacs installed
-//!   with ddskk-ime (`emacs\bin\emacs.exe` next to this executable), or
+//! - `DDSKK_BRIDGE_EMACS`: Emacs executable. Default: the Emacs installed
+//!   with ddskk-bridge (`emacs\bin\emacs.exe` next to this executable), or
 //!   else `emacs` on PATH.
-//! - `DDSKK_IME_LISP`: directory with ddskk-ime-init.el and
+//! - `DDSKK_BRIDGE_LISP`: directory with ddskk-bridge-init.el and
 //!   ddskk-server.el (default: `lisp` next to this executable).
-//! - `DDSKK_IME_PIPE`: the pipe name (tests run their own launcher).
+//! - `DDSKK_BRIDGE_PIPE`: the pipe name (tests run their own launcher).
 //! - `HOME` is set to the user profile for Emacs if it is not set, so that
-//!   `~/.ddskk-ime` means the same directory as in the tests.
+//!   `~/.ddskk-bridge` means the same directory as in the tests.
 //!
 //! Emacs's messages go to `emacs.log` next to the discovery file,
 //! started anew (after a heading line: time, version, why) each time
@@ -51,7 +51,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use ddskk_ime_ipc_client::discovery::{self, ServerInfo};
+use ddskk_bridge_ipc_client::discovery::{self, ServerInfo};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -73,7 +73,7 @@ impl Config {
     fn resolve() -> Result<Config, String> {
         let exe =
             std::env::current_exe().map_err(|e| format!("cannot find this executable: {e}"))?;
-        let emacs = match std::env::var("DDSKK_IME_EMACS") {
+        let emacs = match std::env::var("DDSKK_BRIDGE_EMACS") {
             Ok(emacs) => emacs,
             Err(_) => {
                 let bundled = exe.with_file_name("emacs").join("bin").join("emacs.exe");
@@ -84,7 +84,7 @@ impl Config {
                 }
             }
         };
-        let lisp_dir = match std::env::var_os("DDSKK_IME_LISP") {
+        let lisp_dir = match std::env::var_os("DDSKK_BRIDGE_LISP") {
             Some(dir) => PathBuf::from(dir),
             None => exe.with_file_name("lisp"),
         };
@@ -121,7 +121,7 @@ fn start_emacs(config: &Config, reason: &str) -> Result<Running, String> {
     if let Ok(mut log) = File::create(&config.log) {
         let _ = writeln!(
             log,
-            "ddskk-ime-server {}: starting Emacs ({reason}) at {}",
+            "ddskk-bridge-server {}: starting Emacs ({reason}) at {}",
             env!("CARGO_PKG_VERSION"),
             now()
         );
@@ -133,11 +133,11 @@ fn start_emacs(config: &Config, reason: &str) -> Result<Running, String> {
         .args(["-Q", "--batch", "-L"])
         .arg(&config.lisp_dir)
         .arg("-l")
-        .arg(lisp("ddskk-ime-init.el"))
+        .arg(lisp("ddskk-bridge-init.el"))
         .arg("-l")
         .arg(lisp("ddskk-server.el"))
         .args(["-f", "ddskk-server-run-batch"])
-        .env("DDSKK_IME_TOKEN", &token)
+        .env("DDSKK_BRIDGE_TOKEN", &token)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
@@ -164,7 +164,7 @@ fn start_emacs(config: &Config, reason: &str) -> Result<Running, String> {
     thread::spawn(move || {
         let mut sent = false;
         for line in discovery::lossy_lines(BufReader::new(stderr)) {
-            if !sent && let Some(port) = line.strip_prefix("DDSKK-IME-PORT ") {
+            if !sent && let Some(port) = line.strip_prefix("DDSKK-BRIDGE-PORT ") {
                 let _ = tx.send(port.trim().parse::<u16>().ok());
                 sent = true;
             } else if let Some(log) = log.as_mut()
@@ -233,9 +233,9 @@ fn now() -> String {
 /// Append a launcher message to the log (there is no console).
 fn report(config: &Config, message: &str) {
     if let Ok(mut log) = File::options().create(true).append(true).open(&config.log) {
-        let _ = writeln!(log, "ddskk-ime-server: {message}");
+        let _ = writeln!(log, "ddskk-bridge-server: {message}");
     }
-    eprintln!("ddskk-ime-server: {message}");
+    eprintln!("ddskk-bridge-server: {message}");
 }
 
 /// Show `text` to the user: on standard output if there is one (it was
@@ -257,7 +257,7 @@ fn main() -> ExitCode {
     let config = match Config::resolve() {
         Ok(config) => config,
         Err(e) => {
-            eprintln!("ddskk-ime-server: {e}");
+            eprintln!("ddskk-bridge-server: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -278,7 +278,7 @@ fn main() -> ExitCode {
         _ => {
             tell_user(
                 &format!(
-                    "usage: ddskk-ime-server [--foreground | --merge-jisyo FILE]\n(got: {})",
+                    "usage: ddskk-bridge-server [--foreground | --merge-jisyo FILE]\n(got: {})",
                     args.join(" ")
                 ),
                 true,
@@ -293,7 +293,7 @@ fn main() -> ExitCode {
     #[cfg(not(windows))]
     {
         if !foreground {
-            eprintln!("ddskk-ime-server: without --foreground this runs on Windows only");
+            eprintln!("ddskk-bridge-server: without --foreground this runs on Windows only");
             return ExitCode::FAILURE;
         }
         match start_emacs(&config, "--foreground") {

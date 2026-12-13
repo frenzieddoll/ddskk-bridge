@@ -1,6 +1,6 @@
-//! `ddskk-ime-server --merge-jisyo FILE`: merge an SKK dictionary (one
+//! `ddskk-bridge-server --merge-jisyo FILE`: merge an SKK dictionary (one
 //! grown elsewhere, e.g. with DDSKK on Linux) into the personal
-//! dictionary of the running ddskk-ime.
+//! dictionary of the running ddskk-bridge.
 //!
 //! The personal dictionary lives in Emacs's memory and is written back
 //! after each update, so the file cannot simply be replaced: Emacs does
@@ -15,9 +15,9 @@
 use std::path::Path;
 use std::time::Duration;
 
-use ddskk_ime_ipc_client::Client;
-use ddskk_ime_ipc_client::discovery::ServerInfo;
-use ddskk_ime_protocol::{MergeResult, RequestBody};
+use ddskk_bridge_ipc_client::Client;
+use ddskk_bridge_ipc_client::discovery::ServerInfo;
+use ddskk_bridge_protocol::{MergeResult, RequestBody};
 
 use crate::{Config, STARTUP_TIMEOUT};
 
@@ -38,8 +38,8 @@ pub fn merge_jisyo(config: &Config, file: &Path) -> Result<MergeResult, String> 
     #[cfg(windows)]
     ensure_emacs()?;
 
-    let info =
-        ServerInfo::read(&config.discovery).ok_or("ddskk-ime is not running (no Emacs server)")?;
+    let info = ServerInfo::read(&config.discovery)
+        .ok_or("ddskk-bridge is not running (no Emacs server)")?;
     let mut client = Client::connect(info.addr(), &info.token, STARTUP_TIMEOUT)
         .map_err(|e| format!("cannot connect to Emacs: {e}"))?;
     client
@@ -59,11 +59,11 @@ pub fn merge_jisyo(config: &Config, file: &Path) -> Result<MergeResult, String> 
 /// Have the launcher start Emacs if it is not running.
 #[cfg(windows)]
 fn ensure_emacs() -> Result<(), String> {
-    use ddskk_ime_ipc_client::pipe;
+    use ddskk_bridge_ipc_client::pipe;
     let name = pipe::default_name().map_err(|e| format!("cannot name the pipe: {e}"))?;
     match pipe::connect(&name, true, STARTUP_TIMEOUT) {
         Ok(Some(_)) => Ok(()),
-        Ok(None) => Err("ddskk-ime-server is not running (sign out and in, or start it)".into()),
+        Ok(None) => Err("ddskk-bridge-server is not running (sign out and in, or start it)".into()),
         Err(e) => Err(format!("cannot start Emacs: {e}")),
     }
 }

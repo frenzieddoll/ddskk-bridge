@@ -2,7 +2,7 @@
 //! including from sandboxed (AppContainer) applications, which may not
 //! connect to 127.0.0.1 nor read the discovery file.
 //!
-//! The launcher (`ddskk-ime-server`) owns one pipe per user and session,
+//! The launcher (`ddskk-bridge-server`) owns one pipe per user and session,
 //! open to the user and to the user's AppContainer processes. On each
 //! connection the client sends one line, [`START`] or [`PROBE`]; the
 //! launcher starts Emacs for `start` if it is not running, authenticates
@@ -75,9 +75,9 @@ pub const COMMANDS: [&str; 6] = [
 pub const DONE: &str = "done";
 
 /// Overrides the pipe name (tests run their own launcher).
-pub const NAME_ENV: &str = "DDSKK_IME_PIPE";
+pub const NAME_ENV: &str = "DDSKK_BRIDGE_PIPE";
 
-/// `\\.\pipe\ddskk-ime-<user SID>-<session>`, or `DDSKK_IME_PIPE`.
+/// `\\.\pipe\ddskk-bridge-<user SID>-<session>`, or `DDSKK_BRIDGE_PIPE`.
 pub fn default_name() -> io::Result<String> {
     if let Ok(name) = std::env::var(NAME_ENV) {
         return Ok(name);
@@ -86,7 +86,7 @@ pub fn default_name() -> io::Result<String> {
     // SAFETY: plain query into `session`.
     unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) }
         .map_err(io::Error::other)?;
-    Ok(format!(r"\\.\pipe\ddskk-ime-{}-{session}", user_sid()?))
+    Ok(format!(r"\\.\pipe\ddskk-bridge-{}-{session}", user_sid()?))
 }
 
 /// The SID of this process's user, as `S-1-5-21-...` (the same inside an
@@ -125,7 +125,7 @@ pub fn command(name: &str, command: &str, deadline: Duration) -> io::Result<()> 
     let Some(mut stream) = PipeStream::open(name)? else {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "ddskk-ime-server is not running",
+            "ddskk-bridge-server is not running",
         ));
     };
     stream.set_timeout(deadline)?;

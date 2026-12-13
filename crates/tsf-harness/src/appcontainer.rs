@@ -28,10 +28,10 @@ use windows::Win32::System::Threading::{
 use windows_core::{PWSTR, w};
 
 /// The case file's contents, for a child that cannot read the file.
-pub const CASES_ENV: &str = "DDSKK_IME_HARNESS_CASES";
+pub const CASES_ENV: &str = "DDSKK_BRIDGE_HARNESS_CASES";
 
 /// A directory the child may write its trace to.
-pub const TRACE_DIR_ENV: &str = "DDSKK_IME_HARNESS_TRACE_DIR";
+pub const TRACE_DIR_ENV: &str = "DDSKK_BRIDGE_HARNESS_TRACE_DIR";
 
 /// SID of ALL APPLICATION PACKAGES: every AppContainer.
 const ALL_APP_PACKAGES: &str = "*S-1-15-2-1";
@@ -57,11 +57,11 @@ pub fn run(args: Vec<String>) -> Result<u32, String> {
     // SAFETY: Win32 calls with buffers that outlive them; the SID and the
     // attribute list are freed before returning.
     unsafe {
-        let name = w!("ddskk-ime-tsf-harness");
+        let name = w!("ddskk-bridge-tsf-harness");
         let sid: PSID = match CreateAppContainerProfile(
             name,
-            w!("ddskk-ime TSF harness"),
-            w!("Runs ddskk-ime's TSF tests as a sandboxed application"),
+            w!("ddskk-bridge TSF harness"),
+            w!("Runs ddskk-bridge's TSF tests as a sandboxed application"),
             None,
         ) {
             Ok(sid) => sid,
@@ -83,7 +83,7 @@ unsafe fn spawn(exe: &Path, args: &[String], sid: PSID) -> Result<u32, String> {
         let profile = std::env::var_os("USERPROFILE").ok_or("USERPROFILE is not set")?;
         let temp = Path::new(&profile)
             .join(r"AppData\Local\Temp")
-            .join(format!("ddskk-ime-harness-{}", std::process::id()));
+            .join(format!("ddskk-bridge-harness-{}", std::process::id()));
         std::fs::create_dir_all(&temp).map_err(|e| format!("{}: {e}", temp.display()))?;
         grant(&temp, "(OI)(CI)M")?;
         // AppContainers run at low integrity: no writing up to medium.

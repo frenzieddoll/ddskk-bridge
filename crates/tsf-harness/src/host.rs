@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use ddskk_ime_ipc_client::discovery;
-use ddskk_ime_protocol::{Effect, ServerStats};
+use ddskk_bridge_ipc_client::discovery;
+use ddskk_bridge_protocol::{Effect, ServerStats};
 use windows::Win32::Foundation::{CloseHandle, HMODULE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{DEFAULT_GUI_FONT, GetStockObject};
 use windows::Win32::System::Com::{
@@ -54,7 +54,7 @@ const WM_APP_DONE: u32 = WM_APP + 1;
 const WM_APP_SNAPSHOT: u32 = WM_APP + 2;
 /// Empty the control.
 const WM_APP_CLEAR: u32 = WM_APP + 3;
-/// Switch to DDSKK IME (wparam 1) or to the plain Japanese layout (0).
+/// Switch to DDSKK Bridge (wparam 1) or to the plain Japanese layout (0).
 const WM_APP_PROFILE: u32 = WM_APP + 4;
 /// Let COM unload DLLs no longer in use, then record (wparam: id).
 const WM_APP_FREE: u32 = WM_APP + 5;
@@ -216,7 +216,7 @@ pub enum Step {
     /// Kill the Emacs server named by the discovery file (tests of a
     /// server that stopped).
     KillEmacs,
-    /// Make DDSKK IME (`true`) or another Japanese input method the user
+    /// Make DDSKK Bridge (`true`) or another Japanese input method the user
     /// has the input method of this process.
     Profile(bool),
     /// Have COM unload unused DLLs (as applications do now and then) and
@@ -248,7 +248,7 @@ pub fn ms_per_tick() -> f64 {
     1e3 / freq as f64
 }
 
-/// Process memory in MB, how many ddskk_ime_tsf DLLs are loaded, and
+/// Process memory in MB, how many ddskk_bridge_tsf DLLs are loaded, and
 /// the process's kernel handles and GDI / USER objects.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Memory {
@@ -293,7 +293,7 @@ pub fn memory() -> Memory {
     }
 }
 
-/// Paths of the ddskk_ime_tsf DLLs loaded in this process.
+/// Paths of the ddskk_bridge_tsf DLLs loaded in this process.
 pub fn ime_modules() -> Vec<String> {
     let mut modules = vec![HMODULE::default(); 1024];
     let mut needed = 0u32;
@@ -315,7 +315,7 @@ pub fn ime_modules() -> Vec<String> {
             let n = unsafe { GetModuleFileNameW(Some(m), &mut buf) } as usize;
             let path = String::from_utf16_lossy(&buf[..n]);
             path.to_lowercase()
-                .contains("ddskk_ime_tsf")
+                .contains("ddskk_bridge_tsf")
                 .then_some(path)
         })
         .collect()
@@ -412,7 +412,7 @@ thread_local! {
 }
 
 /// Another Japanese input method the user has enabled (Microsoft IME,
-/// a keyboard layout...), to switch away from DDSKK IME. The plain
+/// a keyboard layout...), to switch away from DDSKK Bridge. The plain
 /// Japanese layout cannot be activated unless it is in the user's list.
 fn other_profile(profiles: &ITfInputProcessorProfileMgr) -> Option<TF_INPUTPROCESSORPROFILE> {
     // SAFETY: TSF enumeration on the thread that created `profiles`.
@@ -433,7 +433,7 @@ fn other_profile(profiles: &ITfInputProcessorProfileMgr) -> Option<TF_INPUTPROCE
     }
 }
 
-/// Make DDSKK IME or another Japanese input method (`other_profile`)
+/// Make DDSKK Bridge or another Japanese input method (`other_profile`)
 /// this process's input method.
 fn activate(profiles: &ITfInputProcessorProfileMgr, ddskk: bool) -> Result<(), String> {
     // SAFETY: TSF profile calls on the thread that created `profiles` (STA).
@@ -468,10 +468,10 @@ fn activate(profiles: &ITfInputProcessorProfileMgr, ddskk: bool) -> Result<(), S
 pub fn server_stats() -> Option<ServerStats> {
     let info = discovery::ServerInfo::read(&discovery::default_path()?)?;
     let mut client =
-        ddskk_ime_ipc_client::Client::connect(info.addr(), &info.token, Duration::from_secs(3))
+        ddskk_bridge_ipc_client::Client::connect(info.addr(), &info.token, Duration::from_secs(3))
             .ok()?;
     client
-        .call(ddskk_ime_protocol::RequestBody::Stats { token: info.token })
+        .call(ddskk_bridge_protocol::RequestBody::Stats { token: info.token })
         .ok()?
         .stats
 }
@@ -541,7 +541,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                     if let Some(profiles) = p.borrow().as_ref()
                         && let Err(e) = activate(profiles, wparam.0 != 0)
                     {
-                        eprintln!("ddskk-ime-tsf-harness: {e}");
+                        eprintln!("ddskk-bridge-tsf-harness: {e}");
                     }
                 });
                 LRESULT(0)
@@ -572,7 +572,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
 fn create_window(kind: Control) -> Result<(HWND, HWND), String> {
     // SAFETY: window creation and calls on this thread's windows.
     unsafe {
-        let class = w!("ddskk-ime-tsf-harness");
+        let class = w!("ddskk-bridge-tsf-harness");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             lpszClassName: class,
@@ -582,7 +582,7 @@ fn create_window(kind: Control) -> Result<(HWND, HWND), String> {
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST,
             class,
-            w!("ddskk-ime-tsf-harness (do not type while it runs)"),
+            w!("ddskk-bridge-tsf-harness (do not type while it runs)"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             100,
             100,
@@ -665,7 +665,7 @@ fn wait_handled(trace_path: &std::path::Path, last: Option<(u16, i64)>) {
     let Some((vk, sent)) = last else { return };
     // A key the DLL does not take leaves only its `test` line (TSF calls
     // OnKeyDown only for keys OnTestKeyDown takes); none at all while
-    // DDSKK IME is not the input method (after `deactivate`).
+    // DDSKK Bridge is not the input method (after `deactivate`).
     let handled = || {
         std::fs::read_to_string(trace_path).is_ok_and(|text| {
             let mut active = false;
@@ -706,7 +706,7 @@ fn kill_emacs() {
         info = read();
     }
     let Some(info) = info else {
-        eprintln!("ddskk-ime-tsf-harness: <kill-emacs>: no discovery file");
+        eprintln!("ddskk-bridge-tsf-harness: <kill-emacs>: no discovery file");
         return;
     };
     if start.elapsed() > Duration::from_millis(50) {
@@ -745,15 +745,15 @@ fn describe_window(hwnd: HWND) -> String {
     }
 }
 
-/// Open the window, switch to DDSKK IME, run `steps` from another thread
+/// Open the window, switch to DDSKK Bridge, run `steps` from another thread
 /// and collect what happened.
 pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
     let trace_dir = std::env::var_os(crate::appcontainer::TRACE_DIR_ENV)
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    let trace_path = trace_dir.join(format!("ddskk-ime-trace-{}.txt", std::process::id()));
+    let trace_path = trace_dir.join(format!("ddskk-bridge-trace-{}.txt", std::process::id()));
     // SAFETY: no other thread yet; the DLL reads it later on this thread.
-    unsafe { std::env::set_var("DDSKK_IME_TRACE", &trace_path) };
+    unsafe { std::env::set_var("DDSKK_BRIDGE_TRACE", &trace_path) };
 
     // SAFETY: initializes COM (STA) and OLE on this thread.
     unsafe { OleInitialize(None) }.map_err(|e| format!("OleInitialize: {e}"))?;
@@ -785,7 +785,7 @@ pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
 
     let (hwnd, _control) = create_window(control)?;
     let memory_window = memory();
-    activate(&profiles, true).map_err(|e| format!("{e} (is DDSKK IME installed?)"))?;
+    activate(&profiles, true).map_err(|e| format!("{e} (is DDSKK Bridge installed?)"))?;
     let memory_active = memory();
     PROFILES.with(|p| *p.borrow_mut() = Some(profiles.clone()));
 
@@ -808,7 +808,7 @@ pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
         // SAFETY: plain query.
         while unsafe { GetForegroundWindow() } != hwnd && waited < 200 {
             if waited == 0 {
-                eprintln!("ddskk-ime-tsf-harness: click the test window to start");
+                eprintln!("ddskk-bridge-tsf-harness: click the test window to start");
             }
             std::thread::sleep(Duration::from_millis(100));
             waited += 1;
@@ -910,7 +910,7 @@ pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
         format!(
             "the DLL wrote no trace (loaded: {:?}; {} writable; last text {typed:?}): \
              install a build with tracing \
-             (cargo build --release -p ddskk-ime-tsf; installer\\install.ps1)",
+             (cargo build --release -p ddskk-bridge-tsf; installer\\install.ps1)",
             ime_modules(),
             trace_path.display()
         ) + if writable { "" } else { " (not writable)" }

@@ -1,8 +1,8 @@
 //! How frontends find the running Emacs server.
 //!
-//! The launcher (`ddskk-ime-server`) starts Emacs and writes the port and
+//! The launcher (`ddskk-bridge-server`) starts Emacs and writes the port and
 //! token to a file only the user can read (by default
-//! `%LOCALAPPDATA%\ddskk-ime\server.json` on Windows). Frontends read it
+//! `%LOCALAPPDATA%\ddskk-bridge\server.json` on Windows). Frontends read it
 //! to connect. The launcher deletes the file when Emacs exits; the pid
 //! lets a frontend tell a stale file (left by a crash) from a live server
 //! without trying to connect, which on Windows takes seconds to fail.
@@ -59,8 +59,8 @@ impl ServerInfo {
 
 /// Directory for the discovery file and the Emacs log.
 ///
-/// `%LOCALAPPDATA%\ddskk-ime` on Windows, `$XDG_RUNTIME_DIR/ddskk-ime` or
-/// `~/.cache/ddskk-ime` elsewhere.
+/// `%LOCALAPPDATA%\ddskk-bridge` on Windows, `$XDG_RUNTIME_DIR/ddskk-bridge` or
+/// `~/.cache/ddskk-bridge` elsewhere.
 pub fn state_dir() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
@@ -69,7 +69,7 @@ pub fn state_dir() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".cache")))
     };
-    base.map(|b| b.join("ddskk-ime"))
+    base.map(|b| b.join("ddskk-bridge"))
 }
 
 /// Default path of the discovery file.
@@ -94,16 +94,18 @@ mod tests {
 
     #[test]
     fn lossy_lines_survive_other_encodings() {
-        let input: &[u8] = b"Starting\r\n\x81\x65quote\x81\x66\nDDSKK-IME-PORT 1\n";
+        let input: &[u8] = b"Starting\r\n\x81\x65quote\x81\x66\nDDSKK-BRIDGE-PORT 1\n";
         let lines: Vec<String> = lossy_lines(input).collect();
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0], "Starting");
-        assert_eq!(lines[2], "DDSKK-IME-PORT 1");
+        assert_eq!(lines[2], "DDSKK-BRIDGE-PORT 1");
     }
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("ddskk-ime-discovery-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "ddskk-bridge-discovery-{name}-{}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         dir
     }

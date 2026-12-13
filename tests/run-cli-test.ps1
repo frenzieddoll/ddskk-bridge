@@ -12,7 +12,7 @@ $Root = Split-Path $PSScriptRoot -Parent
 Push-Location $Root
 try {
     # Build before changing HOME (cargo and rustup use it).
-    & cargo build -q -p ddskk-ime-cli
+    & cargo build -q -p ddskk-bridge-cli
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
     $meta = & cargo metadata -q --format-version 1 --no-deps | ConvertFrom-Json
 } finally {

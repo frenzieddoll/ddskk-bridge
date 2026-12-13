@@ -20,12 +20,12 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use ddskk_ime_ipc_client::Client;
-use ddskk_ime_protocol::{
+use ddskk_bridge_ipc_client::Client;
+use ddskk_bridge_protocol::{
     CandidateList, Effect, FrontendSettings, InputMode, KeyEvent, KeyKind, Registration,
     RequestBody, Response,
 };
-use ddskk_ime_routing::{Action, Connection, Event, KeyClass, State, update};
+use ddskk_bridge_routing::{Action, Connection, Event, KeyClass, State, update};
 
 /// The server context of a text service.
 pub const CONTEXT: &str = "c";
@@ -359,7 +359,7 @@ impl<C: Connector> Frontend<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ddskk_ime_protocol::{NamedKey, PROTOCOL_VERSION};
+    use ddskk_bridge_protocol::{NamedKey, PROTOCOL_VERSION};
     use std::cell::RefCell;
     use std::rc::Rc;
 

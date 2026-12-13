@@ -9,37 +9,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "ddskk-ime-cli"
+name = "ddskk-bridge-cli"
 version = "0.1.0"
 dependencies = [
- "ddskk-ime-ipc-client",
- "ddskk-ime-protocol",
- "ddskk-ime-routing",
+ "ddskk-bridge-ipc-client",
+ "ddskk-bridge-protocol",
+ "ddskk-bridge-routing",
  "getrandom",
 ]
 
 [[package]]
-name = "ddskk-ime-ipc-client"
+name = "ddskk-bridge-ipc-client"
 version = "0.1.0"
 dependencies = [
- "ddskk-ime-protocol",
+ "ddskk-bridge-protocol",
  "serde",
  "serde_json",
  "windows",
 ]
 
 [[package]]
-name = "ddskk-ime-launcher"
+name = "ddskk-bridge-launcher"
 version = "0.1.0"
 dependencies = [
- "ddskk-ime-ipc-client",
- "ddskk-ime-protocol",
+ "ddskk-bridge-ipc-client",
+ "ddskk-bridge-protocol",
  "getrandom",
  "windows",
 ]
 
 [[package]]
-name = "ddskk-ime-protocol"
+name = "ddskk-bridge-protocol"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -47,30 +47,30 @@ dependencies = [
 ]
 
 [[package]]
-name = "ddskk-ime-routing"
+name = "ddskk-bridge-routing"
 version = "0.1.0"
 dependencies = [
- "ddskk-ime-protocol",
+ "ddskk-bridge-protocol",
 ]
 
 [[package]]
-name = "ddskk-ime-tsf"
+name = "ddskk-bridge-tsf"
 version = "0.1.0"
 dependencies = [
- "ddskk-ime-ipc-client",
- "ddskk-ime-protocol",
- "ddskk-ime-routing",
+ "ddskk-bridge-ipc-client",
+ "ddskk-bridge-protocol",
+ "ddskk-bridge-routing",
  "serde_json",
  "windows",
  "windows-core",
 ]
 
 [[package]]
-name = "ddskk-ime-tsf-harness"
+name = "ddskk-bridge-tsf-harness"
 version = "0.1.0"
 dependencies = [
- "ddskk-ime-ipc-client",
- "ddskk-ime-protocol",
+ "ddskk-bridge-ipc-client",
+ "ddskk-bridge-protocol",
  "serde_json",
  "windows",
  "windows-core",

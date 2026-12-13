@@ -12,6 +12,6 @@ rust-version = "1.95"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 getrandom = "0.3"
-ddskk-ime-protocol = { path = "crates/protocol" }
-ddskk-ime-ipc-client = { path = "crates/ipc-client" }
-ddskk-ime-routing = { path = "crates/routing" }
+ddskk-bridge-protocol = { path = "crates/protocol" }
+ddskk-bridge-ipc-client = { path = "crates/ipc-client" }
+ddskk-bridge-routing = { path = "crates/routing" }

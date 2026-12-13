@@ -1,7 +1,7 @@
 //! `lifetime`: the COM lifetime of the text service, and what is left
 //! behind when an application switches input methods or exits.
 //!
-//! 1. Switching: in one window, switch between DDSKK IME and another
+//! 1. Switching: in one window, switch between DDSKK Bridge and another
 //!    Japanese input method the user has (Microsoft IME) `--cycles` times, each time in the middle of a
 //!    conversion (▽かんじ), and every other time let COM unload unused
 //!    DLLs (`CoFreeUnusedLibrariesEx`, as applications do). The
@@ -21,8 +21,8 @@
 
 use std::time::{Duration, Instant};
 
-use ddskk_ime_ipc_client::discovery;
-use ddskk_ime_protocol::ServerStats;
+use ddskk_bridge_ipc_client::discovery;
+use ddskk_bridge_protocol::ServerStats;
 
 use crate::bench::parse_gap;
 use crate::host::{self, Control, Memory, Step};

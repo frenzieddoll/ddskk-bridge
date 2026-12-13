@@ -120,7 +120,7 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     };
     show("at start", run.memory_start);
     show("with the window", run.memory_window);
-    show("after activating DDSKK IME", run.memory_active);
+    show("after activating DDSKK Bridge", run.memory_active);
     show("at the end", run.memory_end);
     Ok(true)
 }

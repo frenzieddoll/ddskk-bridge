@@ -1,10 +1,10 @@
-# End-to-end test of `ddskk-ime-server --merge-jisyo FILE` on Windows.
+# End-to-end test of `ddskk-bridge-server --merge-jisyo FILE` on Windows.
 #   powershell -ExecutionPolicy Bypass -File tests\run-merge-test.ps1 DDSKK_DIR [-Emacs PATH]
 #
 # Runs a separate launcher (its own pipe, test HOME and LOCALAPPDATA, see
 # test-server.ps1) the way it runs from logon: without --foreground, so
 # that --merge-jisyo first has it start Emacs. The personal dictionary is
-# UTF-8 with CRLF (as ddskk-ime used to write it on Windows), the merged
+# UTF-8 with CRLF (as ddskk-bridge used to write it on Windows), the merged
 # one EUC-JP with CRLF (as copied from Linux). Afterwards the personal
 # dictionary must be tests\fixtures\merge-expected.jisyo, byte for byte
 # (UTF-8, LF), with a backup of the original next to it; merging again
@@ -24,13 +24,13 @@ if (Test-Path -LiteralPath $Emacs) { $Emacs = (Resolve-Path -LiteralPath $Emacs)
 
 Push-Location $Root
 try {
-    cmd /c "cargo build -q --release -p ddskk-ime-launcher 2>&1"
+    cmd /c "cargo build -q --release -p ddskk-bridge-launcher 2>&1"
     if ($LASTEXITCODE -ne 0) { throw 'build failed' }
     $meta = & cargo metadata -q --format-version 1 --no-deps | ConvertFrom-Json
 } finally {
     Pop-Location
 }
-$launcher = Join-Path $meta.target_directory 'release\ddskk-ime-server.exe'
+$launcher = Join-Path $meta.target_directory 'release\ddskk-bridge-server.exe'
 $fixtures = Join-Path $Root 'tests\fixtures'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
@@ -67,11 +67,11 @@ $failed = $false
 try {
     $env:HOME = $h
     $env:LOCALAPPDATA = Join-Path $h 'localappdata'
-    $env:DDSKK_IME_LISP = Join-Path $Root 'lisp'
-    $env:DDSKK_IME_EMACS = $Emacs
-    $env:DDSKK_IME_PIPE = '\\.\pipe\ddskk-ime-test-' + [guid]::NewGuid()
+    $env:DDSKK_BRIDGE_LISP = Join-Path $Root 'lisp'
+    $env:DDSKK_BRIDGE_EMACS = $Emacs
+    $env:DDSKK_BRIDGE_PIPE = '\\.\pipe\ddskk-bridge-test-' + [guid]::NewGuid()
 
-    $userDir = Join-Path $h '.ddskk-ime\user'
+    $userDir = Join-Path $h '.ddskk-bridge\user'
     $jisyo = Join-Path $userDir 'jisyo'
     $theirs = Join-Path $h 'jisyo-from-linux'
     Write-Dict (Join-Path $fixtures 'merge-mine.jisyo') $jisyo $utf8
@@ -79,7 +79,7 @@ try {
 
     $server = Start-Process -FilePath $launcher -PassThru
     $deadline = (Get-Date).AddSeconds(10)
-    while (-not ([IO.Directory]::GetFiles('\\.\pipe\') -contains $env:DDSKK_IME_PIPE)) {
+    while (-not ([IO.Directory]::GetFiles('\\.\pipe\') -contains $env:DDSKK_BRIDGE_PIPE)) {
         if ((Get-Date) -gt $deadline -or $server.HasExited) { throw 'the launcher did not start' }
         Start-Sleep -Milliseconds 100
     }
@@ -107,7 +107,7 @@ try {
     Write-Host 'ok    merge: missing file fails'
 } catch {
     Write-Host "FAIL  $_"
-    Get-Content (Join-Path $env:LOCALAPPDATA 'ddskk-ime\emacs.log') -ErrorAction SilentlyContinue
+    Get-Content (Join-Path $env:LOCALAPPDATA 'ddskk-bridge\emacs.log') -ErrorAction SilentlyContinue
     $failed = $true
 } finally {
     # Without --foreground Emacs is in the launcher's job: it goes too.
@@ -115,7 +115,7 @@ try {
     Start-Sleep -Milliseconds 500
     $env:HOME = $saved.HOME
     $env:LOCALAPPDATA = $saved.LOCALAPPDATA
-    Remove-Item Env:DDSKK_IME_LISP, Env:DDSKK_IME_EMACS, Env:DDSKK_IME_PIPE -ErrorAction SilentlyContinue
+    Remove-Item Env:DDSKK_BRIDGE_LISP, Env:DDSKK_BRIDGE_EMACS, Env:DDSKK_BRIDGE_PIPE -ErrorAction SilentlyContinue
     Remove-TestHome $h
 }
 if ($failed) { exit 1 }

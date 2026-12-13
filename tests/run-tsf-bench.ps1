@@ -1,5 +1,5 @@
-# Latency of keys through TSF, measured with ddskk-ime-tsf-harness bench:
-# a window that types into itself with the installed DDSKK IME, and a
+# Latency of keys through TSF, measured with ddskk-bridge-tsf-harness bench:
+# a window that types into itself with the installed DDSKK Bridge, and a
 # separate Emacs in a temporary HOME (the user's own server and dictionary
 # are not used).
 # Usage (from the repository root, as the normal user):
@@ -27,7 +27,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $Root 'tests\test-server.ps1')
 Push-Location $Root
 try {
-    cmd /c "cargo build -q --release -p ddskk-ime-tsf-harness -p ddskk-ime-launcher 2>&1"
+    cmd /c "cargo build -q --release -p ddskk-bridge-tsf-harness -p ddskk-bridge-launcher 2>&1"
     if ($LASTEXITCODE -ne 0) { throw 'build failed' }
     $meta = & cargo metadata -q --format-version 1 --no-deps | ConvertFrom-Json
 } finally {
@@ -37,10 +37,10 @@ $release = Join-Path $meta.target_directory 'release'
 $h = New-TestHome $Root (Resolve-Path $DdskkDir).Path (Resolve-Path $Jisyo).Path
 $server = $null
 try {
-    $server = Start-TestServer (Join-Path $release 'ddskk-ime-server.exe') $h (Join-Path $Root 'lisp') $Emacs
+    $server = Start-TestServer (Join-Path $release 'ddskk-bridge-server.exe') $h (Join-Path $Root 'lisp') $Emacs
     $out = Join-Path $h 'bench-out.txt'
     $err = Join-Path $h 'bench-err.txt'
-    $p = Start-Process -FilePath (Join-Path $release 'ddskk-ime-tsf-harness.exe') -NoNewWindow -Wait -PassThru `
+    $p = Start-Process -FilePath (Join-Path $release 'ddskk-bridge-tsf-harness.exe') -NoNewWindow -Wait -PassThru `
         -ArgumentList @('bench', '--rounds', $Rounds, '--gap', $Gap, '--control', $Control) `
         -RedirectStandardOutput $out -RedirectStandardError $err
     Get-Content $out -Encoding UTF8

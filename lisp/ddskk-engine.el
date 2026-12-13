@@ -11,7 +11,7 @@
 ;; 入力コンテキストごとに専用バッファを持つ。キーは `execute-kbd-macro' で
 ;; 1 キーずつ Emacs のコマンドループに通すので、DDSKK のキーマップ、
 ;; `this-command-keys'、`last-command-event'、pre/post-command-hook、
-;; DDSKK の advice（newline / keyboard-quit 等）と ddskk-ime-init.el の
+;; DDSKK の advice（newline / keyboard-quit 等）と ddskk-bridge-init.el の
 ;; advice がそのまま効く。
 ;;
 ;; バッファの中身は「確定済み + 未確定（▽/▼ 以降）」で、ローマ字の途中は
@@ -295,7 +295,7 @@ registered, or :question, the prompt of DDSKK's `yes-or-no-p' with
   "Start a question level for DDSKK's `yes-or-no-p' PROMPT asked by EVENT.
 The answer is typed as plain text (yes or no), as in Emacs."
   (let ((buf (generate-new-buffer
-              (format " *ddskk-ime question %d*"
+              (format " *ddskk-bridge question %d*"
                       (cl-incf ddskk-engine--registration-counter)))))
     (push (list :buffer buf :requester (current-buffer)
                 :question prompt :event event)
@@ -340,7 +340,7 @@ The asking key runs again in the requesting buffer and gets ANSWER."
 (defun ddskk-engine--push-registration (prompt)
   "Start a registration level for DDSKK's minibuffer PROMPT."
   (let ((buf (generate-new-buffer
-              (format " *ddskk-ime registration %d*"
+              (format " *ddskk-bridge registration %d*"
                       (cl-incf ddskk-engine--registration-counter))))
         (key (replace-regexp-in-string
               "\\`\\[*辞書登録\\]* \\|: \\'" "" prompt)))
@@ -646,7 +646,7 @@ gone.  During a registration, :mode is the registration's mode."
 
 (defun ddskk-engine-open (context-id)
   "Create a session for CONTEXT-ID and return its key result plist."
-  (let ((buf (get-buffer-create (format " *ddskk-ime %s*" context-id))))
+  (let ((buf (get-buffer-create (format " *ddskk-bridge %s*" context-id))))
     (puthash context-id buf ddskk-engine--sessions)
     (with-current-buffer buf
       (setq buffer-undo-list t)

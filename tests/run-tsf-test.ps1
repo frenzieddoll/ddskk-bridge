@@ -1,6 +1,6 @@
-# End-to-end test through TSF: ddskk-ime-tsf-harness types the cases of
+# End-to-end test through TSF: ddskk-bridge-tsf-harness types the cases of
 # tests\fixtures\e2e-cases.txt (shared with run-cli-test) into its own
-# window with the installed DDSKK IME (in an EDIT and a RichEdit, then
+# window with the installed DDSKK Bridge (in an EDIT and a RichEdit, then
 # e2e-tsf-cases.txt: Emacs stopping), and those of
 # e2e-password-cases.txt into a password field, against a separate Emacs in a test
 # HOME with the test dictionary (the user's own server and dictionary are
@@ -37,14 +37,14 @@ $Root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $Root 'tests\test-server.ps1')
 Push-Location $Root
 try {
-    $packages = '-p ddskk-ime-tsf-harness -p ddskk-ime-launcher'
-    if ($Install) { $packages += ' -p ddskk-ime-tsf' }
+    $packages = '-p ddskk-bridge-tsf-harness -p ddskk-bridge-launcher'
+    if ($Install) { $packages += ' -p ddskk-bridge-tsf' }
     cmd /c "cargo build -q --release $packages 2>&1"
     if ($LASTEXITCODE -ne 0) { throw 'build failed' }
     # The installer takes both DLLs; the 32-bit harness hosts the 32-bit one.
     $packages32 = @()
-    if ($Install) { $packages32 += '-p ddskk-ime-tsf' }
-    if ($Arch -eq 'x86') { $packages32 += '-p ddskk-ime-tsf-harness' }
+    if ($Install) { $packages32 += '-p ddskk-bridge-tsf' }
+    if ($Arch -eq 'x86') { $packages32 += '-p ddskk-bridge-tsf-harness' }
     if ($packages32.Count -gt 0) {
         cmd /c "cargo build -q --release --target i686-pc-windows-msvc $($packages32 -join ' ') 2>&1"
         if ($LASTEXITCODE -ne 0) { throw 'build failed (i686)' }
@@ -55,8 +55,8 @@ try {
 }
 $release = Join-Path $meta.target_directory 'release'
 $release32 = Join-Path $meta.target_directory 'i686-pc-windows-msvc\release'
-$harness = if ($Arch -eq 'x86') { Join-Path $release32 'ddskk-ime-tsf-harness.exe' }
-           else { Join-Path $release 'ddskk-ime-tsf-harness.exe' }
+$harness = if ($Arch -eq 'x86') { Join-Path $release32 'ddskk-bridge-tsf-harness.exe' }
+           else { Join-Path $release 'ddskk-bridge-tsf-harness.exe' }
 if ($Install) {
     $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
@@ -76,11 +76,11 @@ $failed = $false
 try {
     foreach ($c in $controls) {
         # A fresh server per control: the cases teach the dictionary.
-        Remove-Item -LiteralPath (Join-Path $h '.ddskk-ime\user') -Recurse -Force -ErrorAction SilentlyContinue
-        New-Item -ItemType Directory -Path (Join-Path $h '.ddskk-ime\user') | Out-Null
+        Remove-Item -LiteralPath (Join-Path $h '.ddskk-bridge\user') -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Path (Join-Path $h '.ddskk-bridge\user') | Out-Null
         Copy-Item -LiteralPath (Join-Path $Root 'examples\user-init.el') `
-            -Destination (Join-Path $h '.ddskk-ime\user\init.el')
-        $server = Start-TestServer (Join-Path $release 'ddskk-ime-server.exe') $h (Join-Path $Root 'lisp') $Emacs
+            -Destination (Join-Path $h '.ddskk-bridge\user\init.el')
+        $server = Start-TestServer (Join-Path $release 'ddskk-bridge-server.exe') $h (Join-Path $Root 'lisp') $Emacs
         try {
             # Through files, not a pipeline: PowerShell 5.1 waits on pipes
             # that a child may still hold.

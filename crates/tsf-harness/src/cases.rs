@@ -1,6 +1,6 @@
 //! Test cases and what the DLL's trace says the IME showed.
 
-use ddskk_ime_protocol::{CandidateList, Effect, Registration};
+use ddskk_bridge_protocol::{CandidateList, Effect, Registration};
 
 /// One line of a case file: `KEYS<TAB>EXPECTED`.
 #[derive(Debug, PartialEq, Eq)]

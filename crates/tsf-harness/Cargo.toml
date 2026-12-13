@@ -1,6 +1,6 @@
 [package]
-name = "ddskk-ime-tsf-harness"
-description = "Drives the installed DDSKK IME through TSF: end-to-end tests and latency measurements"
+name = "ddskk-bridge-tsf-harness"
+description = "Drives the installed DDSKK Bridge through TSF: end-to-end tests and latency measurements"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,12 +8,12 @@ rust-version.workspace = true
 publish = false
 
 [[bin]]
-name = "ddskk-ime-tsf-harness"
+name = "ddskk-bridge-tsf-harness"
 path = "src/main.rs"
 
 [dependencies]
-ddskk-ime-ipc-client.workspace = true
-ddskk-ime-protocol.workspace = true
+ddskk-bridge-ipc-client.workspace = true
+ddskk-bridge-protocol.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]

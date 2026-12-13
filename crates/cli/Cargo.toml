@@ -1,6 +1,6 @@
 [package]
-name = "ddskk-ime-cli"
-description = "Command line tool to drive the ddskk-ime Emacs engine"
+name = "ddskk-bridge-cli"
+description = "Command line tool to drive the ddskk-bridge Emacs engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ name = "ddskk-cli"
 path = "src/main.rs"
 
 [dependencies]
-ddskk-ime-protocol.workspace = true
-ddskk-ime-ipc-client.workspace = true
-ddskk-ime-routing.workspace = true
+ddskk-bridge-protocol.workspace = true
+ddskk-bridge-ipc-client.workspace = true
+ddskk-bridge-routing.workspace = true
 getrandom.workspace = true

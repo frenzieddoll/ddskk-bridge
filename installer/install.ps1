@@ -1,9 +1,9 @@
-# Install or uninstall ddskk-ime: the TSF DLL, the launcher
-# (ddskk-ime-server.exe) and the Emacs Lisp files.
+# Install or uninstall ddskk-bridge: the TSF DLL, the launcher
+# (ddskk-bridge-server.exe) and the Emacs Lisp files.
 #
 # Build first, as your normal user (not elevated):
-#   cargo build --release -p ddskk-ime-tsf -p ddskk-ime-launcher
-#   cargo build --release --target i686-pc-windows-msvc -p ddskk-ime-tsf
+#   cargo build --release -p ddskk-bridge-tsf -p ddskk-bridge-launcher
+#   cargo build --release --target i686-pc-windows-msvc -p ddskk-bridge-tsf
 # The second DLL is the 32-bit one, for 32-bit applications: a process
 # loads only DLLs of its own bitness. Both are registered under the same
 # CLSID (the 32-bit one in the registry's 32-bit view).
@@ -11,7 +11,7 @@
 #   powershell -ExecutionPolicy Bypass -File installer\install.ps1
 #   powershell -ExecutionPolicy Bypass -File installer\install.ps1 -Uninstall
 #
-# Files go to "C:\Program Files\ddskk-ime" (readable from sandboxed apps).
+# Files go to "C:\Program Files\ddskk-bridge" (readable from sandboxed apps).
 # The DLLs are copied under a new name on every install: applications that
 # use the IME keep the DLL they loaded open, so it cannot be overwritten.
 # Older copies are deleted when no process uses them any more (otherwise
@@ -42,20 +42,20 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 
 $Root = Split-Path $PSScriptRoot -Parent
-$InstallDir = Join-Path $env:ProgramFiles 'ddskk-ime'
-$Pattern = 'ddskk_ime_tsf*.dll'
+$InstallDir = Join-Path $env:ProgramFiles 'ddskk-bridge'
+$Pattern = 'ddskk_bridge_tsf*.dll'
 # One entry per bitness: the installed name's prefix and the regsvr32
 # that loads that DLL (SysWOW64 holds the 32-bit one). The 64-bit DLL is
 # registered last: the TSF profile records the path of the DLL that
 # registered it.
 $Arches = @(
-    @{ Name = 'x86'; Prefix = 'ddskk_ime_tsf32-'; Regsvr32 = "$env:SystemRoot\SysWOW64\regsvr32.exe" },
-    @{ Name = 'x64'; Prefix = 'ddskk_ime_tsf-'; Regsvr32 = "$env:SystemRoot\System32\regsvr32.exe" }
+    @{ Name = 'x86'; Prefix = 'ddskk_bridge_tsf32-'; Regsvr32 = "$env:SystemRoot\SysWOW64\regsvr32.exe" },
+    @{ Name = 'x64'; Prefix = 'ddskk_bridge_tsf-'; Regsvr32 = "$env:SystemRoot\System32\regsvr32.exe" }
 )
-$Launcher = Join-Path $InstallDir 'ddskk-ime-server.exe'
+$Launcher = Join-Path $InstallDir 'ddskk-bridge-server.exe'
 $LispDir = Join-Path $InstallDir 'lisp'
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$RunName = 'ddskk-ime-server'
+$RunName = 'ddskk-bridge-server'
 # CLSID_TEXT_SERVICE in crates/windows-tsf/src/tip/mod.rs.
 $TipClsid = '{F496280C-36C8-4EEB-8559-173078E759E5}'
 
@@ -115,7 +115,7 @@ function Show-StaleUsers([string[]]$Current) {
 }
 
 function Stop-Launcher {
-    $running = @(Get-Process -Name 'ddskk-ime-server' -ErrorAction SilentlyContinue)
+    $running = @(Get-Process -Name 'ddskk-bridge-server' -ErrorAction SilentlyContinue)
     if ($running.Count -gt 0) {
         $running | Stop-Process -Force
         $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
@@ -132,7 +132,7 @@ if ($Uninstall) {
             # Every copy of a bitness has the same CLSID; unregistering one
             # removes that bitness's registration.
             Invoke-Regsvr32 $a.Regsvr32 @('/s', '/u', "`"$($copies[0].FullName)`"")
-            Write-Host "Unregistered DDSKK IME ($($a.Name))."
+            Write-Host "Unregistered DDSKK Bridge ($($a.Name))."
         }
     }
     # TSF leaves the IME's emptied keys behind (and the per-user one it
@@ -168,9 +168,9 @@ if (-not $BuildDir) {
 if (-not $BuildDir32) {
     throw 'With -BuildDir, also give -BuildDir32 (the directory of the 32-bit DLL).'
 }
-$Exe = Join-Path $BuildDir 'ddskk-ime-server.exe'
-$Arches[0].Dll = Join-Path $BuildDir32 'ddskk_ime_tsf.dll'
-$Arches[1].Dll = Join-Path $BuildDir 'ddskk_ime_tsf.dll'
+$Exe = Join-Path $BuildDir 'ddskk-bridge-server.exe'
+$Arches[0].Dll = Join-Path $BuildDir32 'ddskk_bridge_tsf.dll'
+$Arches[1].Dll = Join-Path $BuildDir 'ddskk_bridge_tsf.dll'
 foreach ($f in @($Exe) + @($Arches | ForEach-Object { $_.Dll })) {
     if (-not (Test-Path -LiteralPath $f)) {
         throw "Not found: $f (build with the commands at the top of $PSCommandPath)"
@@ -187,7 +187,7 @@ $targets = foreach ($a in $Arches) {
     $target = Join-Path $InstallDir "$($a.Prefix)$stamp.dll"
     Copy-Item -LiteralPath $a.Dll -Destination $target
     Invoke-Regsvr32 $a.Regsvr32 @('/s', "`"$target`"")
-    Write-Host "Registered DDSKK IME ($($a.Name)): $target"
+    Write-Host "Registered DDSKK Bridge ($($a.Name)): $target"
     $target
 }
 Remove-OldCopies $targets

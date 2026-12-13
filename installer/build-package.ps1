@@ -1,4 +1,4 @@
-# Build the ddskk-ime installer (setup.exe): the TSF DLLs (64- and
+# Build the ddskk-bridge installer (setup.exe): the TSF DLLs (64- and
 # 32-bit), the launcher, the Emacs Lisp files, DDSKK, SKK-JISYO.L and a
 # trimmed copy of GNU Emacs for Windows, with their licenses.
 #
@@ -7,7 +7,7 @@
 #   powershell -ExecutionPolicy Bypass -File installer\build-package.ps1 [-Iscc PATH] [-NoSetup]
 #
 # Output: target\package\stage (the installed tree) and
-# target\package\ddskk-ime-VERSION-setup.exe. Downloads are kept in
+# target\package\ddskk-bridge-VERSION-setup.exe. Downloads are kept in
 # target\package\cache and checked against the pinned hashes below.
 # -NoSetup stops after the tree (no Inno Setup needed); tests can then
 # run against it, e.g.
@@ -38,7 +38,7 @@ $DictCommit = '0a164e6b990c5eb5b59eb7d8789f08865dc2f644'
 $JisyoUrl = "https://raw.githubusercontent.com/skk-dev/dict/$DictCommit/SKK-JISYO.L"
 $JisyoSha256 = 'c791f578d1b4040fce282db29bc22b2cc7ea46f83e269fab2e0fa779e2967e40'
 
-# What of Emacs ddskk-ime needs (everything else is left out): emacs.exe
+# What of Emacs ddskk-bridge needs (everything else is left out): emacs.exe
 # without its debug information and the two DLLs it cannot start
 # without; the dump (pdmp) and the natively compiled files it refers to;
 # the byte-compiled Lisp of these directories; and the charset maps (the
@@ -80,9 +80,9 @@ function Copy-Dir([string]$From, [string]$To) {
 Push-Location $Root
 try {
     # --- Build ---
-    cmd /c 'cargo build -q --release -p ddskk-ime-tsf -p ddskk-ime-launcher 2>&1'
+    cmd /c 'cargo build -q --release -p ddskk-bridge-tsf -p ddskk-bridge-launcher 2>&1'
     Invoke-Native 'cargo build (x64)'
-    cmd /c 'cargo build -q --release --target i686-pc-windows-msvc -p ddskk-ime-tsf 2>&1'
+    cmd /c 'cargo build -q --release --target i686-pc-windows-msvc -p ddskk-bridge-tsf 2>&1'
     Invoke-Native 'cargo build (x86)'
     $meta = & cargo metadata -q --format-version 1 --no-deps | ConvertFrom-Json
     Invoke-Native 'cargo metadata'
@@ -91,7 +91,7 @@ try {
 } finally {
     Pop-Location
 }
-$Version = ($meta.packages | Where-Object { $_.name -eq 'ddskk-ime-launcher' }).version
+$Version = ($meta.packages | Where-Object { $_.name -eq 'ddskk-bridge-launcher' }).version
 $release = Join-Path $meta.target_directory 'release'
 $release32 = Join-Path $meta.target_directory 'i686-pc-windows-msvc\release'
 $objcopy = Join-Path $sysroot 'lib\rustlib\x86_64-pc-windows-msvc\bin\llvm-objcopy.exe'
@@ -132,12 +132,12 @@ if ($LASTEXITCODE -ne 0) {
     Invoke-Native 'git fetch (DDSKK)'
 }
 
-# --- ddskk-ime ---
+# --- ddskk-bridge ---
 $dlls = Join-Path $Stage 'bin'
 New-Item -ItemType Directory -Force -Path $dlls | Out-Null
-Copy-Item -LiteralPath (Join-Path $release 'ddskk-ime-server.exe') -Destination $Stage
-Copy-Item -LiteralPath (Join-Path $release 'ddskk_ime_tsf.dll') -Destination (Join-Path $dlls 'ddskk_ime_tsf64.dll')
-Copy-Item -LiteralPath (Join-Path $release32 'ddskk_ime_tsf.dll') -Destination (Join-Path $dlls 'ddskk_ime_tsf32.dll')
+Copy-Item -LiteralPath (Join-Path $release 'ddskk-bridge-server.exe') -Destination $Stage
+Copy-Item -LiteralPath (Join-Path $release 'ddskk_bridge_tsf.dll') -Destination (Join-Path $dlls 'ddskk_bridge_tsf64.dll')
+Copy-Item -LiteralPath (Join-Path $release32 'ddskk_bridge_tsf.dll') -Destination (Join-Path $dlls 'ddskk_bridge_tsf32.dll')
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'lisp') | Out-Null
 Copy-Item -Path (Join-Path $Root 'lisp\*.el') -Destination (Join-Path $Stage 'lisp')
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'dict') | Out-Null
@@ -182,7 +182,7 @@ New-Item -ItemType Directory -Force -Path $ddskkAll, $ddskk | Out-Null
 Invoke-Native 'tar (DDSKK)'
 Remove-Item -LiteralPath $archive
 # The Lisp files are DDSKK itself (and their own source); the rest
-# (manual, tutorial, build files) is not used by ddskk-ime.
+# (manual, tutorial, build files) is not used by ddskk-bridge.
 Copy-Item -Path (Join-Path $ddskkAll '*.el') -Destination $ddskk
 Copy-Item -LiteralPath (Join-Path $ddskkAll 'LICENSE') -Destination $ddskk
 Remove-Item -LiteralPath $ddskkAll -Recurse -Force
@@ -195,7 +195,7 @@ Invoke-Native 'compile DDSKK'
 # --- Licenses and sources ---
 $licenses = Join-Path $Stage 'licenses'
 New-Item -ItemType Directory -Force -Path $licenses | Out-Null
-Copy-Item -LiteralPath (Join-Path $Root 'LICENSE') -Destination (Join-Path $licenses 'ddskk-ime-LICENSE.txt')
+Copy-Item -LiteralPath (Join-Path $Root 'LICENSE') -Destination (Join-Path $licenses 'ddskk-bridge-LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $emacsFull "$share\etc\COPYING") -Destination (Join-Path $licenses 'Emacs-COPYING.txt')
 Copy-Item -LiteralPath (Join-Path $ddskk 'LICENSE') -Destination (Join-Path $licenses 'DDSKK-LICENSE.txt')
 # Licenses of the Rust crates compiled into the DLLs and the launcher.
@@ -218,8 +218,8 @@ foreach ($p in $full.packages | Sort-Object name, version) {
     }
 }
 $sources = @"
-ddskk-ime $Version
-https://github.com/frenzieddoll/ddskk-ime (GPL-3.0-or-later)
+ddskk-bridge $Version
+https://github.com/frenzieddoll/ddskk-bridge (GPL-3.0-or-later)
 
 This package contains the following free software. Each is
 distributed under its own license (see the files in this folder).
@@ -244,13 +244,13 @@ SKK-JISYO.L (GPL-2.0-or-later), skk-dev/dict commit $DictCommit
   $JisyoUrl
   SHA-256 $JisyoSha256
 
-Rust crates compiled into ddskk-ime-server.exe and the TSF DLLs:
+Rust crates compiled into ddskk-bridge-server.exe and the TSF DLLs:
 $(($crates | ForEach-Object { "  $_" }) -join "`r`n")
 "@
 Set-Content -LiteralPath (Join-Path $licenses 'SOURCES.txt') -Value $sources -Encoding ASCII
 
 $size = (Get-ChildItem -LiteralPath $Stage -Recurse -File | Measure-Object Length -Sum).Sum
-Write-Host ("Staged ddskk-ime {0} in {1} ({2:N1} MB)" -f $Version, $Stage, ($size / 1MB))
+Write-Host ("Staged ddskk-bridge {0} in {1} ({2:N1} MB)" -f $Version, $Stage, ($size / 1MB))
 if ($NoSetup) { exit 0 }
 
 # --- Installer ---
@@ -264,6 +264,6 @@ if (-not $Iscc) {
     if (-not $Iscc) { $Iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source }
     if (-not $Iscc) { throw 'Inno Setup 6 (ISCC.exe) not found; give -Iscc PATH or use -NoSetup' }
 }
-& $Iscc /Q "/DAppVersion=$Version" "/DStageDir=$Stage" "/O$Package" (Join-Path $PSScriptRoot 'ddskk-ime.iss')
+& $Iscc /Q "/DAppVersion=$Version" "/DStageDir=$Stage" "/O$Package" (Join-Path $PSScriptRoot 'ddskk-bridge.iss')
 Invoke-Native 'ISCC'
-Write-Host "Built $(Join-Path $Package "ddskk-ime-$Version-setup.exe")"
+Write-Host "Built $(Join-Path $Package "ddskk-bridge-$Version-setup.exe")"

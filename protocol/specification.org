@@ -1,18 +1,18 @@
-#+TITLE: ddskk-ime IPC プロトコル v1
+#+TITLE: ddskk-bridge IPC プロトコル v1
 #+LANGUAGE: ja
 
 フロントエンド（Rust）と常駐Emacs（lisp/ddskk-server.el）の間の通信仕様。
 Rustの型は crates/protocol、Elispの実装は lisp/ddskk-server.el。
 
 * トランスポート
-- 127.0.0.1 のTCP。ポートは起動時にEmacsが選び、標準エラーに =DDSKK-IME-PORT <port>= の1行で出す。
+- 127.0.0.1 のTCP。ポートは起動時にEmacsが選び、標準エラーに =DDSKK-BRIDGE-PORT <port>= の1行で出す。
 - UTF-8 の JSON Lines。1行1メッセージ、改行込みで最大 64 KiB。TCPの受信単位とメッセージ境界は無関係。
 - 1接続につき同時に未完了の要求は1つ。応答は要求と同じ =id= を持つ。
 - 全メッセージに ="v": 1= を付ける。違う版は =bad_version= で拒否する。
 
 ** Windows の IME（launcher のパイプ）
-TSF の DLL は Emacs に直接つながず、launcher（ddskk-ime-server.exe）の名前付きパイプ
-=\\.\pipe\ddskk-ime-<ユーザーSID>-<セッションID>= を使う（環境変数 =DDSKK_IME_PIPE= で上書き、テスト用）。
+TSF の DLL は Emacs に直接つながず、launcher（ddskk-bridge-server.exe）の名前付きパイプ
+=\\.\pipe\ddskk-bridge-<ユーザーSID>-<セッションID>= を使う（環境変数 =DDSKK_BRIDGE_PIPE= で上書き、テスト用）。
 AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続も、%LOCALAPPDATA% のファイルの読み込みもできないため。
 - パイプはユーザー本人と SYSTEM に全権限、すべての AppContainer（ALL APPLICATION PACKAGES と
   ALL RESTRICTED APPLICATION PACKAGES）に読み書きだけ（インスタンス作成は不可）を許し、整合性レベルは Low。
@@ -23,7 +23,7 @@ AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続�
   クライアントは =hello= を送らない。
 - 最初の1行は、=start= / =probe= の代わりに IME のメニューのコマンドでもよい（下）。
 - クライアントは SECURITY_IDENTIFICATION で開く（launcher はクライアントになりすませない）。
-- launcher は従来どおり %LOCALAPPDATA%\ddskk-ime\server.json（ポート・トークン・pid）も書く（テスト・ツール用）。
+- launcher は従来どおり %LOCALAPPDATA%\ddskk-bridge\server.json（ポート・トークン・pid）も書く（テスト・ツール用）。
 
 *** メニューのコマンド
 タスクバーの入力モード表示の右クリックメニューで項目を選ぶと、DLL はパイプにつないで1行だけ送る。
@@ -33,8 +33,8 @@ launcher はすぐに =done= を返し、その後でユーザー本人として
 | 行 | launcher がすること |
 |----+---------------------|
 | =restart= | Emacs に =shutdown= を送り（保存待ちの個人辞書を保存して終わる）、終わりを待って起動し直す。10 秒で終わらなければ強制終了する |
-| =open-settings= | ~/.ddskk-ime/user/init.el を関連付けで開く。なければ同梱の設定例から作る（=init= だけあればそれを開く） |
-| =open-folder= | ~/.ddskk-ime/user をエクスプローラーで開く |
+| =open-settings= | ~/.ddskk-bridge/user/init.el を関連付けで開く。なければ同梱の設定例から作る（=init= だけあればそれを開く） |
+| =open-folder= | ~/.ddskk-bridge/user をエクスプローラーで開く |
 | =open-log= | emacs.log（なければ emacs.log.old）を開く |
 | =merge= | ファイル選択ダイアログで辞書を選ばせ、=merge_jisyo= で個人辞書に取り込み、結果をメッセージボックスで出す |
 | =version= | launcher の版と hello の =server=（Emacs・DDSKK の版）をメッセージボックスで出す |
@@ -42,18 +42,18 @@ launcher はすぐに =done= を返し、その後でユーザー本人として
 失敗は launcher のログに書き、メッセージボックスでも出す。=start= / =probe= / これら以外の行には何も返さずに切断する。
 
 *** ログ
-launcher は Emacs を起動するたびに %LOCALAPPDATA%\ddskk-ime\emacs.log を作り直す（前のものは emacs.log.old）。
-先頭は =ddskk-ime-server <版>: starting Emacs (<理由>) at <時刻>= の1行。続いて Emacs の標準エラーのうち
-=DDSKK-IME-PORT= 以外の空でない行を書く。サーバーは起動直後に版（hello の =server= と同じ）を1行出す。
+launcher は Emacs を起動するたびに %LOCALAPPDATA%\ddskk-bridge\emacs.log を作り直す（前のものは emacs.log.old）。
+先頭は =ddskk-bridge-server <版>: starting Emacs (<理由>) at <時刻>= の1行。続いて Emacs の標準エラーのうち
+=DDSKK-BRIDGE-PORT= 以外の空でない行を書く。サーバーは起動直後に版（hello の =server= と同じ）を1行出す。
 要求・応答の中身（入力した文字）は書かない。
 
 * 認証
-最初の要求は =hello= でなければならない。共有秘密（トークン、32文字以上）は起動側が安全な乱数で作り、環境変数 =DDSKK_IME_TOKEN= でEmacsに渡す。Emacsは読んだ後この環境変数を消す。不一致・hello以外の要求は =unauthorized= を返して切断する。
+最初の要求は =hello= でなければならない。共有秘密（トークン、32文字以上）は起動側が安全な乱数で作り、環境変数 =DDSKK_BRIDGE_TOKEN= でEmacsに渡す。Emacsは読んだ後この環境変数を消す。不一致・hello以外の要求は =unauthorized= を返して切断する。
 
 * 要求
 | op | フィールド | 意味 |
 |----+------------+------|
-| hello | token | 認証。応答に server（=ddskk-ime (Emacs <版>; <DDSKK の版>)=）, mode |
+| hello | token | 認証。応答に server（=ddskk-bridge (Emacs <版>; <DDSKK の版>)=）, mode |
 | ping | | 疎通確認 |
 | open | context | 入力コンテキストを作る（世代1） |
 | key | context, generation?, key | キーを1つ処理する |
@@ -70,7 +70,7 @@ merge_jisyo は hello とは別に token を要る（launcher のパイプ経由
 バックアップ。何も足さなかったときは backup が null）。読めない・辞書でないファイルは =merge_failed=。
 
 stats も token を要る。応答は ="stats":{"connections":N,"contexts":M,"sessions":K}=（数えるのは
-問い合わせた接続も含む）。TSF の寿命テスト（ddskk-ime-tsf-harness lifetime）が、アプリの終了や IME の
+問い合わせた接続も含む）。TSF の寿命テスト（ddskk-bridge-tsf-harness lifetime）が、アプリの終了や IME の
 切替の後にサーバーへ何も残っていないことを確かめるのに使う。
 
 shutdown も token を要る（AppContainer のアプリが Emacs を止めることはできない。止めたいときは
@@ -102,9 +102,9 @@ modifiers は ctrl / shift / alt。repeat は将来用。Emacs のイベント�
 | warning | interaction-unsupported 等。エンジンが入力を取消したとき |
 | frontend | open の応答だけ。利用者のフロントエンド設定（下記） |
 
-frontend は個人設定（~/.ddskk-ime/user/init.el）の変数から作る。値のない項目は既定値を使う。
-- =panel_font= 候補一覧・辞書登録のフォント名（ddskk-ime-panel-font）。既定は Windows のメッセージ用フォント
-- =panel_font_percent= 文字の大きさ。Windows のメッセージ用フォントに対する百分率（ddskk-ime-panel-font-percent）。50〜400、既定 150
+frontend は個人設定（~/.ddskk-bridge/user/init.el）の変数から作る。値のない項目は既定値を使う。
+- =panel_font= 候補一覧・辞書登録のフォント名（ddskk-bridge-panel-font）。既定は Windows のメッセージ用フォント
+- =panel_font_percent= 文字の大きさ。Windows のメッセージ用フォントに対する百分率（ddskk-bridge-panel-font-percent）。50〜400、既定 150
 
 effects:
 - ={"type":"commit","text":"漢字"}= 文書に挿入する
@@ -133,7 +133,7 @@ code: bad_json（切断）, too_long（切断）, bad_request, bad_version, unau
 * 例
 #+begin_src json
 {"v":1,"id":1,"op":"hello","token":"..."}
-{"v":1,"id":1,"ok":true,"server":"ddskk-ime (Emacs 31.1; <DDSKK の版>)","mode":"latin"}
+{"v":1,"id":1,"ok":true,"server":"ddskk-bridge (Emacs 31.1; <DDSKK の版>)","mode":"latin"}
 {"v":1,"id":7,"op":"key","context":"c1","key":{"symbol":"space"}}
 {"v":1,"id":7,"ok":true,"context":"c1","generation":1,"seq":6,"handled":true,"mode":"hiragana","composing":true,"effects":[{"type":"set_preedit","text":"▼漢字","cursor":3}]}
 #+end_src

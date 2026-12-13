@@ -1,11 +1,11 @@
 //! Reaching the Emacs server from inside an application: through the
-//! launcher's named pipe (`ddskk_ime_ipc_client::pipe`), which also works
+//! launcher's named pipe (`ddskk_bridge_ipc_client::pipe`), which also works
 //! in sandboxed (AppContainer) applications. The launcher starts Emacs
 //! when asked.
 
 use std::time::{Duration, Instant};
 
-use ddskk_ime_ipc_client::{Client, pipe};
+use ddskk_bridge_ipc_client::{Client, pipe};
 
 use crate::frontend::Connector;
 

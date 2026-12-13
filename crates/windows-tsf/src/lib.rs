@@ -1,4 +1,4 @@
-//! Windows TSF text input processor (TIP) for ddskk-ime.
+//! Windows TSF text input processor (TIP) for ddskk-bridge.
 //!
 //! It registers itself as a Japanese input profile, routes keys to the
 //! DDSKK engine in Emacs (`frontend`), and shows the engine's composition

@@ -1,10 +1,10 @@
 [package]
-name = "ddskk-ime-routing"
-description = "OS-independent key routing and frontend state for ddskk-ime"
+name = "ddskk-bridge-routing"
+description = "OS-independent key routing and frontend state for ddskk-bridge"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-ddskk-ime-protocol.workspace = true
+ddskk-bridge-protocol.workspace = true

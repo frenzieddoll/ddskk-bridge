@@ -1,5 +1,5 @@
 ;; -*- mode: fundamental; coding: utf-8 -*-
-;; ddskk-ime のテスト用辞書。テスト実行時に EUC-JP へ変換して
+;; ddskk-bridge のテスト用辞書。テスト実行時に EUC-JP へ変換して
 ;; SKK-JISYO.L の代わりに使う。DDSKK は二分探索するので、送りありは
 ;; 降順、送りなしは昇順（EUC-JP のバイト順）に並べること。
 ;; okuri-ari entries.

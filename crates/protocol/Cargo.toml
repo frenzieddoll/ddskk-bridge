@@ -1,6 +1,6 @@
 [package]
-name = "ddskk-ime-protocol"
-description = "Messages exchanged between the ddskk-ime frontend and the Emacs server"
+name = "ddskk-bridge-protocol"
+description = "Messages exchanged between the ddskk-bridge frontend and the Emacs server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

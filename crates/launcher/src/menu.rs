@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ddskk_ime_ipc_client::Client;
-use ddskk_ime_ipc_client::pipe;
+use ddskk_bridge_ipc_client::Client;
+use ddskk_bridge_ipc_client::pipe;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
@@ -50,18 +50,18 @@ pub fn run(emacs: &Arc<Emacs>, command: &str) {
     }
 }
 
-/// `~/.ddskk-ime/user`, made if missing (HOME as Emacs sees it).
+/// `~/.ddskk-bridge/user`, made if missing (HOME as Emacs sees it).
 fn user_dir() -> Result<PathBuf, String> {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .ok_or("cannot find the home directory")?;
-    let dir = PathBuf::from(home).join(".ddskk-ime").join("user");
+    let dir = PathBuf::from(home).join(".ddskk-bridge").join("user");
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     Ok(dir)
 }
 
 /// Open init.el (or a plain `init` from before), first making init.el
-/// from the example installed with ddskk-ime if there is neither.
+/// from the example installed with ddskk-bridge if there is neither.
 fn open_settings() -> Result<(), String> {
     let dir = user_dir()?;
     let init_el = dir.join("init.el");
@@ -80,7 +80,7 @@ fn open_settings() -> Result<(), String> {
             std::fs::File::create(&init_el).and_then(|mut f| {
                 writeln!(
                     f,
-                    ";;; init.el --- DDSKK settings for ddskk-ime  -*- lexical-binding: t; -*-"
+                    ";;; init.el --- DDSKK settings for ddskk-bridge  -*- lexical-binding: t; -*-"
                 )
                 .map(|_| 0)
             })
@@ -157,7 +157,7 @@ fn choose_file() -> Option<PathBuf> {
     let filter: Vec<u16> = "SKK 辞書 (すべてのファイル)\0*.*\0\0"
         .encode_utf16()
         .collect();
-    let title = HSTRING::from("個人辞書に取り込む辞書を選ぶ（ddskk-ime）");
+    let title = HSTRING::from("個人辞書に取り込む辞書を選ぶ（ddskk-bridge）");
     let mut ofn = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         lpstrFilter: PCWSTR(filter.as_ptr()),
@@ -187,7 +187,7 @@ fn versions(emacs: &Arc<Emacs>) -> String {
         None => "Emacs はまだ動いていません（C-j で起動します）".into(),
     };
     format!(
-        "ddskk-ime {}\n{server}\n\nランチャー: {exe}\nログ: {}",
+        "ddskk-bridge {}\n{server}\n\nランチャー: {exe}\nログ: {}",
         env!("CARGO_PKG_VERSION"),
         emacs.config.log.display()
     )

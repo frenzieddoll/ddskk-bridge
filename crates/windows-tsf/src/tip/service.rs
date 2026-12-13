@@ -9,7 +9,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use ddskk_ime_protocol::KeyKind;
+use ddskk_bridge_protocol::KeyKind;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows::Win32::UI::TextServices::{
@@ -58,7 +58,7 @@ struct State {
 impl TextService {
     pub fn new() -> Self {
         // Created and freed lines let tests count live objects (COM
-        // lifetime: ddskk-ime-tsf-harness lifetime).
+        // lifetime: ddskk-bridge-tsf-harness lifetime).
         if trace::enabled() {
             trace::record(format_args!("service new {}", trace::now()));
         }

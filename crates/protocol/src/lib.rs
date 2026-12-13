@@ -1,4 +1,4 @@
-//! Messages exchanged between the ddskk-ime frontend and the Emacs server.
+//! Messages exchanged between the ddskk-bridge frontend and the Emacs server.
 //!
 //! The transport is UTF-8 JSON Lines: one message per line, at most
 //! [`MAX_LINE_BYTES`] bytes including the newline. See
@@ -304,7 +304,7 @@ pub struct MergeResult {
 }
 
 /// Frontend settings written in the user's DDSKK settings
-/// (`ddskk-ime-panel-font`...). A missing field means the default.
+/// (`ddskk-bridge-panel-font`...). A missing field means the default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FrontendSettings {
     /// Font name for the candidate list and the registration; default:
