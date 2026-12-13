@@ -278,6 +278,36 @@ pub enum DecodeError {
     Version(u32),
 }
 
+/// `A:漢字 S:感じ [rest 3+]`, like DDSKK's echo area.
+impl std::fmt::Display for CandidateList {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (k, item) in self.keys.iter().zip(&self.items) {
+            write!(f, "{k}:{item} ")?;
+        }
+        write!(
+            f,
+            "[rest {}{}]",
+            self.rest,
+            if self.more { "+" } else { "" }
+        )
+    }
+}
+
+/// `[辞書登録] かんじ: 感|じ`: the caret shown as `|`.
+impl std::fmt::Display for Registration {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text: Vec<u16> = self.text.encode_utf16().collect();
+        let at = (self.cursor as usize).min(text.len());
+        write!(
+            f,
+            "{}{}|{}",
+            self.prompt,
+            String::from_utf16_lossy(&text[..at]),
+            String::from_utf16_lossy(&text[at..])
+        )
+    }
+}
+
 impl std::fmt::Display for DecodeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

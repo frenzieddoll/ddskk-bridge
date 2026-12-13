@@ -58,14 +58,17 @@ dependencies = [
  "ddskk-ime-ipc-client",
  "ddskk-ime-protocol",
  "ddskk-ime-routing",
+ "serde_json",
  "windows",
  "windows-core",
 ]
 
 [[package]]
-name = "ddskk-ime-tsf-bench"
+name = "ddskk-ime-tsf-harness"
 version = "0.1.0"
 dependencies = [
+ "ddskk-ime-protocol",
+ "serde_json",
  "windows",
  "windows-core",
 ]

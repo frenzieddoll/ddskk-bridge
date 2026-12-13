@@ -251,11 +251,9 @@ fn describe(label: &str, taken: bool, response: Option<&Response>) -> String {
             Effect::Commit { text } => out += &format!(" commit={text:?}"),
             Effect::SetPreedit { text, cursor } => out += &format!(" preedit={text:?}@{cursor}"),
             Effect::ClearPreedit => {}
-            Effect::ShowCandidates(list) => out += &format!(" list=[{}]", show_list(list)),
+            Effect::ShowCandidates(list) => out += &format!(" list=[{list}]"),
             Effect::HideCandidates => out += " list=closed",
-            Effect::ShowRegistration(r) => {
-                out += &format!(" registration=[{}]", show_registration(r))
-            }
+            Effect::ShowRegistration(r) => out += &format!(" registration=[{r}]"),
             Effect::HideRegistration => out += " registration=closed",
         }
     }
@@ -263,31 +261,6 @@ fn describe(label: &str, taken: bool, response: Option<&Response>) -> String {
         out += &format!(" warning={w}");
     }
     out
-}
-
-/// `A:漢字 S:感じ [rest 3+]`, like DDSKK's echo area.
-fn show_list(list: &CandidateList) -> String {
-    let mut out: Vec<String> = (list.keys.iter().zip(&list.items))
-        .map(|(k, item)| format!("{k}:{item}"))
-        .collect();
-    out.push(format!(
-        "[rest {}{}]",
-        list.rest,
-        if list.more { "+" } else { "" }
-    ));
-    out.join(" ")
-}
-
-/// `[辞書登録] かんじ: 感|じ`: the caret shown as `|`.
-fn show_registration(r: &Registration) -> String {
-    let text: Vec<u16> = r.text.encode_utf16().collect();
-    let at = (r.cursor as usize).min(text.len());
-    format!(
-        "{}{}|{}",
-        r.prompt,
-        String::from_utf16_lossy(&text[..at]),
-        String::from_utf16_lossy(&text[at..])
-    )
 }
 
 /// The CLI's stand-in for the TSF frontend.
@@ -385,10 +358,10 @@ impl Session {
             self.doc.text, self.doc.preedit
         );
         if let Some(r) = &self.doc.registration {
-            print!("  registration: {}", show_registration(r));
+            print!("  registration: {r}");
         }
         match &self.doc.candidates {
-            Some(list) => println!("  list: {}", show_list(list)),
+            Some(list) => println!("  list: {list}"),
             None => println!(),
         }
         Ok(())

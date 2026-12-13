@@ -89,6 +89,24 @@ impl From<Effect> for DocOp {
     }
 }
 
+impl DocOp {
+    /// The engine's effect this operation carries out (for traces).
+    pub fn to_effect(&self) -> Effect {
+        match self {
+            DocOp::Commit(text) => Effect::Commit { text: text.clone() },
+            DocOp::SetPreedit { text, cursor } => Effect::SetPreedit {
+                text: text.clone(),
+                cursor: *cursor,
+            },
+            DocOp::EndComposition => Effect::ClearPreedit,
+            DocOp::ShowCandidates(list) => Effect::ShowCandidates(list.clone()),
+            DocOp::HideCandidates => Effect::HideCandidates,
+            DocOp::ShowRegistration(r) => Effect::ShowRegistration(r.clone()),
+            DocOp::HideRegistration => Effect::HideRegistration,
+        }
+    }
+}
+
 /// What to do with one key event.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Outcome {

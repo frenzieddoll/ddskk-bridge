@@ -1,0 +1,77 @@
+# End-to-end test through TSF: ddskk-ime-tsf-harness types the cases of
+# tests\fixtures\e2e-cases.txt (shared with run-cli-test) into its own
+# window with the installed DDSKK IME, against a separate Emacs in a test
+# HOME with the test dictionary (the user's own server and dictionary are
+# not used).
+# Usage (from the repository root, as the normal user):
+#   powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 DDSKK_CHECKOUT_DIR `
+#       [-Control edit|richedit|both] [-Gap 30] [-Emacs PATH] [-Install]
+# The installed DLL must be a build that writes the trace (TSF loads the
+# registered DLL). -Install builds and installs it first, which asks for
+# administrator rights (UAC). Do not type or click while it runs: the
+# keys go to the focused window, and the run stops if that is not the
+# test window. Pass the real emacs.exe as -Emacs if `emacs` is a launcher
+# shim (scoop).
+#
+# Keep this file ASCII: Windows PowerShell 5.1 reads BOM-less UTF-8 as the
+# ANSI code page.
+param(
+    [Parameter(Mandatory)][string]$DdskkDir,
+    [ValidateSet('edit', 'richedit', 'both')][string]$Control = 'both',
+    [int]$Gap = 30,
+    [string]$Emacs = 'emacs',
+    [switch]$Install
+)
+$ErrorActionPreference = 'Continue'
+$Root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $Root 'tests\test-home.ps1')
+. (Join-Path $Root 'tests\test-server.ps1')
+Push-Location $Root
+try {
+    $packages = '-p ddskk-ime-tsf-harness -p ddskk-ime-launcher'
+    if ($Install) { $packages += ' -p ddskk-ime-tsf' }
+    cmd /c "cargo build -q --release $packages 2>&1"
+    if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+    $meta = & cargo metadata -q --format-version 1 --no-deps | ConvertFrom-Json
+} finally {
+    Pop-Location
+}
+$release = Join-Path $meta.target_directory 'release'
+if ($Install) {
+    $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+        "`"$(Join-Path $Root 'installer\install.ps1')`"", '-BuildDir', "`"$release`"")
+    if ($p.ExitCode -ne 0) { throw "install failed (exit code $($p.ExitCode))" }
+}
+
+$h = New-TestHome $Root (Resolve-Path $DdskkDir).Path
+$controls = if ($Control -eq 'both') { @('edit', 'richedit') } else { @($Control) }
+$failed = $false
+try {
+    foreach ($c in $controls) {
+        # A fresh server per control: the cases teach the dictionary.
+        Remove-Item -LiteralPath (Join-Path $h '.ddskk-ime\user') -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Path (Join-Path $h '.ddskk-ime\user') | Out-Null
+        Copy-Item -LiteralPath (Join-Path $Root 'examples\user-init.el') `
+            -Destination (Join-Path $h '.ddskk-ime\user\init')
+        $server = Start-TestServer (Join-Path $release 'ddskk-ime-server.exe') $h (Join-Path $Root 'lisp') $Emacs
+        try {
+            # Through files, not a pipeline: PowerShell 5.1 waits on pipes
+            # that a child may still hold.
+            $out = Join-Path $h 'out.txt'
+            $err = Join-Path $h 'err.txt'
+            $p = Start-Process -FilePath (Join-Path $release 'ddskk-ime-tsf-harness.exe') -NoNewWindow -Wait -PassThru `
+                -ArgumentList @('test', "`"$(Join-Path $Root 'tests\fixtures\e2e-cases.txt')`"",
+                                '--control', $c, '--gap', $Gap) `
+                -RedirectStandardOutput $out -RedirectStandardError $err
+            Get-Content $out -Encoding UTF8
+            Get-Content $err -Encoding UTF8
+            if ($p.ExitCode -ne 0) { $failed = $true }
+        } finally {
+            Stop-TestServer $server
+        }
+    }
+} finally {
+    Remove-TestHome $h
+}
+if ($failed) { exit 1 }

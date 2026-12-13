@@ -392,7 +392,7 @@ emacs.exe -Q --daemon=ddskk-ime -l ddskk-ime-init.el   # 辞書パス等はこ�
 | 待機時CPU | 30秒で0.03秒（約0.1%） | ほぼ0% |
 計測は ddskk-cli --bench（Rust Instant で1キーの要求から応答まで）。
 
-TSF を通した計測（2026-12-13、tests\run-tsf-bench.ps1 で20周、2周目以降の約1,300キー、キー間隔30 ms）。ddskk-ime-tsf-bench が自分のウィンドウへ SendInput でキーを送る。DLL は DDSKK_IME_TRACE が設定されたプロセスでだけ時刻を書き出す（QPC）。TSF は登録済みの DLL を直接読み込むので、計測には計測機能入りのビルドをインストールしておく。単位は ms で、p50 / p95 / p99 / max。
+TSF を通した計測（2026-12-13、tests\run-tsf-bench.ps1 で20周、2周目以降の約1,300キー、キー間隔30 ms）。ddskk-ime-tsf-harness bench が自分のウィンドウへ SendInput でキーを送る。DLL は DDSKK_IME_TRACE が設定されたプロセスでだけ時刻を書き出す（QPC）。TSF は登録済みの DLL を直接読み込むので、計測には計測機能入りのビルドをインストールしておく。単位は ms で、p50 / p95 / p99 / max。
 | 区間 | EDIT（CUAS 経由） | RichEdit（TSF 対応） |
 |------+-------------------+----------------------|
 | SendInput → OnKeyDown | 0.58 / 2.38 / 3.81 / 20.9 | 0.45 / 1.23 / 2.01 / 7.4 |
@@ -553,6 +553,9 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 - [X] ベンチマークを作成し、p50/p95/p99、メモリ、CPUを記録する（ddskk-cli --bench と tests\run-bench.ps1。結果は「性能目標」。TSF反映を含む時間とDLLのメモリは未計測）。
 - [ ] Named PipeとAppContainerの対応可能性を検証する。
 - [ ] 保護入力欄、アクセス権限、COM寿命、IPCエラーのテストを整備する。
+  - [X] TSF を通した結合テストを自動化する（2026-12-13。tests\run-tsf-test.ps1 と ddskk-ime-tsf-harness test。テスト用のウィンドウ（EDIT と RichEdit）が SendInput で自分に打ち込み、本文はコントロールの文字列、未確定・候補一覧・登録欄は DLL のトレース（適用した操作の JSON）から CLI と同じ1行にして比べる。ケースは tests/fixtures/e2e-cases.txt で CLI のテストと共通）。
+    判明した点: ①TSF は登録済みの DLL を直接読み込み、COM のクラステーブル（CoRegisterClassObject）を見ないので、テストにはトレース入りのビルドのインストールが要る（-Install で UAC 付きで行う）。②修飾キーとキーを1回の SendInput でまとめて送ると、AutoHotkey のフックを通るときに修飾キーが抜けることがある。間を空けて送る。③AutoHotkey の C-g→ESC は、注入した Ctrl が押されたまま Ctrl+Esc（スタート・検索）になるので、テストのリセットは ESC で行う。④1つの Emacs で全ケースを流すので、学習するケースは後ろに置く。
+  - [ ] 保護入力欄（パスワード欄）、IPC エラー（Emacs 停止）、COM 寿命のケースを足す。
 - [ ] ランチャー（遅延起動・単一起動・再起動）、登録解除、アンインストーラーを作成する。
 - [ ] x86/ARM64の必要性を評価し、対応する場合は各バイナリでテストする。
 - [ ] 配布用の専用Emacsを用意する（2026-12-13の方針）。DDSKKサーバーとして不要なGUIやElispライブラリを落として軽くする。利用者がEmacsを別途入れなくてよい形にする。

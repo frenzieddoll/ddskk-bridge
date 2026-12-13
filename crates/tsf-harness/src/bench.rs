@@ -1,0 +1,201 @@
+//! `bench`: latency of keys typed through TSF.
+
+use std::time::Duration;
+
+use crate::host::{self, Memory, Step};
+
+/// Same as `ddskk-cli --bench`.
+const BENCH_KEYS: &str = "C-j Kanji SPC RET watasiha Henkan SPC RET wo Siyou SPC RET \
+     simasu. KiNi SPC RET naru. Kanji SPC SPC SPC SPC SPC x x RET Ookii SPC RET \
+     C-l abc RET";
+
+pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
+    let mut rounds = 20usize;
+    let mut gap = Duration::from_millis(30);
+    let mut richedit = false;
+    let mut keys = Vec::new();
+    while let Some(arg) = args.next() {
+        let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
+        match arg.as_str() {
+            "--rounds" => {
+                rounds = value("--rounds")?
+                    .parse()
+                    .map_err(|e| format!("--rounds: {e}"))?
+            }
+            "--gap" => gap = parse_gap(&value("--gap")?)?,
+            "--control" => richedit = parse_control(&value("--control")?)?,
+            _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
+            _ => keys.push(arg),
+        }
+    }
+    let rounds = rounds.max(1);
+    let keys = if keys.is_empty() {
+        BENCH_KEYS.to_string()
+    } else {
+        keys.join(" ")
+    };
+    let per_round = host::parse_keys(&keys)?.len();
+    let mut steps = Vec::new();
+    let mut labels = Vec::new();
+    let mut vks = Vec::new();
+    for round in 0..rounds {
+        // The first round loads the dictionaries.
+        let wait = if round == 0 {
+            Duration::from_millis(300).max(gap)
+        } else {
+            gap
+        };
+        for stroke in host::parse_keys(&keys)? {
+            labels.push(stroke.label.clone());
+            vks.push(stroke.vk);
+            steps.push(Step::Key(stroke, wait));
+        }
+    }
+    let run = host::run(richedit, steps)?;
+    let ms = host::ms_per_tick();
+    let ticks = |t: i64| t as f64 * ms;
+
+    println!(
+        "control: {}  rounds: {rounds}  keys per round: {per_round}  gap: {} ms",
+        control_name(richedit),
+        gap.as_millis()
+    );
+    let trace = &run.trace;
+    let outside = trace
+        .edits
+        .iter()
+        .filter(|e| !trace.keys.iter().any(|k| k.t1 <= e.0 && e.1 <= k.t2))
+        .count();
+    println!(
+        "DLL events: {} test, {} key, {} edit sessions ({outside} outside OnKeyDown)",
+        trace.tests,
+        trace.keys.len(),
+        trace.edits.len(),
+    );
+
+    let mut first = Stats::default();
+    let mut rest = Stats::default();
+    for (i, &start) in run.sent.iter().enumerate() {
+        let end = run.sent.get(i + 1).copied().unwrap_or(i64::MAX);
+        let label = labels[i].clone();
+        let stats = if i < per_round { &mut first } else { &mut rest };
+        let key = trace
+            .keys
+            .iter()
+            .find(|k| k.down && k.vk == vks[i] && start <= k.t0 && k.t0 < end);
+        let redraw = run
+            .redraws
+            .iter()
+            .filter(|p| start <= p.1 && p.1 < end)
+            .map(|p| p.1)
+            .max();
+        match key {
+            Some(k) if k.taken => {
+                stats.deliver.push((label.clone(), ticks(k.t0 - start)));
+                stats.engine.push((label.clone(), ticks(k.t1 - k.t0)));
+                stats.tsf.push((label.clone(), ticks(k.t2 - k.t1)));
+                stats.handled.push((label.clone(), ticks(k.t2 - start)));
+                if let Some(p) = redraw.filter(|&p| p >= k.t2) {
+                    stats.shown.push((label, ticks(p - start)));
+                }
+            }
+            _ => {
+                if let Some(p) = redraw {
+                    stats.passed.push((label, ticks(p - start)));
+                }
+            }
+        }
+    }
+    println!("first round:");
+    first.print();
+    if rounds > 1 {
+        println!("other rounds:");
+        rest.print();
+    }
+    let show = |name: &str, m: Memory| {
+        println!(
+            "memory {name}: working set {:.1} MB, private {:.1} MB ({} IME DLL loaded)",
+            m.working_set, m.private, m.ime_dlls
+        )
+    };
+    show("at start", run.memory_start);
+    show("with the window", run.memory_window);
+    show("after activating DDSKK IME", run.memory_active);
+    show("at the end", run.memory_end);
+    Ok(true)
+}
+
+pub fn parse_control(name: &str) -> Result<bool, String> {
+    match name {
+        "edit" => Ok(false),
+        "richedit" => Ok(true),
+        other => Err(format!("--control {other}: edit or richedit")),
+    }
+}
+
+pub fn control_name(richedit: bool) -> &'static str {
+    if richedit {
+        "RichEdit (RICHEDIT50W)"
+    } else {
+        "EDIT"
+    }
+}
+
+pub fn parse_gap(ms: &str) -> Result<Duration, String> {
+    ms.parse()
+        .map(Duration::from_millis)
+        .map_err(|e| format!("--gap {ms}: {e}"))
+}
+
+#[derive(Default)]
+struct Stats {
+    /// SendInput to OnKeyDown in the DLL.
+    deliver: Vec<(String, f64)>,
+    /// OnKeyDown to the engine's answer (routing + IPC + DDSKK).
+    engine: Vec<(String, f64)>,
+    /// The answer to the end of OnKeyDown (edit session, panel).
+    tsf: Vec<(String, f64)>,
+    /// SendInput to the end of OnKeyDown.
+    handled: Vec<(String, f64)>,
+    /// SendInput to the end of the control's redraw.
+    shown: Vec<(String, f64)>,
+    /// Keys the IME did not take: SendInput to the redraw.
+    passed: Vec<(String, f64)>,
+}
+
+impl Stats {
+    fn print(&self) {
+        for (name, v) in [
+            ("SendInput -> OnKeyDown", &self.deliver),
+            ("OnKeyDown -> engine answered", &self.engine),
+            ("answer -> OnKeyDown returns", &self.tsf),
+            ("SendInput -> OnKeyDown returns", &self.handled),
+            ("SendInput -> redrawn (taken keys)", &self.shown),
+            ("SendInput -> redrawn (keys given to the app)", &self.passed),
+        ] {
+            println!("  {name}: {}", summary(v));
+        }
+    }
+}
+
+fn summary(timings: &[(String, f64)]) -> String {
+    if timings.is_empty() {
+        return "no keys".into();
+    }
+    let mut ms: Vec<f64> = timings.iter().map(|t| t.1).collect();
+    ms.sort_by(f64::total_cmp);
+    let pct = |q: f64| ms[((q * ms.len() as f64).ceil() as usize).clamp(1, ms.len()) - 1];
+    let (slowest, max) = timings
+        .iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(k, v)| (k, *v))
+        .expect("not empty");
+    format!(
+        "{} keys  p50 {:.2}  p95 {:.2}  p99 {:.2}  max {:.2} ms ({slowest})",
+        ms.len(),
+        pct(0.50),
+        pct(0.95),
+        pct(0.99),
+        max
+    )
+}

@@ -69,6 +69,11 @@ impl ITfEditSession_Impl for ApplyOps_Impl {
                 // SAFETY: `ec` is the write cookie TSF passed to this
                 // session; it is valid for the duration of this call.
                 unsafe { inner.apply(ec, op)? };
+                if trace::enabled()
+                    && let Ok(json) = serde_json::to_string(&op.to_effect())
+                {
+                    trace::record(format_args!("op {} {json}", trace::now()));
+                }
             }
             if trace::enabled() {
                 let t1 = trace::now();
