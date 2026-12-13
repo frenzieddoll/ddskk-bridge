@@ -1,0 +1,2 @@
+# Dictionaries in the tests are compared byte for byte.
+tests/fixtures/*.jisyo text eol=lf

@@ -35,7 +35,8 @@ $fixtures = Join-Path $Root 'tests\fixtures'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
 function Write-Dict([string]$From, [string]$To, [System.Text.Encoding]$Encoding) {
-    $text = [IO.File]::ReadAllText($From, $utf8) -replace "`n", "`r`n"
+    # The checkout may have CRLF (core.autocrlf); start from LF.
+    $text = ([IO.File]::ReadAllText($From, $utf8) -replace "`r", '') -replace "`n", "`r`n"
     [IO.File]::WriteAllBytes($To, $Encoding.GetBytes($text))
 }
 
@@ -85,7 +86,7 @@ try {
 
     $text = Invoke-Merge $theirs
     if ($text -notmatch ': 1\r?\n.*: 4') { throw 'unexpected counts (want 1 entry, 4 candidates)' }
-    $expected = [IO.File]::ReadAllBytes((Join-Path $fixtures 'merge-expected.jisyo'))
+    $expected = $utf8.GetBytes(([IO.File]::ReadAllText((Join-Path $fixtures 'merge-expected.jisyo'), $utf8) -replace "`r", ''))
     Assert-Bytes $jisyo $expected
     $backups = @(Get-ChildItem -LiteralPath $userDir -Filter 'jisyo.*.bak')
     # One backup from the CRLF-to-LF rewrite, one from before the merge.
