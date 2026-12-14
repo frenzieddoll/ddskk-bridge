@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use crate::host::{self, Control, Memory, Step};
+use crate::corvus;
+use crate::host::{self, Control, Memory, Step, Tip};
 
 /// Same as `ddskk-cli --bench`.
 const BENCH_KEYS: &str = "C-j Kanji SPC RET watasiha Henkan SPC RET wo Siyou SPC RET \
@@ -13,6 +14,7 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     let mut rounds = 20usize;
     let mut gap = Duration::from_millis(30);
     let mut control = Control::Edit;
+    let mut tip = host::DDSKK_BRIDGE;
     let mut keys = Vec::new();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
@@ -24,6 +26,13 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
             }
             "--gap" => gap = parse_gap(&value("--gap")?)?,
             "--control" => control = Control::parse(&value("--control")?)?,
+            "--ime" => {
+                tip = match value("--ime")?.as_str() {
+                    "ddskk" => host::DDSKK_BRIDGE,
+                    "corvus" => host::CORVUSSKK,
+                    other => return Err(format!("--ime {other}: ddskk or corvus")),
+                }
+            }
             _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
             _ => keys.push(arg),
         }
@@ -34,6 +43,7 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     } else {
         keys.join(" ")
     };
+    let keys = for_tip(tip, &keys)?;
     let per_round = host::parse_keys(&keys)?.len();
     let mut steps = Vec::new();
     let mut labels = Vec::new();
@@ -51,27 +61,36 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
             steps.push(Step::Key(stroke, wait));
         }
     }
-    let run = host::run(control, steps)?;
+    let run = host::run_with(tip, control, steps)?;
     let ms = host::ms_per_tick();
     let ticks = |t: i64| t as f64 * ms;
 
     println!(
-        "control: {}  rounds: {rounds}  keys per round: {per_round}  gap: {} ms",
+        "ime: {}  control: {}  rounds: {rounds}  keys per round: {per_round}  gap: {} ms",
+        tip.name,
         control.name(),
         gap.as_millis()
     );
+    println!("keys: {keys}");
     let trace = &run.trace;
     let outside = trace
         .edits
         .iter()
         .filter(|e| !trace.keys.iter().any(|k| k.t1 <= e.0 && e.1 <= k.t2))
         .count();
-    println!(
-        "DLL events: {} test, {} key, {} edit sessions ({outside} outside OnKeyDown)",
-        trace.tests,
-        trace.keys.len(),
-        trace.edits.len(),
-    );
+    if tip.traced {
+        println!(
+            "DLL events: {} test, {} key, {} edit sessions ({outside} outside OnKeyDown)",
+            trace.tests,
+            trace.keys.len(),
+            trace.edits.len(),
+        );
+    } else {
+        println!(
+            "no trace from {}: keys are timed from outside only",
+            tip.name
+        );
+    }
 
     let mut first = Stats::default();
     let mut rest = Stats::default();
@@ -89,6 +108,9 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
             .filter(|p| start <= p.1 && p.1 < end)
             .map(|p| p.1)
             .max();
+        if let Some(p) = redraw {
+            stats.all.push((label.clone(), ticks(p - start)));
+        }
         match key {
             Some(k) if k.taken => {
                 stats.deliver.push((label.clone(), ticks(k.t0 - start)));
@@ -120,9 +142,27 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     };
     show("at start", run.memory_start);
     show("with the window", run.memory_window);
-    show("after activating DDSKK Bridge", run.memory_active);
+    show(&format!("after activating {}", tip.name), run.memory_active);
     show("at the end", run.memory_end);
     Ok(true)
+}
+
+/// KEYS as typed with `tip`: DDSKK's C-j and C-l become CorvusSKK's mode
+/// keys from its settings.
+fn for_tip(tip: Tip, keys: &str) -> Result<String, String> {
+    if tip != host::CORVUSSKK {
+        return Ok(keys.to_string());
+    }
+    let mode = corvus::mode_keys()?;
+    Ok(keys
+        .split_whitespace()
+        .map(|k| match k {
+            "C-j" => mode.hiragana.as_str(),
+            "C-l" => mode.ascii.as_str(),
+            k => k,
+        })
+        .collect::<Vec<_>>()
+        .join(" "))
 }
 
 pub fn parse_gap(ms: &str) -> Result<Duration, String> {
@@ -145,6 +185,10 @@ struct Stats {
     shown: Vec<(String, f64)>,
     /// Keys the IME did not take: SendInput to the redraw.
     passed: Vec<(String, f64)>,
+    /// Every key: SendInput to the last redraw before the next key. The
+    /// only figure for an input method without the trace (CorvusSKK),
+    /// and the one to compare.
+    all: Vec<(String, f64)>,
 }
 
 impl Stats {
@@ -156,6 +200,7 @@ impl Stats {
             ("SendInput -> OnKeyDown returns", &self.handled),
             ("SendInput -> redrawn (taken keys)", &self.shown),
             ("SendInput -> redrawn (keys given to the app)", &self.passed),
+            ("SendInput -> redrawn (all keys)", &self.all),
         ] {
             println!("  {name}: {}", summary(v));
         }

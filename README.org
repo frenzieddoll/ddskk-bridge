@@ -25,6 +25,7 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 - 自動テスト: Emacs Lisp（ERT 70 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
   TSF を通した結合テスト（実機で手動実行）。GitHub Actions で Linux・Windows のテストを回している。
 - 性能（Windows 実機・SKK-JISYO.L）: 1 キーの処理は中央値 0.16 ms・p99 0.83 ms（通信と DDSKK）、
+  アプリで入力して画面に出るまでは中央値約 2.5 ms・p99 約 9 ms（CorvusSKK と同程度、=tests\run-tsf-bench.ps1=）、
   常駐 Emacs の使用メモリ約 47 MB、待機中の CPU はほぼ 0。詳細は計画書の「性能目標」。
 
 残っていること（計画書の Phase 7）: 同梱 Emacs を pdmp で速くするかの判断。
