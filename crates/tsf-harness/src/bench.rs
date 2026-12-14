@@ -35,6 +35,7 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
             }
             "--gap" => gap = parse_gap(&value("--gap")?)?,
             "--control" => control = Control::parse(&value("--control")?)?,
+            "--keep-ime" => host::keep_ime(true),
             "--ime" => {
                 tip = match value("--ime")?.as_str() {
                     "ddskk" => host::DDSKK_BRIDGE,

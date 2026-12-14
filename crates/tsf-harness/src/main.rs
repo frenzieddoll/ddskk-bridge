@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]
-//! ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [--ime ddskk|corvus|msime] [KEYS...]
+//! ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [--ime ddskk|corvus|msime] [--keep-ime] [KEYS...]
 //! ddskk-bridge-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]
 //! ```
 //!
@@ -23,7 +23,9 @@
 //!   from CorvusSKK's settings, and keys are timed only from outside
 //!   (SendInput to the redraw), as CorvusSKK writes no trace. With
 //!   `--ime msime` it types the same text through Microsoft IME, with
-//!   keys of its own (it does not convert like SKK).
+//!   keys of its own (it does not convert like SKK). Switching this
+//!   process to Microsoft IME does not take; select it yourself and pass
+//!   `--keep-ime`, which leaves the input method as it is.
 //! - `lifetime` switches input methods and exits applications while the
 //!   IME has state, and checks that nothing is left behind (see
 //!   `lifetime`).
@@ -94,7 +96,7 @@ fn main() -> std::process::ExitCode {
             }
             eprintln!(
                 "usage: ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]\n       \
-                 ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [--ime ddskk|corvus|msime] [KEYS...]\n       \
+                 ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [--ime ddskk|corvus|msime] [--keep-ime] [KEYS...]\n       \
                  ddskk-bridge-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]"
             );
             std::process::ExitCode::from(2)

@@ -1,6 +1,6 @@
 //! The window that types into itself, and the DLL's trace.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -91,6 +91,13 @@ pub const MSIME: Tip = Tip {
 
 thread_local! {
     static TIP: RefCell<Tip> = const { RefCell::new(DDSKK_BRIDGE) };
+    static KEEP_IME: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Leave the input method as the user set it (the run's `Tip` then only
+/// names it), instead of switching this process to it.
+pub fn keep_ime(keep: bool) {
+    KEEP_IME.with(|k| k.set(keep));
 }
 
 /// The driver is done (wparam 0) or gave up (wparam 1).
@@ -861,22 +868,35 @@ pub fn run_with(tip: Tip, control: Control, steps: Vec<Step>) -> Result<Run, Str
             .GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut active)
             .ok()
             .map(|()| active);
-        // Fails when the layout is not among the user's input methods; the
-        // memory with the window then includes the previous one.
-        let _ = profiles.ActivateProfile(
-            TF_PROFILETYPE_KEYBOARDLAYOUT,
-            0x0411,
-            &GUID::zeroed(),
-            &GUID::zeroed(),
-            HKL(0x0411_0411 as _),
-            TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
-        );
-        (profiles, previous)
+        if KEEP_IME.with(Cell::get) {
+            match &previous {
+                Some(p) => eprintln!(
+                    "ddskk-bridge-tsf-harness: keeping the input method {:?} (profile {:?})",
+                    p.clsid, p.guidProfile
+                ),
+                None => eprintln!("ddskk-bridge-tsf-harness: no active input method to keep"),
+            }
+            (profiles, None)
+        } else {
+            // Fails when the layout is not among the user's input methods;
+            // the memory with the window then includes the previous one.
+            let _ = profiles.ActivateProfile(
+                TF_PROFILETYPE_KEYBOARDLAYOUT,
+                0x0411,
+                &GUID::zeroed(),
+                &GUID::zeroed(),
+                HKL(0x0411_0411 as _),
+                TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+            );
+            (profiles, previous)
+        }
     };
 
     let (hwnd, _control) = create_window(control)?;
     let memory_window = memory();
-    activate(&profiles, true).map_err(|e| format!("{e} (is {} installed?)", tip.name))?;
+    if !KEEP_IME.with(Cell::get) {
+        activate(&profiles, true).map_err(|e| format!("{e} (is {} installed?)", tip.name))?;
+    }
     let memory_active = memory();
     PROFILES.with(|p| *p.borrow_mut() = Some(profiles.clone()));
 
