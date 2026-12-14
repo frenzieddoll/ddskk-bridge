@@ -168,6 +168,15 @@ after all commits and pass-through keys."
       (should (equal (plist-get list :items)
                      '("寛治" "莞爾" "完爾" "完治" "官寺" "換字" "冠辞"))))))
 
+(ert-deftest ddskk-engine-candidate-text-evaluates-lisp ()
+  ;; DDSKK の候補一覧と同じく、S式の候補は評価した結果を出す。
+  (should (equal (ddskk-engine--candidate-text "(concat \"今日\" \"は\")") "今日は"))
+  (should (equal (ddskk-engine--candidate-text "漢字;注釈") "漢字"))
+  ;; 評価に失敗したら書かれたまま出す。
+  (should (equal (ddskk-engine--candidate-text "(error \"x\")") "(error \"x\")"))
+  ;; 数値変換の候補 (元 . 変換後) は変換後を出す。
+  (should (equal (ddskk-engine--candidate-text '("#1" . "1")) "1")))
+
 (ert-deftest ddskk-engine-candidate-list-select ()
   ;; 選択キーで確定し、一覧は閉じる。大文字でもよい。
   (dolist (key '("d" "D"))
