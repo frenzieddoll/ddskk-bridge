@@ -44,8 +44,16 @@ $JisyoSha256 = 'c791f578d1b4040fce282db29bc22b2cc7ea46f83e269fab2e0fa779e2967e40
 # the byte-compiled Lisp of these directories; and the charset maps (the
 # EUC-JP dictionary is decoded through them). The tests run against the
 # result (see -NoSetup above).
+# Besides what DDSKK itself needs, the directories after 'language' are
+# for Lisp candidates and optional DDSKK features: calendar (dates,
+# sunrise, moon phases, holidays) and calc for candidates that compute,
+# leim\ja-dic for skk-search-ja-dic, url and net for skk-search-web and
+# annotations fetched from the web (url-http also needs mail and one
+# file of gnus, $EmacsLispFiles).
 $EmacsDlls = @('libgmp-10.dll', 'libwinpthread-1.dll')
-$EmacsLispDirs = @('.', 'emacs-lisp', 'international', 'language')
+$EmacsLispDirs = @('.', 'emacs-lisp', 'international', 'language',
+                   'calendar', 'calc', 'leim\ja-dic', 'url', 'net', 'mail')
+$EmacsLispFiles = @('gnus\mm-util.elc')
 
 $Root = Split-Path $PSScriptRoot -Parent
 
@@ -175,6 +183,11 @@ foreach ($dir in $EmacsLispDirs) {
     $to = Join-Path $emacs "$share\lisp\$dir"
     New-Item -ItemType Directory -Force -Path $to | Out-Null
     Copy-Item -Path (Join-Path $emacsFull "$share\lisp\$dir\*.elc") -Destination $to
+}
+foreach ($file in $EmacsLispFiles) {
+    $to = Split-Path (Join-Path $emacs "$share\lisp\$file") -Parent
+    New-Item -ItemType Directory -Force -Path $to | Out-Null
+    Copy-Item -LiteralPath (Join-Path $emacsFull "$share\lisp\$file") -Destination $to
 }
 Copy-Item -LiteralPath (Join-Path $emacsFull "$share\lisp\subdirs.el") -Destination (Join-Path $emacs "$share\lisp")
 Copy-Dir (Join-Path $emacsFull "$share\etc\charsets") (Join-Path $emacs "$share\etc\charsets")

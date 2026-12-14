@@ -575,6 +575,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
   - GitHub Actions の Windows ランナーで、ビルド（x64・x86）、clippy、単体テスト、ERT を回し、タグを打ったら setup.exe を Release に付ける。TSF の結合テストは実機で流す。
   実装（2026-12-13）: installer\build-package.ps1 が材料を固定版でダウンロードしてハッシュを確かめ、target\package\stage にインストール後のツリーを組み、Inno Setup（installer\ddskk-bridge.iss）で setup.exe にする。CI は .github/workflows/ci.yml。
   - 同梱の Emacs（全体 70.5MB、元は 800MB）: llvm-objcopy（Rust の llvm-tools）でデバッグ情報を除いた emacs.exe（143MB→4MB）、libgmp・libwinpthread、pdmp と preloaded の .eln、lisp の直下・emacs-lisp・international・language の .elc、etc/charsets。これで ERT 56 件と CLI の結合テストが通る。
+    2026-12-15: S式の候補（暦・計算）と DDSKK の任意機能のため、calendar・calc・leim/ja-dic・url・net・mail と gnus/mm-util の .elc も同梱する（約 11.6MB 増。mail と mm-util は url-http が使う）。
   - DDSKK は *.el と LICENSE だけを入れ、削る前の公式版 Emacs で skk-autoloads.el を作ってバイトコンパイルする（44 ファイルすべてコンパイルできた）。Program Files は書き込めないので、初回起動時の生成には頼れない。
   - ddskk-bridge-init.el は、lisp ディレクトリと並ぶ ddskk と dict/SKK-JISYO.L があればそれを、なければ ~/.ddskk-bridge の下を使う。launcher は DDSKK_BRIDGE_EMACS がなければ隣の emacs\bin\emacs.exe、それもなければ PATH の emacs。同梱の .elc を読んだときに .eln を作り始めないよう、native-comp-jit-compilation を nil にする。
   - 材料の入手元: Emacs は ftpmirror.gnu.org（ftp.gnu.org は 403 や接続不可になることがあった）、DDSKK は git で固定コミットを fetch、辞書は skk-dev/dict のコミット 0a164e6b の raw。PowerShell 5.1 の WebClient は ftp.gnu.org に拒まれるので curl.exe を使う。
