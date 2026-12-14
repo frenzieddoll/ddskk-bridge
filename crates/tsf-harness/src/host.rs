@@ -79,6 +79,15 @@ pub const CORVUSSKK: Tip = Tip {
     traced: false,
 };
 
+/// Microsoft IME, for comparison in `bench`.
+pub const MSIME: Tip = Tip {
+    name: "Microsoft IME",
+    clsid: GUID::from_u128(0x03b5835f_f03c_411b_9ce2_aa23e1171e36),
+    profile: GUID::from_u128(0xa76c93d9_5523_4e90_aafa_4db112f9ac76),
+    dll: "imjptip",
+    traced: false,
+};
+
 thread_local! {
     static TIP: RefCell<Tip> = const { RefCell::new(DDSKK_BRIDGE) };
 }
