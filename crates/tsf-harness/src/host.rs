@@ -21,6 +21,7 @@ use windows::Win32::System::Threading::{
     GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetGuiResources, GetProcessHandleCount,
     OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
 };
+use windows::Win32::UI::Input::Ime::{ImmGetContext, ImmReleaseContext, ImmSetOpenStatus};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
     KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, SetFocus, VIRTUAL_KEY, VK_BACK,
@@ -104,6 +105,8 @@ const WM_APP_PROFILE: u32 = WM_APP + 4;
 const WM_APP_FREE: u32 = WM_APP + 5;
 /// Record the process's resources (wparam: id).
 const WM_APP_MEASURE: u32 = WM_APP + 6;
+/// Turn the input method on (wparam 1) or off (0), as the application.
+const WM_APP_IME_OPEN: u32 = WM_APP + 7;
 /// Between a modifier and the key it modifies.
 const MODIFIER_GAP: Duration = Duration::from_millis(10);
 const EM_SETEDITSTYLE: u32 = WM_USER + 204;
@@ -290,6 +293,11 @@ pub enum Step {
     FreeLibraries(usize),
     /// Record the process's resources as `id`.
     Measure(usize),
+    /// Turn the input method on (`true`) or off, as the application does
+    /// (IMM32 open status), then wait. For an input method whose keys for
+    /// this cannot be typed (Microsoft IME ignores VK_IME_ON sent with
+    /// SendInput).
+    ImeOpen(bool, Duration),
     /// Ask the Emacs server for its connections and contexts, as `id`.
     Stats(usize),
     /// Close the window, as a user closes an application.
@@ -618,6 +626,16 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                 MEASURES.with(|m| m.borrow_mut().push((wparam.0, memory())));
                 LRESULT(0)
             }
+            WM_APP_IME_OPEN => {
+                let himc = ImmGetContext(control);
+                if himc.is_invalid() {
+                    eprintln!("ddskk-bridge-tsf-harness: the control has no input context");
+                } else {
+                    let _ = ImmSetOpenStatus(himc, wparam.0 != 0);
+                    let _ = ImmReleaseContext(control, himc);
+                }
+                LRESULT(0)
+            }
             WM_APP_MEASURE => {
                 MEASURES.with(|m| m.borrow_mut().push((wparam.0, memory())));
                 LRESULT(0)
@@ -930,6 +948,10 @@ pub fn run_with(tip: Tip, control: Control, steps: Vec<Step>) -> Result<Run, Str
                 }
                 Step::Clear => post(WM_APP_CLEAR, 0),
                 Step::Pause(wait) => std::thread::sleep(wait),
+                Step::ImeOpen(open, wait) => {
+                    post(WM_APP_IME_OPEN, usize::from(open));
+                    std::thread::sleep(wait);
+                }
                 Step::KillEmacs => {
                     if let Some(path) = &driver_trace {
                         wait_handled(path, last_key);

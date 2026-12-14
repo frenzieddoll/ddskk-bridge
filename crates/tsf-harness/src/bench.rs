@@ -11,12 +11,13 @@ const BENCH_KEYS: &str = "C-j Kanji SPC RET watasiha Henkan SPC RET wo Siyou SPC
      C-l abc RET";
 
 /// `BENCH_KEYS` for Microsoft IME: the same text, typed as one types it
-/// there. VK_IME_ON / VK_IME_OFF stand for C-j and C-l; kana is
+/// there. `<ime-on>` / `<ime-off>` (the application turns the input
+/// method on and off) stand for C-j and C-l; kana is
 /// committed with RET instead of being left as typed, and `<up>` steps
 /// back through the candidate list as SKK's `x` does.
-const MSIME_BENCH_KEYS: &str = "<vk16> kanji SPC RET watasiha RET henkan SPC RET wo RET siyou SPC RET \
+const MSIME_BENCH_KEYS: &str = "<ime-on> kanji SPC RET watasiha RET henkan SPC RET wo RET siyou SPC RET \
      simasu. RET kini SPC RET naru. RET kanji SPC SPC SPC SPC SPC <up> <up> RET ookii SPC RET \
-     <vk1A> abc RET";
+     <ime-off> abc RET";
 
 pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     let mut rounds = 20usize;
@@ -52,7 +53,10 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
         (true, false) => for_tip(tip, BENCH_KEYS)?,
         (false, _) => for_tip(tip, &keys.join(" "))?,
     };
-    let per_round = host::parse_keys(&keys)?.len();
+    let per_round = parse_steps(&keys, Duration::ZERO)?
+        .iter()
+        .filter(|s| matches!(s, Step::Key(..)))
+        .count();
     let mut steps = Vec::new();
     let mut labels = Vec::new();
     let mut vks = Vec::new();
@@ -63,10 +67,12 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
         } else {
             gap
         };
-        for stroke in host::parse_keys(&keys)? {
-            labels.push(stroke.label.clone());
-            vks.push(stroke.vk);
-            steps.push(Step::Key(stroke, wait));
+        for step in parse_steps(&keys, wait)? {
+            if let Step::Key(stroke, _) = &step {
+                labels.push(stroke.label.clone());
+                vks.push(stroke.vk);
+            }
+            steps.push(step);
         }
         if round == 0 {
             // What the first round typed, to see that the input method
@@ -164,6 +170,24 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     Ok(true)
 }
 
+/// KEYS as steps: `<ime-on>` and `<ime-off>` are done by the
+/// application (`Step::ImeOpen`), the rest are typed.
+fn parse_steps(keys: &str, wait: Duration) -> Result<Vec<Step>, String> {
+    let mut steps = Vec::new();
+    for token in keys.split_whitespace() {
+        match token {
+            "<ime-on>" => steps.push(Step::ImeOpen(true, wait)),
+            "<ime-off>" => steps.push(Step::ImeOpen(false, wait)),
+            _ => steps.extend(
+                host::parse_keys(token)?
+                    .into_iter()
+                    .map(|stroke| Step::Key(stroke, wait)),
+            ),
+        }
+    }
+    Ok(steps)
+}
+
 /// KEYS as typed with `tip`: DDSKK's C-j and C-l become CorvusSKK's mode
 /// keys from its settings.
 fn for_tip(tip: Tip, keys: &str) -> Result<String, String> {
@@ -174,9 +198,10 @@ fn for_tip(tip: Tip, keys: &str) -> Result<String, String> {
     Ok(keys
         .split_whitespace()
         .map(|k| match k {
-            "C-j" => mode.hiragana.as_str(),
-            "C-l" => mode.ascii.as_str(),
-            k => k,
+            "C-j" => mode.hiragana.clone(),
+            "C-l" => mode.ascii.clone(),
+            k if k.starts_with('<') || k.starts_with("C-") => k.to_string(),
+            k => corvus::double_n(k),
         })
         .collect::<Vec<_>>()
         .join(" "))
