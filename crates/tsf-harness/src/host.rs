@@ -48,6 +48,41 @@ use windows_core::{GUID, PCWSTR, w};
 const CLSID_TEXT_SERVICE: GUID = GUID::from_u128(0xf496280c_36c8_4eeb_8559_173078e759e5);
 const GUID_PROFILE: GUID = GUID::from_u128(0x441e3222_0eb2_489b_b4b6_57e0eae381ea);
 
+/// The input method a run types through.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tip {
+    pub name: &'static str,
+    clsid: GUID,
+    profile: GUID,
+    /// Part of the DLL's file name, lowercase, to count it in `Memory`.
+    dll: &'static str,
+    /// The DLL writes the trace (`DDSKK_BRIDGE_TRACE`). Without it, keys
+    /// are only timed from outside (SendInput to the redraw).
+    pub traced: bool,
+}
+
+pub const DDSKK_BRIDGE: Tip = Tip {
+    name: "DDSKK Bridge",
+    clsid: CLSID_TEXT_SERVICE,
+    profile: GUID_PROFILE,
+    dll: "ddskk_bridge_tsf",
+    traced: true,
+};
+
+/// CorvusSKK (https://github.com/nathancorvussolis/corvusskk), for
+/// comparison in `bench`.
+pub const CORVUSSKK: Tip = Tip {
+    name: "CorvusSKK",
+    clsid: GUID::from_u128(0xeaea0e29_aa1e_48ef_b2df_46f4e24c6265),
+    profile: GUID::from_u128(0x956f14b3_5310_4cef_9651_26710eb72f3a),
+    dll: "imcrvtip",
+    traced: false,
+};
+
+thread_local! {
+    static TIP: RefCell<Tip> = const { RefCell::new(DDSKK_BRIDGE) };
+}
+
 /// The driver is done (wparam 0) or gave up (wparam 1).
 const WM_APP_DONE: u32 = WM_APP + 1;
 /// Record the control's text (wparam: snapshot id).
@@ -124,7 +159,8 @@ fn stroke(label: String, modifier: Option<u16>, vk: u16) -> Stroke {
 }
 
 /// Keys as `ddskk-cli` takes them: `C-j`, `SPC`, `RET`, `<left>`, ...,
-/// or characters typed one by one (US layout).
+/// or characters typed one by one (US layout). `<vkDD>`, `C-<vkDD>` and
+/// `S-<vkDD>` send a virtual key by its hexadecimal code.
 pub fn parse_keys(keys: &str) -> Result<Vec<Stroke>, String> {
     let mut strokes = Vec::new();
     for token in keys.split_whitespace() {
@@ -145,6 +181,10 @@ pub fn parse_keys(keys: &str) -> Result<Vec<Stroke>, String> {
         };
         if let Some(vk) = named {
             strokes.push(stroke(token.into(), None, vk.0));
+            continue;
+        }
+        if let Some(stroke) = vk_token(token)? {
+            strokes.push(stroke);
             continue;
         }
         if token.len() == 3 && token.starts_with("C-") {
@@ -172,6 +212,23 @@ pub fn parse_keys(keys: &str) -> Result<Vec<Stroke>, String> {
         }
     }
     Ok(strokes)
+}
+
+/// `<vkDD>`, `C-<vkDD>` or `S-<vkDD>`, or `None` for another token.
+fn vk_token(token: &str) -> Result<Option<Stroke>, String> {
+    let (modifier, rest) = match token.split_at_checked(2) {
+        Some(("C-", rest)) => (Some(VK_CONTROL.0), rest),
+        Some(("S-", rest)) => (Some(VK_SHIFT.0), rest),
+        _ => (None, token),
+    };
+    let Some(hex) = rest.strip_prefix("<vk").and_then(|r| r.strip_suffix('>')) else {
+        return Ok(None);
+    };
+    let vk = u16::from_str_radix(hex, 16)
+        .ok()
+        .filter(|vk| (1..=0xFE).contains(vk))
+        .ok_or(format!("unsupported key {token}"))?;
+    Ok(Some(stroke(token.into(), modifier, vk)))
 }
 
 /// The text control the keys are typed into.
@@ -248,7 +305,7 @@ pub fn ms_per_tick() -> f64 {
     1e3 / freq as f64
 }
 
-/// Process memory in MB, how many ddskk_bridge_tsf DLLs are loaded, and
+/// Process memory in MB, how many DLLs of the run's input method are loaded, and
 /// the process's kernel handles and GDI / USER objects.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Memory {
@@ -293,8 +350,9 @@ pub fn memory() -> Memory {
     }
 }
 
-/// Paths of the ddskk_bridge_tsf DLLs loaded in this process.
+/// Paths of the DLLs of the run's input method loaded in this process.
 pub fn ime_modules() -> Vec<String> {
+    let dll = TIP.with(|t| t.borrow().dll);
     let mut modules = vec![HMODULE::default(); 1024];
     let mut needed = 0u32;
     // SAFETY: fills `modules` with this process's module handles.
@@ -314,9 +372,7 @@ pub fn ime_modules() -> Vec<String> {
             // SAFETY: `m` is a module of this process.
             let n = unsafe { GetModuleFileNameW(Some(m), &mut buf) } as usize;
             let path = String::from_utf16_lossy(&buf[..n]);
-            path.to_lowercase()
-                .contains("ddskk_bridge_tsf")
-                .then_some(path)
+            path.to_lowercase().contains(dll).then_some(path)
         })
         .collect()
 }
@@ -426,24 +482,26 @@ fn other_profile(profiles: &ITfInputProcessorProfileMgr) -> Option<TF_INPUTPROCE
                 return None;
             }
             let p = one[0];
-            if p.dwFlags & TF_IPP_FLAG_ENABLED != 0 && p.clsid != CLSID_TEXT_SERVICE {
+            let ours = TIP.with(|t| t.borrow().clsid);
+            if p.dwFlags & TF_IPP_FLAG_ENABLED != 0 && p.clsid != ours {
                 return Some(p);
             }
         }
     }
 }
 
-/// Make DDSKK Bridge or another Japanese input method (`other_profile`)
-/// this process's input method.
-fn activate(profiles: &ITfInputProcessorProfileMgr, ddskk: bool) -> Result<(), String> {
+/// Make the run's input method (`ours`) or another Japanese input method
+/// (`other_profile`) this process's input method.
+fn activate(profiles: &ITfInputProcessorProfileMgr, ours: bool) -> Result<(), String> {
+    let tip = TIP.with(|t| *t.borrow());
     // SAFETY: TSF profile calls on the thread that created `profiles` (STA).
     unsafe {
-        if ddskk {
+        if ours {
             profiles.ActivateProfile(
                 TF_PROFILETYPE_INPUTPROCESSOR,
                 0x0411,
-                &CLSID_TEXT_SERVICE,
-                &GUID_PROFILE,
+                &tip.clsid,
+                &tip.profile,
                 Default::default(),
                 TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
             )
@@ -748,6 +806,12 @@ fn describe_window(hwnd: HWND) -> String {
 /// Open the window, switch to DDSKK Bridge, run `steps` from another thread
 /// and collect what happened.
 pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
+    run_with(DDSKK_BRIDGE, control, steps)
+}
+
+/// `run` through `tip`.
+pub fn run_with(tip: Tip, control: Control, steps: Vec<Step>) -> Result<Run, String> {
+    TIP.with(|t| *t.borrow_mut() = tip);
     let trace_dir = std::env::var_os(crate::appcontainer::TRACE_DIR_ENV)
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
@@ -785,7 +849,7 @@ pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
 
     let (hwnd, _control) = create_window(control)?;
     let memory_window = memory();
-    activate(&profiles, true).map_err(|e| format!("{e} (is DDSKK Bridge installed?)"))?;
+    activate(&profiles, true).map_err(|e| format!("{e} (is {} installed?)", tip.name))?;
     let memory_active = memory();
     PROFILES.with(|p| *p.borrow_mut() = Some(profiles.clone()));
 
@@ -794,7 +858,8 @@ pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
     let hwnd_bits = hwnd.0 as usize;
     type Stats = Vec<(usize, Option<ServerStats>)>;
     let (tx, rx) = mpsc::channel::<(Vec<i64>, Option<String>, Stats)>();
-    let driver_trace = trace_path.clone();
+    // Without a trace there is nothing to wait for: the keys' gaps do.
+    let driver_trace = tip.traced.then(|| trace_path.clone());
     let driver = std::thread::spawn(move || {
         let hwnd = HWND(hwnd_bits as _);
         let post = |msg: u32, wparam: usize| {
@@ -849,13 +914,17 @@ pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
                     std::thread::sleep(wait);
                 }
                 Step::Snapshot(id) => {
-                    wait_handled(&driver_trace, last_key);
+                    if let Some(path) = &driver_trace {
+                        wait_handled(path, last_key);
+                    }
                     post(WM_APP_SNAPSHOT, id)
                 }
                 Step::Clear => post(WM_APP_CLEAR, 0),
                 Step::Pause(wait) => std::thread::sleep(wait),
                 Step::KillEmacs => {
-                    wait_handled(&driver_trace, last_key);
+                    if let Some(path) = &driver_trace {
+                        wait_handled(path, last_key);
+                    }
                     kill_emacs()
                 }
                 Step::Profile(ddskk) => post(WM_APP_PROFILE, usize::from(ddskk)),
@@ -903,18 +972,22 @@ pub fn run(control: Control, steps: Vec<Step>) -> Result<Run, String> {
         ));
     }
     let snapshots = SNAPSHOTS.with(|s| s.take());
-    let trace_text = std::fs::read_to_string(&trace_path).map_err(|_| {
-        let writable = std::fs::write(&trace_path, b"").is_ok();
-        let _ = std::fs::remove_file(&trace_path);
-        let typed = snapshots.last().map(|s| s.2.clone()).unwrap_or_default();
-        format!(
-            "the DLL wrote no trace (loaded: {:?}; {} writable; last text {typed:?}): \
+    let trace_text = if !tip.traced {
+        String::new()
+    } else {
+        std::fs::read_to_string(&trace_path).map_err(|_| {
+            let writable = std::fs::write(&trace_path, b"").is_ok();
+            let _ = std::fs::remove_file(&trace_path);
+            let typed = snapshots.last().map(|s| s.2.clone()).unwrap_or_default();
+            format!(
+                "the DLL wrote no trace (loaded: {:?}; {} writable; last text {typed:?}): \
              install a build with tracing \
              (cargo build --release -p ddskk-bridge-tsf; installer\\install.ps1)",
-            ime_modules(),
-            trace_path.display()
-        ) + if writable { "" } else { " (not writable)" }
-    })?;
+                ime_modules(),
+                trace_path.display()
+            ) + if writable { "" } else { " (not writable)" }
+        })?
+    };
     let _ = std::fs::remove_file(&trace_path);
     Ok(Run {
         sent,

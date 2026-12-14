@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]
-//! ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [KEYS...]
+//! ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [--ime ddskk|corvus] [KEYS...]
 //! ddskk-bridge-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]
 //! ```
 //!
@@ -18,7 +18,10 @@
 //!   EXPECTED, the same line as `ddskk-cli` prints. The document is the
 //!   control's text; the rest is what the DLL showed.
 //! - `bench` types KEYS (default: the sequence of `ddskk-cli --bench`)
-//!   repeatedly and reports latencies.
+//!   repeatedly and reports latencies. With `--ime corvus` it types
+//!   through CorvusSKK instead, for comparison: its mode keys are read
+//!   from CorvusSKK's settings, and keys are timed only from outside
+//!   (SendInput to the redraw), as CorvusSKK writes no trace.
 //! - `lifetime` switches input methods and exits applications while the
 //!   IME has state, and checks that nothing is left behind (see
 //!   `lifetime`).
@@ -44,6 +47,10 @@
 // Used on Windows; its tests run everywhere.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod cases;
+
+// Used on Windows; its tests run everywhere.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod corvus;
 
 #[cfg(windows)]
 mod appcontainer;
@@ -85,7 +92,7 @@ fn main() -> std::process::ExitCode {
             }
             eprintln!(
                 "usage: ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]\n       \
-                 ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [KEYS...]\n       \
+                 ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [--ime ddskk|corvus] [KEYS...]\n       \
                  ddskk-bridge-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]"
             );
             std::process::ExitCode::from(2)
