@@ -1,4 +1,4 @@
-# Build and test on every push and pull request; on a tag v*, also build
+# Build and test on every push to main or develop and on pull requests; on a tag v*, also build
 # the installer and attach it to a GitHub release.
 #
 # The TSF end-to-end tests (tests\run-tsf-test.ps1) are not run here:
@@ -8,7 +8,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     tags: ['v*']
   pull_request:
 
