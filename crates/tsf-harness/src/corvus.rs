@@ -117,6 +117,33 @@ fn first_char_key(value: &str) -> Option<String> {
     })
 }
 
+/// DDSKK makes `n` before a consonant (or before SPC) ん; CorvusSKK
+/// does only what its rule list says, and its usual list has `nn` but no
+/// `n` alone, so `Kanji` would become かじ. Type `nn` there instead.
+pub fn double_n(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        out.push(c);
+        if c.eq_ignore_ascii_case(&'n') {
+            match chars.get(i + 1) {
+                // nn is ん already: keep both.
+                Some(next) if next.eq_ignore_ascii_case(&'n') => {
+                    out.push(*next);
+                    i += 1;
+                }
+                Some(next) if "aiueoyAIUEOY".contains(*next) => {}
+                // A consonant, a symbol or the end of the word.
+                Some(_) | None => out.push('n'),
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,6 +177,16 @@ mod tests {
         let keys = mode_keys_from("").unwrap();
         assert_eq!(keys.hiragana, "C-j");
         assert_eq!(keys.ascii, "l");
+    }
+
+    #[test]
+    fn n_before_a_consonant_is_doubled() {
+        assert_eq!(double_n("Kanji"), "Kannji");
+        assert_eq!(double_n("Henkan"), "Hennkann");
+        assert_eq!(double_n("naru."), "naru.");
+        assert_eq!(double_n("KiNi"), "KiNi");
+        assert_eq!(double_n("konnya"), "konnya");
+        assert_eq!(double_n("kanya"), "kanya");
     }
 
     #[test]

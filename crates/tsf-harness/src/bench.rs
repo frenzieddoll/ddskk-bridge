@@ -10,6 +10,15 @@ const BENCH_KEYS: &str = "C-j Kanji SPC RET watasiha Henkan SPC RET wo Siyou SPC
      simasu. KiNi SPC RET naru. Kanji SPC SPC SPC SPC SPC x x RET Ookii SPC RET \
      C-l abc RET";
 
+/// `BENCH_KEYS` for Microsoft IME: the same text, typed as one types it
+/// there. `<ime-on>` / `<ime-off>` (the application turns the input
+/// method on and off) stand for C-j and C-l; kana is
+/// committed with RET instead of being left as typed, and `<up>` steps
+/// back through the candidate list as SKK's `x` does.
+const MSIME_BENCH_KEYS: &str = "<ime-on> kanji SPC RET watasiha RET henkan SPC RET wo RET siyou SPC RET \
+     simasu. RET kini SPC RET naru. RET kanji SPC SPC SPC SPC SPC <up> <up> RET ookii SPC RET \
+     <ime-off> abc RET";
+
 pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     let mut rounds = 20usize;
     let mut gap = Duration::from_millis(30);
@@ -26,11 +35,13 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
             }
             "--gap" => gap = parse_gap(&value("--gap")?)?,
             "--control" => control = Control::parse(&value("--control")?)?,
+            "--keep-ime" => host::keep_ime(true),
             "--ime" => {
                 tip = match value("--ime")?.as_str() {
                     "ddskk" => host::DDSKK_BRIDGE,
                     "corvus" => host::CORVUSSKK,
-                    other => return Err(format!("--ime {other}: ddskk or corvus")),
+                    "msime" => host::MSIME,
+                    other => return Err(format!("--ime {other}: ddskk, corvus or msime")),
                 }
             }
             _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
@@ -38,13 +49,15 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
         }
     }
     let rounds = rounds.max(1);
-    let keys = if keys.is_empty() {
-        BENCH_KEYS.to_string()
-    } else {
-        keys.join(" ")
+    let keys = match (keys.is_empty(), tip == host::MSIME) {
+        (true, true) => MSIME_BENCH_KEYS.to_string(),
+        (true, false) => for_tip(tip, BENCH_KEYS)?,
+        (false, _) => for_tip(tip, &keys.join(" "))?,
     };
-    let keys = for_tip(tip, &keys)?;
-    let per_round = host::parse_keys(&keys)?.len();
+    let per_round = parse_steps(&keys, Duration::ZERO)?
+        .iter()
+        .filter(|s| matches!(s, Step::Key(..)))
+        .count();
     let mut steps = Vec::new();
     let mut labels = Vec::new();
     let mut vks = Vec::new();
@@ -55,10 +68,18 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
         } else {
             gap
         };
-        for stroke in host::parse_keys(&keys)? {
-            labels.push(stroke.label.clone());
-            vks.push(stroke.vk);
-            steps.push(Step::Key(stroke, wait));
+        for step in parse_steps(&keys, wait)? {
+            if let Step::Key(stroke, _) = &step {
+                labels.push(stroke.label.clone());
+                vks.push(stroke.vk);
+            }
+            steps.push(step);
+        }
+        if round == 0 {
+            // What the first round typed, to see that the input method
+            // converted as meant (there is no trace to check it with).
+            steps.push(Step::Pause(Duration::from_millis(500)));
+            steps.push(Step::Snapshot(0));
         }
     }
     let run = host::run_with(tip, control, steps)?;
@@ -128,11 +149,14 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
             }
         }
     }
+    if let Some((_, _, text)) = run.snapshots.first() {
+        println!("text after the first round: {text:?}");
+    }
     println!("first round:");
-    first.print();
+    first.print(tip.traced);
     if rounds > 1 {
         println!("other rounds:");
-        rest.print();
+        rest.print(tip.traced);
     }
     let show = |name: &str, m: Memory| {
         println!(
@@ -147,6 +171,24 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     Ok(true)
 }
 
+/// KEYS as steps: `<ime-on>` and `<ime-off>` are done by the
+/// application (`Step::ImeOpen`), the rest are typed.
+fn parse_steps(keys: &str, wait: Duration) -> Result<Vec<Step>, String> {
+    let mut steps = Vec::new();
+    for token in keys.split_whitespace() {
+        match token {
+            "<ime-on>" => steps.push(Step::ImeOpen(true, wait)),
+            "<ime-off>" => steps.push(Step::ImeOpen(false, wait)),
+            _ => steps.extend(
+                host::parse_keys(token)?
+                    .into_iter()
+                    .map(|stroke| Step::Key(stroke, wait)),
+            ),
+        }
+    }
+    Ok(steps)
+}
+
 /// KEYS as typed with `tip`: DDSKK's C-j and C-l become CorvusSKK's mode
 /// keys from its settings.
 fn for_tip(tip: Tip, keys: &str) -> Result<String, String> {
@@ -157,9 +199,10 @@ fn for_tip(tip: Tip, keys: &str) -> Result<String, String> {
     Ok(keys
         .split_whitespace()
         .map(|k| match k {
-            "C-j" => mode.hiragana.as_str(),
-            "C-l" => mode.ascii.as_str(),
-            k => k,
+            "C-j" => mode.hiragana.clone(),
+            "C-l" => mode.ascii.clone(),
+            k if k.starts_with('<') || k.starts_with("C-") => k.to_string(),
+            k => corvus::double_n(k),
         })
         .collect::<Vec<_>>()
         .join(" "))
@@ -192,7 +235,12 @@ struct Stats {
 }
 
 impl Stats {
-    fn print(&self) {
+    /// Without the trace, only the line for all keys means anything.
+    fn print(&self, traced: bool) {
+        if !traced {
+            println!("  SendInput -> redrawn (all keys): {}", summary(&self.all));
+            return;
+        }
         for (name, v) in [
             ("SendInput -> OnKeyDown", &self.deliver),
             ("OnKeyDown -> engine answered", &self.engine),
