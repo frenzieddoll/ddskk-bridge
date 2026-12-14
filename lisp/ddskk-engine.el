@@ -192,9 +192,14 @@ Call ORIG with ARGS otherwise."
               skk-henkan-list)))
 
 (defun ddskk-engine--candidate-text (candidate)
-  "Return CANDIDATE from `skk-henkan-list' as shown in the list."
-  (let ((word (if (consp candidate) (cdr candidate) candidate)))
-    (car (skk-treat-strip-note-from-word word))))
+  "Return CANDIDATE from `skk-henkan-list' as shown in the list.
+A Lisp candidate such as (skk-current-date) is shown evaluated, as
+DDSKK's own list does; if evaluating fails, it is shown as written."
+  (let* ((word (if (consp candidate) (cdr candidate) candidate))
+         (text (car (skk-treat-strip-note-from-word word))))
+    (condition-case nil
+        (substring-no-properties (skk-eval-string text))
+      (error text))))
 
 (defun ddskk-engine--list-info ()
   "Return the candidate list as a plist for the result, or nil."
