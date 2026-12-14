@@ -12,7 +12,9 @@ use std::rc::Rc;
 use ddskk_bridge_protocol::KeyKind;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
+use windows::Win32::System::Variant::{VT_I4, VariantClear};
 use windows::Win32::UI::TextServices::{
+    GUID_COMPARTMENT_EMPTYCONTEXT, GUID_COMPARTMENT_KEYBOARD_DISABLED, ITfCompartmentMgr,
     ITfComposition, ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfDocumentMgr,
     ITfEditSession, ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItemMgr,
     ITfSource, ITfTextInputProcessor_Impl, ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl,
@@ -151,11 +153,21 @@ impl TextService_Impl {
         Ok(())
     }
 
-    fn test_key(&self, wparam: WPARAM, lparam: LPARAM, kind: KeyKind) -> Result<BOOL> {
+    fn test_key(
+        &self,
+        context: Ref<ITfContext>,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        kind: KeyKind,
+    ) -> Result<BOOL> {
         let t0 = trace::now();
         self.flush_terminated()?;
         let key = key_event(wparam, lparam, kind);
-        let taken = self.frontend().test_key(&key);
+        let taken = if kind == KeyKind::Down && keyboard_disabled(context.as_ref()) {
+            false
+        } else {
+            self.frontend().test_key(&key)
+        };
         // Testing may have found a server started elsewhere.
         self.sync_mode();
         if trace::enabled() {
@@ -180,6 +192,10 @@ impl TextService_Impl {
         let t0 = trace::now();
         self.flush_terminated()?;
         let key = key_event(wparam, lparam, kind);
+        // The key-up of a key we took is still ours (the frontend knows).
+        if kind == KeyKind::Down && keyboard_disabled(context.as_ref()) {
+            return Ok(false.into());
+        }
         let outcome = self.frontend().key(key);
         let t1 = trace::now();
         self.sync_mode();
@@ -325,6 +341,37 @@ impl ITfCompositionSink_Impl for TextService_Impl {
     }
 }
 
+/// Whether the application asked text services to leave the keyboard
+/// alone in `context`. Chromium-based browsers do so while no editable
+/// field has the focus (and in password fields): taking keys there would
+/// hide them from the page, e.g. Vimium's `j` never saw its key-up and
+/// kept scrolling.
+fn keyboard_disabled(context: Option<&ITfContext>) -> bool {
+    let Some(compartments) = context.and_then(|c| c.cast::<ITfCompartmentMgr>().ok()) else {
+        return false;
+    };
+    [
+        GUID_COMPARTMENT_KEYBOARD_DISABLED,
+        GUID_COMPARTMENT_EMPTYCONTEXT,
+    ]
+    .iter()
+    .any(|guid| {
+        // SAFETY: plain queries; the VARIANT is ours and cleared here.
+        unsafe {
+            let Ok(compartment) = compartments.GetCompartment(guid) else {
+                return false;
+            };
+            let Ok(mut value) = compartment.GetValue() else {
+                return false;
+            };
+            let on = value.Anonymous.Anonymous.vt == VT_I4
+                && value.Anonymous.Anonymous.Anonymous.lVal != 0;
+            let _ = VariantClear(&mut value);
+            on
+        }
+    })
+}
+
 fn thread_mgr_ref(cell: &RefCell<Option<ITfThreadMgr>>) -> Result<ITfThreadMgr> {
     cell.borrow()
         .clone()
@@ -338,12 +385,22 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
 
     // OnTest* only decide; they never change the document.
 
-    fn OnTestKeyDown(&self, _: Ref<ITfContext>, wparam: WPARAM, lparam: LPARAM) -> Result<BOOL> {
-        guard(|| self.test_key(wparam, lparam, KeyKind::Down))
+    fn OnTestKeyDown(
+        &self,
+        context: Ref<ITfContext>,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Result<BOOL> {
+        guard(|| self.test_key(context, wparam, lparam, KeyKind::Down))
     }
 
-    fn OnTestKeyUp(&self, _: Ref<ITfContext>, wparam: WPARAM, lparam: LPARAM) -> Result<BOOL> {
-        guard(|| self.test_key(wparam, lparam, KeyKind::Up))
+    fn OnTestKeyUp(
+        &self,
+        context: Ref<ITfContext>,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Result<BOOL> {
+        guard(|| self.test_key(context, wparam, lparam, KeyKind::Up))
     }
 
     fn OnKeyDown(&self, context: Ref<ITfContext>, wparam: WPARAM, lparam: LPARAM) -> Result<BOOL> {
