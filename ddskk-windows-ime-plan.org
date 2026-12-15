@@ -735,7 +735,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - [X] メッセージの表示（2026-12-15 に実装。手での確認、TSF テスト（x64・x86・AppContainer）、ベンチ済み。SendInput → 再描画の p50 は EDIT 2.63 ms、RichEdit 5.16 ms で、これまでの版の範囲）。
 - [X] 注釈の表示（2026-12-15 に実装。手での確認、TSF テスト（x64・x86・AppContainer）、ベンチ済み。SendInput → 再描画の p50 は EDIT 2.80 ms、RichEdit 4.81 ms で、遅くなっていない）。
 - [X] 未確定の装飾と動的補完（2026-12-15 に調査だけして終わり。装飾は付けない。動的補完の見分けと複数表示も、要望が出れば）。
-- [X] 通信用の Lisp を同梱から外し、常駐 Emacs から PC の外への接続を止める（2026-12-15 に実装。手での確認、TSF テスト、ベンチはまだ）。
+- [X] 通信用の Lisp を同梱から外し、常駐 Emacs から PC の外への接続を止める（2026-12-15 に実装。手での確認、TSF テスト（x64・x86・AppContainer）、ベンチ済み。SendInput → 再描画の p50 は EDIT 2.51 ms、RichEdit 4.62 ms で、遅くなっていない）。
 - [ ] 追加の辞書を setup.exe に入れ、選んだものだけ展開する。init.el から使う関数と、手で置く場所 ~/.ddskk-bridge/jisyo。
 - [ ] ミニバッファの試作と、文字コード入力・部首検索。
 - [ ] skk-study の保存。
