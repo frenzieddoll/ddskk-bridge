@@ -56,7 +56,7 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 | Windows のビルド環境 | Visual Studio 2022 Build Tools 17.14（MSVC 14.44）、Windows SDK 10.0.26100、windows-rs 0.101 |
 | Emacs | GNU Emacs 31.1（同梱するのは GNU 公式の Windows 版から必要な部分だけ） |
 | DDSKK | upstream の固定コミット e8bf68b2（2026-03-29） |
-| 共通辞書 | SKK-JISYO.L（skk-dev/dict の固定コミット 0a164e6b、EUC-JP のまま） |
+| 共通辞書 | SKK-JISYO.L ほか 21 個（skk-dev/dict の固定コミット 0a164e6b、配布元のまま） |
 | インストーラー | Inno Setup 6 |
 | CI | GitHub Actions（ubuntu-latest、windows-latest） |
 | 作者の環境での併用 | AutoHotkey による Emacs 風キー（C-g→ESC など）。なくても使える |
@@ -64,7 +64,7 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 * 利用者向け
 ** インストール
 [[https://github.com/frenzieddoll/ddskk-bridge/releases][GitHub の Releases]] から ddskk-bridge-VERSION-setup.exe を
-ダウンロードして実行する（自分でビルドするときは下の「開発者向け → setup.exe を作る」）（管理者権限が要る）。Emacs、DDSKK、SKK-JISYO.L を同梱しているので、
+ダウンロードして実行する（自分でビルドするときは下の「開発者向け → setup.exe を作る」）（管理者権限が要る）。Emacs、DDSKK、SKK の辞書を同梱しているので、
 ほかに入れるものはない。=C:\Program Files\ddskk-bridge= に入り、ログオン時に常駐ランチャー
 （ddskk-bridge-server.exe）が起動する。アンインストールは「設定 → アプリ」から。
 使用中だった DLL は次の再起動で消える（上書きもアンインストールも再起動は要らない）。
@@ -80,7 +80,7 @@ ASCII 入力から始まり、C-j で日本語入力、C-l で ASCII 入力に�
 | 項目 | すること |
 |------+----------|
 | Emacs を再起動（設定を読み直す） | 保存待ちの個人辞書を保存してから常駐 Emacs を終わらせ、起動し直す（1 秒ほど） |
-| 設定ファイルを開く（init.el） | =~/.ddskk-bridge/user/init.el= を開く。なければ作者の設定例から作る（=init= だけあればそれを開く） |
+| 設定ファイルを開く（init.el） | =~/.ddskk-bridge/user/init.el= を開く。なければ、入っている追加の辞書を使う設定だけのものを作る（=init= だけあればそれを開く） |
 | 設定フォルダを開く | =~/.ddskk-bridge/user= をエクスプローラーで開く |
 | 個人辞書を取り込む… | 辞書ファイルを選んで個人辞書に取り込む（下の「個人辞書」の =--merge-jisyo= と同じ） |
 | ログを開く | =%LOCALAPPDATA%\ddskk-bridge\emacs.log= を開く |
@@ -172,19 +172,24 @@ Emacs の出力は =%LOCALAPPDATA%\ddskk-bridge\emacs.log= に残る。Emacs を
 先頭に起動の時刻・ランチャーの版・起動の理由を書く。続く行は Emacs と DDSKK の版。ひとつ前の Emacs のログは
 =emacs.log.old= に残る。入力した文字はログに書かない。
 
-日付・時刻などの S式の候補が欲しいときは、skk-dev/dict の SKK-JISYO.lisp（=きょう=・=あした=・=いま=・
-=#にちご= など）を置いて、init.el で共通辞書より先に引くようにする（SKK-JISYO.L の =きょう= や =today= には
-日付の候補がない）:
-#+begin_src elisp
-(defvar my/skk-lisp-jisyo '("~/.ddskk-bridge/SKK-JISYO.lisp" . euc-jp))
-(setq skk-search-prog-list
-      (let (out)
-        (dolist (p skk-search-prog-list (nreverse out))
-          (when (equal p '(skk-search-jisyo-file skk-large-jisyo 10000))
-            (push `(skk-search-jisyo-file ',my/skk-lisp-jisyo 10000) out))
-          (push p out))))
+*** 辞書
+インストーラーで、基本の辞書（SKK-JISYO の L・ML・M・S のどれか。既定は L）と、追加の辞書（人名・地名・駅名・郵便番号・
+日付など 17 個。既定はなし）を選ぶ。辞書は =C:\Program Files\ddskk-bridge\dict= に入る。後から変えるときは
+setup.exe をもう一度実行する（外した辞書は消える）。
+
+基本の辞書は何も書かなくても使う。追加の辞書は init.el に書いたものだけを使う:
+#+begin_src emacs-lisp
+(ddskk-bridge-add-jisyo "SKK-JISYO.lisp" 'first)   ; 日付・時刻など（きょう、いま、#にちご）
+(ddskk-bridge-add-jisyo "SKK-JISYO.zipcode" 'first) ; 郵便番号（/1000001 と打って SPC）
+(ddskk-bridge-add-jisyo "SKK-JISYO.jinmei")
+(ddskk-bridge-add-jisyo "my-jisyo")                ; 自分で ~/.ddskk-bridge/jisyo に置いた辞書
 #+end_src
-=skk-extra-jisyo-file-list= に足すだけでもよいが、そのときは SKK-JISYO.L の候補の後になる。
+- 候補は基本の辞書の後に、書いた順で出る。='first= を付けたものは基本の辞書より先に出る（基本の辞書にも =きょう= や数字の候補があるため）。
+- 初めて使うとき（init.el も個人辞書もないとき）は、インストーラーで選んだ辞書を使う init.el が自動でできる。すでに init.el があれば書き換えないので、自分で足す。
+- 自分で用意した辞書は =~/.ddskk-bridge/jisyo= に置く。SKK の形式で、見出しの並びが整列済みのもの（DDSKK の =skk-extra-jisyo-file-list= と同じ条件）。文字コードは 1 行目の =coding:= で決まり、なければ UTF-8 か EUC-JP かを調べる。
+- 見つからない辞書や SKK の形式でないファイルは、起動時に知らせて、使わずに動く。
+- 追加の辞書は、基本の辞書に候補がなくなったときに初めて読み込む（='first= のものは最初の変換のとき）。全部で 1 秒ほど。
+- DDSKK の変数（=skk-large-jisyo=・=skk-extra-jisyo-file-list=・=skk-search-prog-list= など）を直接設定してもよい。
 
 ** 通信と安全
 - 変換する読みを PC の外に送らない。同梱の Emacs には Web やメールの Lisp を入れておらず、Emacs からこの PC の外への接続も止めている。
@@ -212,7 +217,7 @@ Emacs の出力は =%LOCALAPPDATA%\ddskk-bridge\emacs.log= に残る。Emacs を
 メニューの「個人辞書を取り込む…」でも、ファイルを選んで同じように取り込める。
 
 ** ライセンスと同梱物
-GPL-3.0-or-later（[[file:LICENSE][LICENSE]]）。同梱物（Emacs、DDSKK、SKK-JISYO.L、Rust のクレート）のライセンスと
+GPL-3.0-or-later（[[file:LICENSE][LICENSE]]）。同梱物（Emacs、DDSKK、SKK の辞書、Rust のクレート）のライセンスと
 ソースの入手先は、インストール先の =licenses\= にある。
 Emacs と、その DLL（libgmp・libwinpthread）のソースは、v0.1.0 より後のリリースでは setup.exe と同じ場所に置く。
 

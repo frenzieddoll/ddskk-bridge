@@ -55,6 +55,7 @@ use ddskk_bridge_ipc_client::discovery::{self, ServerInfo};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 
+mod first_settings;
 #[cfg(windows)]
 mod menu;
 mod merge;
@@ -127,6 +128,13 @@ fn start_emacs(config: &Config, reason: &str) -> Result<Running, String> {
             env!("CARGO_PKG_VERSION"),
             now()
         );
+    }
+    // Before Emacs starts: it reads init.el and makes the dictionary that
+    // tells a new user from others.
+    if let Err(e) = first_settings::user_dir()
+        .and_then(|user| first_settings::make_for_new_user(&user, &config.lisp_dir))
+    {
+        report(config, &e);
     }
     let token = random_token()?;
     let lisp = |name: &str| config.lisp_dir.join(name);
