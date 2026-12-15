@@ -160,7 +160,7 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 | 候補一覧の出し方             | tooltip・インライン・バッファ              | 実機     | ×（Bridge の候補一覧で出す） | 使えない（Bridge の候補一覧で出す） |
 | 候補の装飾                   | skk-treat-candidate-appearance-function    | CLI/実機 | △（文字は使える。色は使えない） | 一部使える（関数が返す文字は▼と候補一覧に出る。色などの face と注釈は出ない。v0.1.0 では候補一覧に効かなかった） |
 | モードライン・カーソル色     | skk-indicator-...、skk-cursor-...          | ―        | ×（タスクバーの表示が代わり） | 使えない（タスクバーの表示が代わり） |
-| 日本語のエラー表示           | skk-japanese-message-and-error             | 実機     | △      | 使えない（メッセージを IME に送る仕組みがない） |
+| 日本語のエラー表示           | skk-japanese-message-and-error             | 実機     | △      | 使える（DDSKK のメッセージをそのまま候補一覧と同じウィンドウに出す。v0.1.0 では出ない） |
 
 * 14. ローマ字以外の入力方式（「ローマ字入力以外の入力方式」）
 

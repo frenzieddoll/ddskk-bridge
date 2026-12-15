@@ -376,10 +376,15 @@ pub fn update(mut state: State, event: Event) -> (State, Vec<Action>) {
                 let class = KeyClass::of(&key);
                 focus.taken_downs.retain(|c| *c != class);
             }
-            if !response.effects.is_empty() {
+            let mut effects = response.effects.clone();
+            if let Some(text) = &response.message {
+                // Last: the window goes next to the new composition.
+                effects.push(Effect::ShowMessage { text: text.clone() });
+            }
+            if !effects.is_empty() {
                 actions.push(Action::ApplyEffects {
                     context: context.clone(),
-                    effects: response.effects.clone(),
+                    effects,
                 });
             }
             apply_reply_state(&mut state, &response, &mut actions);
@@ -486,6 +491,7 @@ mod tests {
             mode: Some(mode),
             composing: Some(composing),
             effects: Vec::new(),
+            message: None,
             warning: None,
             frontend: None,
             merge: None,
@@ -693,6 +699,33 @@ mod tests {
         );
         assert!(matches!(&a[..], [Action::ApplyEffects { .. }]));
         assert!(s.focus.unwrap().composing);
+    }
+
+    #[test]
+    fn message_is_shown_after_the_effects() {
+        let mut r = reply(1, true, InputMode::Hiragana, false);
+        r.effects = vec![Effect::ClearPreedit];
+        r.message = Some("Too big number!".into());
+        let (_, a) = update(
+            ready(InputMode::Hiragana, true),
+            Event::KeyReply {
+                context: "c".into(),
+                key: KeyEvent::named(NamedKey::Space),
+                response: r,
+            },
+        );
+        assert_eq!(
+            a[0],
+            Action::ApplyEffects {
+                context: "c".into(),
+                effects: vec![
+                    Effect::ClearPreedit,
+                    Effect::ShowMessage {
+                        text: "Too big number!".into()
+                    }
+                ],
+            }
+        );
     }
 
     #[test]

@@ -452,6 +452,10 @@ In percent of Windows's message font (9 pt at 100% scaling), from 50 to
       (mode . ,(symbol-name (plist-get result :mode)))
       (composing . ,(if (plist-get result :composing) t :false))
       (effects . ,(vconcat (nreverse effects)))
+      ;; effects に入れないのは、更新前の DLL を読み込んだままのアプリのため:
+      ;; 知らない effect があると応答全体が読めないが、知らない項目は無視する。
+      ,@(when (plist-get result :message)
+          `((message . ,(plist-get result :message))))
       ,@(when (plist-get result :error)
           `((warning . ,(symbol-name (plist-get result :error))))))))
 

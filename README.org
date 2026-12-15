@@ -131,6 +131,14 @@ face で指定する。使うのは文字色と背景色だけ。指定しない
 #+end_src
 色は Emacs の色名か =#rrggbb= で書く。Windows のダークモードに合わせた自動の切り替えはしない。
 
+*** メッセージ
+DDSKK がエコーエリアに出すメッセージ（=No completions for "かん"= など）は、未確定文字列の下に出る。
+次のキーを押すか、別のアプリに移ると消える。何もしなくても 5 秒で消え、この秒数は変えられる。
+#+begin_src emacs-lisp
+(setq ddskk-bridge-message-timeout 10)       ; 10 秒（nil なら Emacs と同じく、次のキーまで）
+(setq skk-japanese-message-and-error t)      ; 日本語にする（DDSKK の変数。既定は英語）
+#+end_src
+
 *** タスクバーの表示文字
 変えたいモードだけを、1文字で書く。
 #+begin_src emacs-lisp

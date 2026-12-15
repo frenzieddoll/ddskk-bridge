@@ -92,6 +92,61 @@ DDSKK advises or remaps these to commit or cancel the conversion.")
       (with-current-buffer buffer
         (setq ddskk-engine--last-command last-command)))))
 
+;;;; Messages
+;;
+;; DDSKK の案内とエラーはエコーエリアに出る。1 キーの間に最後に出たものを、
+;; 文を変えずに結果に入れ、IME の画面に出す。キーへの返事ではないもの（辞書の
+;; 読み込みの経過、Emacs の警告）は除く。
+
+(defvar ddskk-engine--message nil
+  "The last message of the key being run, or nil.")
+
+(defvar ddskk-engine--catch-messages nil
+  "Non-nil while messages are meant for the user of the IME.")
+
+(defun ddskk-engine--set-message (text)
+  "Make TEXT the message of the key being run; nil or \"\" clears it."
+  (setq ddskk-engine--message
+        (and text (not (string-empty-p text))
+             (truncate-string-to-width
+              (replace-regexp-in-string "[\n\t ]+" " " (substring-no-properties text))
+              200 nil nil "…"))))
+
+(defun ddskk-engine--catch-message (text)
+  "Note TEXT, the value of `message', and return it."
+  (when ddskk-engine--catch-messages
+    (ddskk-engine--set-message text))
+  text)
+
+(advice-add 'message :filter-return #'ddskk-engine--catch-message)
+
+(defun ddskk-engine--without-messages (orig &rest args)
+  "Call ORIG with ARGS, ignoring its messages."
+  (let ((ddskk-engine--catch-messages nil))
+    (apply orig args)))
+
+(dolist (f '(skk-get-jisyo-buffer display-warning))
+  (advice-add f :around #'ddskk-engine--without-messages))
+
+(defun ddskk-engine--unavailable-message ()
+  "Return the message for a command that needs a minibuffer.
+DDSKK has none for it.  In the language DDSKK uses."
+  (if skk-japanese-message-and-error
+      "この操作は IME では使えません"
+    "Not available in the IME"))
+
+(defun ddskk-engine--not-while-running (orig &rest args)
+  "Do nothing inside the engine; call ORIG with ARGS otherwise."
+  (unless ddskk-engine--running
+    (apply orig args)))
+
+;; `skk-verbose' の案内は、キー入力を待ってから出る。1 キーずつ返すエンジン
+;; では、キーのたびに IME が止まってしまう。注釈も同じで、こちらは
+;; `ddskk-engine--run' で `skk-show-annotation' を nil にする（autoload なので、
+;; advice では skk-annotation.el の読み込みを止められない。同梱の Emacs には
+;; それが要る compile.el がない）。
+(advice-add 'skk-henkan-on-message :around #'ddskk-engine--not-while-running)
+
 ;;;; Interaction guard
 
 (defun ddskk-engine--macro-exhausted-p ()
@@ -536,15 +591,20 @@ DDSKK continues the conversion in the requesting buffer."
 (defun ddskk-engine--run (function)
   "Call FUNCTION as DDSKK input in the current buffer.
 Return its value if it is an error kind, or the kind of the failure."
-  (condition-case nil
-      (let ((ddskk-engine--running t))
+  (condition-case err
+      (let ((ddskk-engine--running t)
+            (ddskk-engine--catch-messages t)
+            ;; 注釈は待ちながら表示するので、対話とみなされて変換が取消される。
+            (skk-show-annotation nil))
         (funcall function))
     (ddskk-engine-list nil)
     (ddskk-engine-register nil)
     (ddskk-engine-interaction 'interaction-unsupported)
     (quit nil)
     ;; DDSKK の `skk-error' 等。状態はそのまま残す。
-    (error 'command-error)))
+    (error
+     (ddskk-engine--set-message (error-message-string err))
+     'command-error)))
 
 ;;;; Moving the cursor
 ;;
@@ -685,7 +745,8 @@ candidate list (see `ddskk-engine--list-info'), or nil; :registration
 the dictionary registration being typed (see
 `ddskk-engine--registration-info'), or nil.  :hide-candidates and
 :hide-registration are non-nil when one shown by an earlier result has
-gone.  During a registration, :mode is the registration's mode."
+gone.  :message is what DDSKK said, or nil.  During a registration,
+:mode is the registration's mode."
   (let* ((preedit (ddskk-engine--preedit))
          (registration (ddskk-engine--registration-info))
          (active (if registration
@@ -707,6 +768,9 @@ gone.  During a registration, :mode is the registration's mode."
               :registration registration
               :hide-registration (and ddskk-engine--registration-shown
                                       (not registration))
+              :message (if (eq error 'interaction-unsupported)
+                           (ddskk-engine--unavailable-message)
+                         ddskk-engine--message)
               :error error)
       (setq ddskk-engine--list-shown (and list t))
       (setq ddskk-engine--registration-shown (and registration t)))))
@@ -869,11 +933,13 @@ Return a plist:
   :cursor     cursor position in :preedit in UTF-16 code units
   :mode       the input mode after EVENT
   :composing  non-nil if anything is uncommitted
+  :message    DDSKK's message to show until the next key, or nil
   :error      nil, or `interaction-unsupported' if DDSKK asked for
               interactive input and the conversion was cancelled"
   (unless (equal ddskk-engine--focused context-id)
     (ddskk-engine-focus context-id t))
-  (let ((session (ddskk-engine--buffer context-id)))
+  (let ((session (ddskk-engine--buffer context-id))
+        (ddskk-engine--message nil))
     (ddskk-engine--with-session context-id
       (when (and (or ddskk-engine--registrations ddskk-engine--list
                      (not (ddskk-engine--idle-p)))

@@ -278,6 +278,17 @@ KANA is what typing \"ka\" gives after C-j."
                   "\n" '(list ddskk-bridge-frontend-values ddskk-bridge-disabled-patterns))
                  '(nil (nil ("\\Aemacs.*\\.exe\\z"))))))
 
+(ert-deftest ddskk-bridge-frontend-message-timeout ()
+  (pcase-dolist (`(,value ,ms ,errors)
+                 '(("5" nil 0) ("10" 10000 0) ("2.5" 2500 0) ("nil" 0 0)
+                   ("0" nil 1) ("-1" nil 1) ("\"5\"" nil 1)))
+    (pcase-let ((`(,errs ,values)
+                 (ddskk-bridge-init-test--eval-with
+                  (format "(setq ddskk-bridge-message-timeout %s)\n" value)
+                  'ddskk-bridge-frontend-values)))
+      (should (equal (list value (length errs) (alist-get 'message_timeout_ms values))
+                     (list value errors ms))))))
+
 (ert-deftest ddskk-bridge-frontend-settings ()
   (should
    (equal

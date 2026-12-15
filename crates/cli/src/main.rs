@@ -222,6 +222,8 @@ struct Document {
     preedit: String,
     candidates: Option<CandidateList>,
     registration: Option<Registration>,
+    /// DDSKK's message about the last key.
+    message: Option<String>,
 }
 
 impl Document {
@@ -235,6 +237,8 @@ impl Document {
                 Effect::HideCandidates => self.candidates = None,
                 Effect::ShowRegistration(r) => self.registration = Some(r.clone()),
                 Effect::HideRegistration => self.registration = None,
+                Effect::ShowMessage { text } => self.message = Some(text.clone()),
+                Effect::HideMessage => self.message = None,
             }
         }
     }
@@ -273,7 +277,12 @@ fn describe(label: &str, taken: bool, response: Option<&Response>) -> String {
             Effect::HideCandidates => out += " list=closed",
             Effect::ShowRegistration(r) => out += &format!(" registration=[{r}]"),
             Effect::HideRegistration => out += " registration=closed",
+            // Never sent: see `Response::message`.
+            Effect::ShowMessage { .. } | Effect::HideMessage => {}
         }
+    }
+    if let Some(m) = &response.message {
+        out += &format!(" message={m:?}");
     }
     if let Some(w) = &response.warning {
         out += &format!(" warning={w}");
@@ -312,6 +321,7 @@ impl Session {
 
     fn type_keys(&mut self, notation: &str) -> Result<(), String> {
         for (label, key) in parse_keys(notation)? {
+            self.doc.message = None;
             let taken = self.state.takes_key(&key);
             if !taken && !self.check_routing {
                 self.doc.pass_through(&key);
@@ -378,10 +388,13 @@ impl Session {
         if let Some(r) = &self.doc.registration {
             print!("  registration: {r}");
         }
-        match &self.doc.candidates {
-            Some(list) => println!("  list: {list}"),
-            None => println!(),
+        if let Some(list) = &self.doc.candidates {
+            print!("  list: {list}");
         }
+        if let Some(m) = &self.doc.message {
+            print!("  message: {m}");
+        }
+        println!();
         Ok(())
     }
 }

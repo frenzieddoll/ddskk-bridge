@@ -195,6 +195,22 @@
       (delete-process c)
       (ddskk-server-stop))))
 
+(ert-deftest ddskk-server-message ()
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (ddskk-server-test--hello c)
+          (ddskk-server-test--req c :op "open" :context "a")
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (let ((rs (ddskk-server-test--type c "a" "C-j KanjiK SPC a")))
+            ;; 古い DLL が読めるよう、effects には入れない。
+            (should (equal (alist-get 'message (car (last rs 2))) "No okurigana!"))
+            (should-not (string-match-p
+                         "okurigana" (format "%S" (alist-get 'effects (car (last rs 2))))))
+            (should-not (assq 'message (car (last rs))))))
+      (delete-process c)
+      (ddskk-server-stop))))
+
 (ert-deftest ddskk-server-candidate-list ()
   (let ((c (ddskk-server-test--connect)))
     (unwind-protect

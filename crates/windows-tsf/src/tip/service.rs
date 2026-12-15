@@ -13,6 +13,9 @@ use ddskk_bridge_protocol::KeyKind;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows::Win32::System::Variant::{VT_I4, VariantClear};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
 use windows::Win32::UI::TextServices::{
     GUID_COMPARTMENT_EMPTYCONTEXT, GUID_COMPARTMENT_KEYBOARD_DISABLED, ITfCompartmentMgr,
     ITfComposition, ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfDocumentMgr,
@@ -181,6 +184,10 @@ impl TextService_Impl {
     ) -> Result<BOOL> {
         let t0 = trace::now();
         self.flush_terminated()?;
+        // Also for a key the application gets: OnKeyDown does not see it.
+        if kind == KeyKind::Down && !is_modifier(wparam) {
+            panel::hide_message();
+        }
         let key = key_event(wparam, lparam, kind);
         let taken = if kind == KeyKind::Down && keyboard_disabled(context.as_ref()) {
             false
@@ -210,6 +217,9 @@ impl TextService_Impl {
     ) -> Result<BOOL> {
         let t0 = trace::now();
         self.flush_terminated()?;
+        if kind == KeyKind::Down && !is_modifier(wparam) {
+            panel::hide_message();
+        }
         let key = key_event(wparam, lparam, kind);
         // The key-up of a key we took is still ours (the frontend knows).
         if kind == KeyKind::Down && keyboard_disabled(context.as_ref()) {
@@ -321,6 +331,7 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
 
     fn OnSetFocus(&self, focus: Ref<ITfDocumentMgr>, _previous: Ref<ITfDocumentMgr>) -> Result<()> {
         guard(|| {
+            panel::hide_message();
             let ops = self.frontend().set_focus(!focus.is_null());
             self.sync_mode();
             self.apply(ops, None)
@@ -342,6 +353,7 @@ impl ITfCompositionSink_Impl for TextService_Impl {
             // We only own one composition at a time; it is gone now.
             self.state.composition.borrow_mut().take();
             panel::hide();
+            panel::hide_message();
             self.state.terminated.set(true);
             // The application ends the composition itself, e.g. when the
             // focus moves, before our own cancel arrives. Its text (▽...)
@@ -358,6 +370,12 @@ impl ITfCompositionSink_Impl for TextService_Impl {
             Ok(())
         })
     }
+}
+
+/// Whether the key is only a modifier, which does not remove a message.
+fn is_modifier(wparam: WPARAM) -> bool {
+    let vk = VIRTUAL_KEY(wparam.0 as u16);
+    [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_CAPITAL].contains(&vk)
 }
 
 /// Whether the application asked text services to leave the keyboard

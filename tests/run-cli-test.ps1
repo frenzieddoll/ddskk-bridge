@@ -48,7 +48,7 @@ try {
         }
         foreach ($case in (Read-Cases $set[0])) {
             $keys, $expected = $case
-            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') $keys 2>$null | Select-Object -Last 1
+            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') ($keys -replace '\\$', '\\') 2>$null | Select-Object -Last 1
             if ($out -eq $expected) {
                 Write-Output "ok    $keys"
             } else {
@@ -91,7 +91,7 @@ try {
             [IO.File]::AppendAllText((Join-Path $base $file), $Matches[2] + "`n", $utf8)
         } else {
             $keys, $expected = $line -split "`t", 2
-            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') $keys 2>$null | Select-Object -Last 1
+            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') ($keys -replace '\\$', '\\') 2>$null | Select-Object -Last 1
             if ($out -eq $expected) {
                 Write-Output "ok    $keys"
             } else {

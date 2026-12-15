@@ -22,3 +22,9 @@ C-j Kanji SPC SPC SPC SPC SPC	document: ""  preedit: "▼"  list: A:寛治 S:莞
 C-j Kanji SPC SPC SPC SPC SPC .	document: ""  preedit: "▼"  registration: [辞書登録] かんじ: |
 C-j Kanji SPC SPC SPC SPC SPC . RET	document: ""  preedit: "▼"  list: A:寛治 S:莞爾 D:完爾 F:完治 J:官寺 K:換字 L:冠辞 [rest 1+]
 C-j Kanji SPC SPC SPC SPC SPC d	document: "完爾"  preedit: ""
+# DDSKK's message, next to the composition or the caret, until the next key
+# or the focus moves.
+C-j Zu TAB	document: ""  preedit: "▽ず"  message: No completions for "ず"
+C-j Zu TAB a	document: ""  preedit: "▽ずあ"
+C-j $	document: ""  preedit: ""  message: Cursor is at the end of the buffer
+C-j $ C-l x	document: "x"  preedit: ""

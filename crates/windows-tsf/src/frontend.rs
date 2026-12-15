@@ -76,6 +76,9 @@ pub enum DocOp {
     /// composition.
     ShowRegistration(Registration),
     HideRegistration,
+    /// Show DDSKK's message next to the composition or the selection.
+    ShowMessage(String),
+    HideMessage,
 }
 
 impl From<Effect> for DocOp {
@@ -88,6 +91,8 @@ impl From<Effect> for DocOp {
             Effect::HideCandidates => DocOp::HideCandidates,
             Effect::ShowRegistration(r) => DocOp::ShowRegistration(r),
             Effect::HideRegistration => DocOp::HideRegistration,
+            Effect::ShowMessage { text } => DocOp::ShowMessage(text),
+            Effect::HideMessage => DocOp::HideMessage,
         }
     }
 }
@@ -106,6 +111,8 @@ impl DocOp {
             DocOp::HideCandidates => Effect::HideCandidates,
             DocOp::ShowRegistration(r) => Effect::ShowRegistration(r.clone()),
             DocOp::HideRegistration => Effect::HideRegistration,
+            DocOp::ShowMessage(text) => Effect::ShowMessage { text: text.clone() },
+            DocOp::HideMessage => Effect::HideMessage,
         }
     }
 }
@@ -454,6 +461,7 @@ mod tests {
             mode: Some(mode),
             composing: Some(composing),
             effects,
+            message: None,
             warning: None,
             frontend: None,
             merge: None,
