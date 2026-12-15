@@ -28,7 +28,7 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
   アプリで入力して画面に出るまでは中央値約 2.5 ms・p99 約 9 ms（CorvusSKK と同程度、=tests\run-tsf-bench.ps1=）、
   常駐 Emacs の使用メモリ約 47 MB、待機中の CPU はほぼ 0。詳細は計画書の「性能目標」。
 
-残っていること（計画書の Phase 7）: 同梱 Emacs を pdmp で速くするかの判断。
+これから（計画書の Phase 8・9）: IME が受け取るキーなどを init.el の S式で設定できるようにすること、DDSKK の機能をさらに使えるようにすること。
 
 * 制約・未対応
 - *対象*: x64 版 Windows 11（作者の環境は Windows 11 Home）。ARM64 版 Windows には対応しない。
