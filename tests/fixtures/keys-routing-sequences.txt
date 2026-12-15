@@ -1,0 +1,6 @@
+C-j C-l <henkan> a C-j C-l <henkan> <muhenkan> a <muhenkan> S-SPC
+C-; ka S-SPC ka C-; <f13> ka <f13> S-<left> C-S-x <f12>
+<henkan> Kanji <muhenkan> a Kanji SPC <henkan> Kanji SPC <muhenkan> <muhenkan> a
+<henkan> Kanji C-[ Kanji C-1 Kanji S-<left> Kanji S-SPC Kanji <f5> Kanji C-S-j
+<henkan> Hoge SPC SPC C-[ C-; S-<left> <f5> <henkan> ab C-1 <muhenkan>
+<henkan> Kanji SPC SPC SPC SPC SPC C-; <f5> <henkan>

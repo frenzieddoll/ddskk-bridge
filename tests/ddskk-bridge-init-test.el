@@ -216,6 +216,32 @@ KANA is what typing \"ka\" gives after C-j."
     (should (equal (alist-get 'latin taken)
                    '(("f13") ("j" "ctrl") ("l" "ctrl"))))))
 
+;; Emacs のどの書き方でも、打ったキーと一致する。
+(ert-deftest ddskk-bridge-keys-notations ()
+  (pcase-dolist (`(,notation . ,keys)
+                 '(("C-SPC" ("space" "ctrl")) ("C-S-SPC" ("space" "ctrl" "shift"))
+                   ("C-RET" ("return" "ctrl")) ("C-<return>" ("return" "ctrl"))
+                   ("C-TAB" ("tab" "ctrl")) ("<backtab>" ("tab" "shift"))
+                   ("S-TAB" ("tab" "shift"))
+                   ("C-m" ("m" "ctrl") ("return")) ("C-_" ("_" "ctrl"))
+                   ("C-;" (";" "ctrl")) ("C-S-x" ("x" "ctrl" "shift"))
+                   ("C-<f1>" ("f1" "ctrl")) ("<convert>" ("henkan"))
+                   ("S-<left>" ("left" "shift")) ("ESC" ("escape"))
+                   ("C-<deletechar>" ("delete" "ctrl"))
+                   ("S-a") ("C-S-;") ("s-x") ("M-x")))
+    (let ((map (make-sparse-keymap))
+          (ddskk-bridge-config-errors nil))
+      (keymap-set map notation #'ignore)
+      (cl-letf (((symbol-function 'ddskk-bridge--config-error)
+                 (lambda (&rest _) (push t ddskk-bridge-config-errors))))
+        (ert-info (notation)
+          (should (equal (ddskk-bridge-keys--collect 'japanese map) keys))
+          (should (eq (null keys) (and ddskk-bridge-config-errors t)))
+          (pcase-dolist (`(,symbol . ,modifiers) keys)
+            (should (eq (ddskk-bridge-keys-command
+                         map (ddskk-bridge-keys-event symbol modifiers))
+                        'ignore))))))))
+
 ;; 日本語入力へ移るキーがなくなったら、C-j を残す。
 (ert-deftest ddskk-bridge-keys-always-a-way-in ()
   (pcase-let ((`(,errors ,value)

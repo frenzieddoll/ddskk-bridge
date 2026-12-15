@@ -587,12 +587,14 @@ mod tests {
         let c = FontConfig::new(&FrontendSettings {
             panel_font: Some("BIZ UDGothic".into()),
             panel_font_percent: Some(1000),
+            keys: None,
         });
         assert_eq!(c.face, Some(utf16("BIZ UDGothic")));
         assert_eq!(c.percent, 400);
         let c = FontConfig::new(&FrontendSettings {
             panel_font: Some("x".repeat(32)),
             panel_font_percent: Some(10),
+            keys: None,
         });
         assert_eq!((c.face, c.percent), (None, 50));
     }
@@ -638,6 +640,7 @@ mod tests {
         configure(&FrontendSettings {
             panel_font: None,
             panel_font_percent: Some(300),
+            keys: None,
         })
         .unwrap();
         let mut after = RECT::default();

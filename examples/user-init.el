@@ -7,7 +7,7 @@
 ;; 書き換えたら常駐 Emacs を再起動する（タスクマネージャーで emacs.exe を
 ;; 終了してから C-j）。
 ;;
-;; IME として必要な設定（辞書の置き場所、C-j・C-l の扱い）は
+;; IME として必要な設定（辞書の置き場所、C-j・C-l の既定の扱い）は
 ;; ddskk-bridge-init.el にあるので、ここには書かなくてよい。C-j は基本規則で
 ;; 割り当てているので、`skk-rom-kana-rule-list' を書き換えても消えない。
 
@@ -17,6 +17,16 @@
 ;; （Windows のメッセージ用フォントに対する百分率。50〜400、nil なら 150）。
 ;; (setq ddskk-bridge-panel-font "BIZ UDGothic")
 ;; (setq ddskk-bridge-panel-font-percent 175)
+
+;;;; IME が受け取るキー
+
+;; 未確定がないときにアプリから受け取るキー（既定は C-j と C-l）。
+;; 例: 変換キーで日本語入力、無変換キーで ASCII 入力。C-l はアプリに渡す。
+;; (keymap-set ddskk-bridge-latin-mode-map "<henkan>" #'ddskk-bridge-hiragana-set)
+;; (keymap-set ddskk-bridge-j-mode-map "<muhenkan>" #'skk-latin-mode)
+;; (keymap-unset ddskk-bridge-latin-mode-map "C-l" t)
+;; (keymap-unset ddskk-bridge-j-mode-map "C-l" t)
+;; 変換中（▽・▼）だけのキーは ddskk-bridge-henkan-map に（既定は ESC で取消）。
 
 ;;;; 辞書
 

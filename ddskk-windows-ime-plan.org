@@ -11,7 +11,7 @@
 :END:
 
 現在の到達点（2026-12-15）: Phase 0〜7 は完了。最初のリリース v0.1.0 を 2026-12-13 に公開し、作者が setup.exe で入れて普段使いしている。
-次の目標は、IME 側の設定を S式でできるようにすること（Phase 8）と、DDSKK の機能をできるだけ引き出すこと（Phase 9）。どちらも計画の段階で、未実装。次のリリースの時期は決めていない。
+次の目標は、IME 側の設定を S式でできるようにすること（Phase 8）と、DDSKK の機能をできるだけ引き出すこと（Phase 9）。Phase 8 はキーの設定まで実装した（2026-12-15。実機の TSF テストはまだ）。Phase 9 は計画の段階。次のリリースの時期は決めていない。
 残る未確定事項は末尾の「現時点で未確定の事項」。利用者向けの説明・制約・作成環境は README.org にまとめた。
 
 仮称: ddskk-bridge（Windows側の表示名は DDSKK Bridge）。
@@ -66,7 +66,7 @@ SKK互換エンジンの新規実装ではない。DDSKKのローマ字規則、
 | モード表示 | タスクバーの入力モード表示に あ / ア / A 等を出す |
 | Windows版Emacs内 | IMEを無効にする（Emacs内ではDDSKKを直接使う） |
 | 専用Emacsの起動 | 最初にIMEが使われたときに起動する（ログオン時には起動しない） |
-| 制御キー | 既定は C-j（日本語／確定）、C-l（ASCII）、C-g（取消）のみ。今は固定で、Phase 8 で個人設定から変えられるようにする |
+| 制御キー | 既定は C-j（日本語／確定）、C-l（ASCII）、C-g（取消）のみ。個人設定の keymap で変えられる（Phase 8） |
 | 設定の方法 | 個人設定（init.el）の S式だけ。設定画面（GUI）は作らない（2026-12-15 に再確認） |
 | 辞書 | サーバー用設定ファイルでDDSKKの変数として指定。ユーザー辞書は通常Emacsと分け、UTF-8・改行LFで保存する。ほかの個人辞書を取り込める（--merge-jisyo） |
 | 辞書登録の画面 | 候補一覧と同じ専用ウィンドウ（Emacsのフレーム案は採らなかった。Phase 6） |
@@ -583,10 +583,10 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 終了条件: 対応範囲・測定結果・既知の制約を明記して配布できる。
 持ち越し: 同梱 Emacs を pdmp にするかの判断は「現時点で未確定の事項」へ移した。
 
-** TODO Phase 8: IME 側の設定を S式で（計画、2026-12-15）
+** TODO Phase 8: IME 側の設定を S式で（2026-12-15 開始、キーは実装済み）
 目的: DDSKK の設定と同じ個人設定（~/.ddskk-bridge/user/init.el）に S式で書けば、IME 側の動きも変えられるようにする。設定画面（GUI）は作らない。何も書かなければ今と同じに動く。
 
-*** 現状
+*** 着手前の状態（v0.1.0）
 設定できる IME 側の項目は、候補一覧・登録欄のフォント名と大きさだけ。キーは次の場所に別々に固定されている。
 | 場所 | 固定されているもの |
 |------+--------------------|
@@ -599,13 +599,12 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 
 *** 設計案: キー
 Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key でもよい）で割り当てる（2026-12-15決定。状態をシンボルで渡す独自の関数にはしない）。Bridge が持つ keymap は「IME が受け取るキー」を表し、ここにあるキーだけをアプリから受け取る。
-| keymap（名前は案） | いつ効くか | 対応する DDSKK の keymap | 既定 |
+| keymap | いつ効くか | 対応する DDSKK の keymap | 既定 |
 |--------------------+------------+--------------------------+------|
 | ddskk-bridge-latin-mode-map | ASCII | skk-latin-mode-map | C-j、C-l |
 | ddskk-bridge-j-mode-map | 日本語で、未確定なし | skk-j-mode-map | C-j、C-l |
 | ddskk-bridge-henkan-map | 変換中（▽・▼） | skk-j-mode-map など | ESC（取消） |
 #+begin_src emacs-lisp
-;; 案。まだ実在しない。
 (keymap-set ddskk-bridge-latin-mode-map "<henkan>"   #'ddskk-bridge-hiragana-set)
 (keymap-set ddskk-bridge-j-mode-map     "<muhenkan>" #'skk-latin-mode)
 (keymap-unset ddskk-bridge-latin-mode-map "C-l" t)   ; 受け取らず、アプリに渡す
@@ -645,12 +644,12 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 
 *** 作業
 - [X] 個人設定のエラーで止まらないようにし、エラーを見せる（キーを設定できるようにする前に必要。2026-12-15 に実装: 読み込みのエラーは手前までの設定で、値がおかしくて DDSKK が起動できないときは個人設定なしで動く。launcher が Emacs の起動後に config で尋ね、メッセージボックスで見せる）。
-- [ ] 3つの keymap と既定のキーを Emacs 側で実装し、engine の固定のキーと命令名の制限をなくす（ERT、CLI）。
-- [ ] frontend に受け取るキーを足し、routing の固定のキーをなくす（--check-routing を変更後の設定でも通す）。
-- [ ] launcher が frontend を保存し、起動前のキーにも使う。
-- [ ] キーの正規化を広げる（Shift+Space、Ctrl+記号、ファンクションキー、変換・無変換など）。
+- [X] 3つの keymap と既定のキーを Emacs 側で実装し、engine の固定のキーと命令名の制限をなくす（ERT、CLI）。ddskk-bridge-keys.el（2026-12-15）。
+- [X] frontend に受け取るキーを足し、routing の固定のキーをなくす（--check-routing を変更後の設定でも通す。tests/fixtures/keys-*）。
+- [X] launcher が受け取るキーを keys.json に保存し、起動前のキーにも使う。probe の応答は変えず、パイプに新しい要求 keys を足した（古い launcher は切断するので、DLL は既定のキーを使う）。
+- [X] キーの正規化を広げる（Shift+Space、Ctrl+記号、ファンクションキー、変換・無変換）。半角/全角・かなは今も修飾キーと同じ扱い。JIS 配列の実機では未確認。
 - [ ] アプリごとの有効・無効、色、表示文字、起動直後のモード。
-- [ ] --check-config、README・設定例・プロトコルの仕様の更新。
+- [ ] --check-config（README・設定例・プロトコルの仕様は、キーの分を更新済み）。
 - [ ] 実機の TSF テストを、既定の設定とキーを変えた設定の両方で通す。
 終了条件: C-j・C-l を別のキーに変えた設定で、Emacs の起動・入力・確定・ASCII への切り替えができ、元のキーはアプリに届く。設定が間違っていても入力でき、理由が分かる。
 

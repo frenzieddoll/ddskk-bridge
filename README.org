@@ -22,19 +22,20 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 - 常駐 Emacs が止まっても通常のキー入力は続けられ、次の C-j で起動し直す。
 - setup.exe（Emacs・DDSKK・SKK-JISYO.L を同梱）でのインストール・上書き・アンインストール。
 - 個人辞書は UTF-8・改行 LF。ほかで育てた辞書を取り込める（=--merge-jisyo=）。
-- 自動テスト: Emacs Lisp（ERT 75 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
+- 自動テスト: Emacs Lisp（ERT 81 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
   TSF を通した結合テスト（実機で手動実行）。GitHub Actions で Linux・Windows のテストを回している。
 - 性能（Windows 実機・SKK-JISYO.L）: 1 キーの処理は中央値 0.16 ms・p99 0.83 ms（通信と DDSKK）、
   アプリで入力して画面に出るまでは中央値約 2.5 ms・p99 約 9 ms（CorvusSKK と同程度、=tests\run-tsf-bench.ps1=）、
   常駐 Emacs の使用メモリ約 47 MB、待機中の CPU はほぼ 0。詳細は計画書の「性能目標」。
 
-これから（計画書の Phase 8・9）: IME が受け取るキーなどを init.el の S式で設定できるようにすること、DDSKK の機能をさらに使えるようにすること。
+これから（計画書の Phase 8・9）: キーのほかにも、色やアプリごとの有効・無効などを init.el の S式で設定できるようにすること、DDSKK の機能をさらに使えるようにすること。
 
 * 制約・未対応
 - *対象*: x64 版 Windows 11（作者の環境は Windows 11 Home）。ARM64 版 Windows には対応しない。
   Windows 10 や管理者として実行したアプリでは確かめていない。
 - *キーボード*: US 配列で確認している。JIS 配列は未確認（問題が出たら対応する）。
-- *IME が受け取る制御キー*: C-j（日本語入力・確定）、C-l（ASCII 入力）、C-g（取消）だけ。
+- *IME が受け取る制御キー*: 既定では C-j（日本語入力・確定）、C-l（ASCII 入力）、C-g（取消）だけ。
+  init.el で変えられる（「設定」の「キー」）。
   変換中は ESC も C-g として働き、C-f / C-b / C-a / C-e / C-d と矢印キー・Home・End・Delete が
   ▽ の読みの中で DDSKK と同じに動く。何も入力していないときの Emacs 風キー（C-f 等）はアプリに渡す。
 - *DDSKK の機能*: 再変換はない。候補一覧・辞書登録・登録削除の確認以外でミニバッファを使う機能
@@ -96,6 +97,32 @@ DDSKK の =skk-init-file= なので、拡張子のない =init= でも読む（�
 個人設定なしで）動き、Emacs の起動後にファイルと行番号、理由をメッセージで知らせる。
 候補一覧・辞書登録のフォントと文字の大きさも、ここで =ddskk-bridge-panel-font= と
 =ddskk-bridge-panel-font-percent= を設定する。
+
+*** キー
+IME がアプリから受け取るキーは、init.el で Emacs の keymap に割り当てて変える。
+| keymap | いつ効くか | 既定 |
+|--------+------------+------|
+| =ddskk-bridge-latin-mode-map= | ASCII 入力 | C-j、C-l |
+| =ddskk-bridge-j-mode-map= | 日本語入力で、未確定がないとき | C-j、C-l |
+| =ddskk-bridge-henkan-map= | 変換中（▽・▼） | ESC（取消） |
+#+begin_src emacs-lisp
+;; 変換キーで日本語入力、無変換キーで ASCII 入力にし、C-j・C-l はアプリに渡す
+(keymap-set ddskk-bridge-latin-mode-map "<henkan>" #'ddskk-bridge-hiragana-set)
+(keymap-set ddskk-bridge-j-mode-map "<muhenkan>" #'skk-latin-mode)
+(keymap-unset ddskk-bridge-latin-mode-map "C-j" t)
+(keymap-unset ddskk-bridge-latin-mode-map "C-l" t)
+(keymap-unset ddskk-bridge-j-mode-map "C-j" t)
+(keymap-unset ddskk-bridge-j-mode-map "C-l" t)
+#+end_src
+- 未確定がないときは、ここにあるキーと、日本語入力での文字・SPC だけを受け取る。ほかはアプリに渡る。
+- 変換中はすべてのキーを受け取るので、=skk-j-mode-map= や =skk-kakutei-key= など DDSKK の設定もそのまま効く。
+  変換・無変換キーだけは、=ddskk-bridge-henkan-map= に割り当てたときに受け取る。
+- =ddskk-bridge-latin-mode-map= で =ddskk-bridge-hiragana-set= に割り当てたキーが、常駐 Emacs の起動も兼ねる。
+  1つもなければ C-j を使う。
+- 自分で書いた命令（=(interactive)= のある関数）も割り当てられる。
+- 使えるのは Ctrl・Shift との組み合わせ、ファンクションキー、変換・無変換など。Alt・Win との組み合わせ、
+  =C-x C-j= のような 2 打鍵以上のキー、ASCII 入力での文字・RET・TAB・BS は使えず、起動後のメッセージで知らせる。
+
 Emacs の出力は =%LOCALAPPDATA%\ddskk-bridge\emacs.log= に残る。Emacs を起動するたびに新しく作り直し、
 先頭に起動の時刻・ランチャーの版・起動の理由を書く。続く行は Emacs と DDSKK の版。ひとつ前の Emacs のログは
 =emacs.log.old= に残る。入力した文字はログに書かない。

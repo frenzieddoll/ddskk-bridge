@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 use ddskk_bridge_ipc_client::{Client, pipe};
 
+use ddskk_bridge_protocol::TakenKeys;
+
 use crate::frontend::Connector;
 
 /// Deadline for each request.
@@ -55,5 +57,9 @@ impl Connector for ServerConnector {
                 None
             }
         }
+    }
+
+    fn saved_keys(&mut self) -> Option<Option<TakenKeys>> {
+        pipe::saved_keys(self.name.as_deref()?, CALL_DEADLINE).ok()
     }
 }

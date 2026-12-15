@@ -174,6 +174,15 @@ impl KeyEvent {
         }
     }
 
+    /// Any key by its symbol, e.g. `("f13", [])` or `("space", [Shift])`.
+    pub fn symbol(symbol: &str, modifiers: Vec<Modifier>) -> Self {
+        KeyEvent {
+            symbol: Some(symbol.to_owned()),
+            modifiers,
+            ..Self::empty()
+        }
+    }
+
     /// Ctrl + a letter, e.g. `KeyEvent::ctrl('j')`.
     pub fn ctrl(c: char) -> Self {
         KeyEvent {
@@ -296,6 +305,10 @@ pub struct Response {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfigStatus {
     pub errors: Vec<String>,
+    /// The keys to take, which the launcher keeps for the time when Emacs
+    /// is not running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<TakenKeys>,
 }
 
 /// The reply of `stats`: open connections, their contexts, and the
@@ -330,6 +343,66 @@ pub struct FrontendSettings {
     /// Text size relative to Windows's message font, in percent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel_font_percent: Option<u32>,
+    /// The keys to take (`ddskk-bridge-latin-mode-map`...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<TakenKeys>,
+}
+
+/// A key to take, named as in [`KeyEvent`]: a symbol and its modifiers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeySpec {
+    pub symbol: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifiers: Vec<Modifier>,
+}
+
+impl KeySpec {
+    pub fn ctrl(c: char) -> Self {
+        KeySpec {
+            symbol: c.to_string(),
+            modifiers: vec![Modifier::Ctrl],
+        }
+    }
+
+    /// Whether `key` is this key (pressed or released).
+    pub fn matches(&self, key: &KeyEvent) -> bool {
+        key.symbol.as_deref() == Some(self.symbol.as_str())
+            && [Modifier::Ctrl, Modifier::Shift, Modifier::Alt]
+                .iter()
+                .all(|m| key.modifiers.contains(m) == self.modifiers.contains(m))
+    }
+}
+
+/// The keys the user's keymaps give to the IME. The default is also what
+/// the server sends without any settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TakenKeys {
+    /// Start Emacs if it is not running (these are also in `latin`).
+    pub start: Vec<KeySpec>,
+    /// Taken in ASCII mode.
+    pub latin: Vec<KeySpec>,
+    /// Taken in Japanese modes with nothing composed, besides the
+    /// printable characters and space.
+    pub japanese: Vec<KeySpec>,
+    /// Have a meaning of their own while composing. Every key but the
+    /// Japanese keyboard's IME keys is taken then anyway.
+    pub henkan: Vec<KeySpec>,
+}
+
+impl Default for TakenKeys {
+    fn default() -> Self {
+        let c = KeySpec::ctrl;
+        TakenKeys {
+            start: vec![c('j')],
+            latin: vec![c('j'), c('l')],
+            japanese: vec![c('j'), c('l')],
+            henkan: vec![KeySpec {
+                symbol: NamedKey::Escape.symbol().into(),
+                modifiers: Vec::new(),
+            }],
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -496,6 +569,20 @@ mod tests {
     }
 
     #[test]
+    fn taken_keys() {
+        let keys: TakenKeys = serde_json::from_str(
+            r#"{"start":[{"symbol":"henkan"}],"latin":[{"symbol":"henkan"},{"symbol":"space","modifiers":["shift"]}]}"#,
+        )
+        .unwrap();
+        let s_spc = KeyEvent::symbol("space", vec![Modifier::Shift]);
+        assert!(keys.latin[1].matches(&s_spc));
+        assert!(!keys.latin[1].matches(&KeyEvent::named(NamedKey::Space)));
+        assert!(!keys.latin[0].matches(&KeyEvent::ctrl('j')));
+        // What is missing has its default.
+        assert_eq!(keys.japanese, TakenKeys::default().japanese);
+    }
+
+    #[test]
     fn config_messages() {
         let line = encode_request(&Request {
             v: PROTOCOL_VERSION,
@@ -522,6 +609,7 @@ mod tests {
             Some(FrontendSettings {
                 panel_font: Some("BIZ UDGothic".into()),
                 panel_font_percent: Some(175),
+                keys: None,
             })
         );
         let r: Response =

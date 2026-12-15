@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 
 use ddskk_bridge_ipc_client::Client;
 use ddskk_bridge_protocol::{
-    CandidateList, Effect, FrontendSettings, InputMode, KeyEvent, KeyKind, Registration,
-    RequestBody, Response,
+    CandidateList, Effect, FrontendSettings, InputMode, KeyEvent, KeyKind, KeySpec, Registration,
+    RequestBody, Response, TakenKeys,
 };
 use ddskk_bridge_routing::{Action, Connection, Event, KeyClass, State, update};
 
@@ -51,6 +51,10 @@ pub trait Connector {
     /// Connect to a running server and authenticate. With `start`, ask
     /// for a server to be started if there is none, and wait for it.
     fn connect(&mut self, start: bool) -> Option<Self::Link>;
+    /// The keys to take while no server is running, as the launcher
+    /// remembers them from the last one. `None`: ask again later (no
+    /// launcher); `Some(None)`: it knows none.
+    fn saved_keys(&mut self) -> Option<Option<TakenKeys>>;
 }
 
 /// A change to the document, applied in order in one edit session.
@@ -125,15 +129,14 @@ pub struct Frontend<C: Connector> {
     local_up: Option<KeyClass>,
     /// Frontend settings received from a new server, not yet applied.
     settings: Option<FrontendSettings>,
+    /// Whether `state.keys` are the user's: from a server or, before
+    /// there was one, from the launcher.
+    keys_known: bool,
 }
 
-fn is_ctrl_j(key: &KeyEvent) -> bool {
-    key.kind == KeyKind::Down && KeyClass::of(key) == KeyClass::Ctrl('j')
-}
-
-/// C-j or C-l.
-fn is_ime_key(key: &KeyEvent) -> bool {
-    matches!(KeyClass::of(key), KeyClass::Ctrl('j' | 'l'))
+/// Whether the key-down `key` is one of `keys`.
+fn is_down_of(keys: &[KeySpec], key: &KeyEvent) -> bool {
+    key.kind == KeyKind::Down && keys.iter().any(|k| k.matches(key))
 }
 
 impl<C: Connector> Frontend<C> {
@@ -145,6 +148,7 @@ impl<C: Connector> Frontend<C> {
             last_probe: None,
             local_up: None,
             settings: None,
+            keys_known: false,
         }
     }
 
@@ -195,8 +199,8 @@ impl<C: Connector> Frontend<C> {
             self.state.takes_key(key)
         } else {
             // C-j starts the server if needed; without one, C-j and C-l
-            // are taken and do nothing.
-            key.kind == KeyKind::Down && is_ime_key(key)
+            // (or the user's keys for them) are taken and do nothing.
+            is_down_of(&self.state.keys.latin, key)
         }
     }
 
@@ -211,10 +215,12 @@ impl<C: Connector> Frontend<C> {
             };
         }
         let active = self.state.enabled && self.state.focus.is_some();
-        if active && !self.ready() && is_ctrl_j(&key) {
+        // As `test_key` answered: the keys may change with the connection.
+        let taken = active && !self.ready() && is_down_of(&self.state.keys.latin, &key);
+        if active && !self.ready() && is_down_of(&self.state.keys.start, &key) {
             self.connect(true);
         }
-        if active && !self.ready() && key.kind == KeyKind::Down && is_ime_key(&key) {
+        if taken && !(self.ready() && self.state.takes_key(&key)) {
             self.local_up = Some(class);
             return Outcome {
                 taken: true,
@@ -258,6 +264,12 @@ impl<C: Connector> Frontend<C> {
             return;
         }
         let Some(mut link) = self.connector.connect(start) else {
+            if !self.keys_known
+                && let Some(saved) = self.connector.saved_keys()
+            {
+                self.keys_known = true;
+                self.state.keys = saved.unwrap_or_default();
+            }
             return;
         };
         let Ok(opened) = link.call(RequestBody::Open {
@@ -265,7 +277,10 @@ impl<C: Connector> Frontend<C> {
         }) else {
             return;
         };
-        self.settings = Some(opened.frontend.unwrap_or_default());
+        let settings = opened.frontend.unwrap_or_default();
+        self.keys_known = true;
+        self.state.keys = settings.keys.clone().unwrap_or_default();
+        self.settings = Some(settings);
         self.link = Some(link);
         self.handle(Event::ConnectionUp);
         // Re-enter the focused document so that the server learns about
@@ -372,6 +387,7 @@ mod tests {
         log: Log,
         mode: InputMode,
         script: VecDeque<Result<Response, String>>,
+        keys: Option<TakenKeys>,
     }
 
     fn reply(mode: InputMode, handled: bool, composing: bool, effects: Vec<Effect>) -> Response {
@@ -427,6 +443,7 @@ mod tests {
                     r.frontend = Some(FrontendSettings {
                         panel_font: None,
                         panel_font_percent: Some(175),
+                        keys: self.keys.clone(),
                     });
                 }
                 Ok(r)
@@ -441,6 +458,9 @@ mod tests {
         /// Can one be started?
         startable: bool,
         script: Vec<Result<Response, String>>,
+        /// What the server sends, and what the launcher remembers.
+        keys: Option<TakenKeys>,
+        saved: Option<Option<TakenKeys>>,
     }
 
     impl Connector for FakeConnector {
@@ -457,7 +477,11 @@ mod tests {
                 log: Rc::clone(&self.log),
                 mode: InputMode::Latin,
                 script: std::mem::take(&mut self.script).into(),
+                keys: self.keys.clone(),
             })
+        }
+        fn saved_keys(&mut self) -> Option<Option<TakenKeys>> {
+            self.saved.clone()
         }
     }
 
@@ -472,6 +496,8 @@ mod tests {
             running,
             startable,
             script: script.into_iter().map(Ok).collect(),
+            keys: None,
+            saved: None,
         };
         let mut f = Frontend::new(connector);
         f.set_enabled(true);
@@ -486,6 +512,45 @@ mod tests {
 
     fn ops(log: &Log) -> Vec<String> {
         std::mem::take(&mut *log.borrow_mut())
+    }
+
+    /// Keys saved by the launcher work before Emacs runs; then the
+    /// server's replace them.
+    #[test]
+    fn the_users_keys_start_the_server() {
+        let spec = |symbol: &str| KeySpec {
+            symbol: symbol.into(),
+            modifiers: Vec::new(),
+        };
+        let keys = |start: &str| TakenKeys {
+            start: vec![spec(start)],
+            latin: vec![spec(start), KeySpec::ctrl('l')],
+            japanese: Vec::new(),
+            henkan: Vec::new(),
+        };
+        let log = Log::default();
+        let mut f = Frontend::new(FakeConnector {
+            log: Rc::clone(&log),
+            running: false,
+            startable: true,
+            script: vec![Ok(reply(InputMode::Hiragana, true, false, vec![]))],
+            keys: Some(keys("f13")),
+            saved: Some(Some(keys("henkan"))),
+        });
+        f.set_enabled(true);
+        f.set_focus(true);
+        let henkan = KeyEvent::symbol("henkan", vec![]);
+        assert!(!f.test_key(&KeyEvent::ctrl('j')));
+        assert!(!f.key(KeyEvent::ctrl('j')).taken);
+        // Taken, but only the start key starts Emacs.
+        assert!(f.key(KeyEvent::ctrl('l')).taken);
+        assert!(!ops(&log).contains(&"connect+start".to_string()));
+        assert!(f.test_key(&henkan));
+        assert!(f.key(henkan.clone()).taken);
+        assert!(ops(&log).contains(&"connect+start".to_string()));
+        // The new server has other keys.
+        assert!(!f.test_key(&henkan));
+        assert!(f.test_key(&KeyEvent::symbol("f13", vec![])));
     }
 
     #[test]

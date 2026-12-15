@@ -123,14 +123,26 @@ apart.  Return nil if the IME cannot take such a key."
                                    ddskk-bridge-keys--names))))
          (plain (funcall named event))
          (mods (event-modifiers event))
-         (base (event-basic-type event))
+         (base (cond ((eq event 'backtab) (setq mods '(shift)) 'tab)
+                     ;; C-RET・C-TAB は C-<return>・C-<tab> のつもりで書かれる。
+                     ((and (integerp event) (> event #x3fffff)
+                           (memq (logand event #x3fffff) '(?\r ?\t)))
+                      (when (zerop (logand event #x4000000))
+                        ;; 文字そのものが C-m・C-i なので control と見なされている。
+                        (setq mods (remq 'control mods)))
+                      (logand event #x3fffff))
+                     (t (event-basic-type event))))
          (name (or (funcall named base)
                    (and (characterp base) (<= 33 base 126) (char-to-string base))))
          keys)
     (when plain
       (push (list plain) keys))
     (when (and name mods (not (eq event ?\e))
-               (null (cl-set-difference mods '(control shift))))
+               (null (cl-set-difference mods '(control shift)))
+               ;; 文字の Shift は文字に含まれる（S-a は A、C-S-; は C-+）。
+               ;; Ctrl と英字のときだけ別に届く。
+               (or (> (length name) 1) (not (memq 'shift mods))
+                   (and (memq 'control mods) (<= ?a base ?z))))
       (push (cons name (delq nil (list (and (memq 'control mods) "ctrl")
                                        (and (memq 'shift mods) "shift"))))
             keys))
@@ -175,8 +187,9 @@ Report and drop the keys the IME cannot take."
           (progn
             (ddskk-bridge--config-error
              "キー %s: %s。"
-             (if (consp event) (format "%c..%c" (car event) (cdr event))
-               (key-description (vector event)))
+             (cond ((consp event) (format "%c..%c" (car event) (cdr event)))
+                   ((and (eq event ?\e) (keymapp binding)) "M-…")
+                   (t (key-description (vector event))))
              problem)
             (unless (consp event)
               (define-key map (vector event) nil)))
