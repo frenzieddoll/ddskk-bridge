@@ -144,6 +144,26 @@ KANA is what typing \"ka\" gives after C-j."
     (should (eq egg nil))
     (should (equal kana "か"))))
 
+;; 確定のキーを変えても、C-j は変換中も効く。
+(ert-deftest ddskk-bridge-init-cj-with-another-kakutei-key ()
+  (should (equal (ddskk-bridge-init-test--eval-with
+                  "(setq skk-kakutei-key \"\\C-k\")\n"
+                  '(list (type ?\C-j ?K ?a ?\C-j) (type ?K ?a ?\C-k)))
+                 '(nil ("か" "か")))))
+
+;; `skk-verbose' の案内は、出る前にキーを待つ。IME では待たない。
+(ert-deftest ddskk-bridge-init-verbose-does-not-wait ()
+  (pcase-let ((`(,errors (,text ,seconds))
+               (ddskk-bridge-init-test--eval-with
+                "(setq skk-verbose t)\n"
+                '(progn
+                   (type ?\C-j ?K ?a ?\C-j)    ; 辞書の読み込みは測らない
+                   (let ((start (float-time)))
+                     (list (type ?K ?a ?\C-j) (- (float-time) start)))))))
+    (should-not errors)
+    (should (equal text "か"))
+    (should (< seconds 1))))
+
 ;;;; IME が受け取るキー
 
 (ert-deftest ddskk-bridge-keys-defaults ()

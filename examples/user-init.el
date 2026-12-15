@@ -4,8 +4,8 @@
 ;; ~/.ddskk-bridge/user/init.el（Windows では %USERPROFILE%\.ddskk-bridge\user\init.el）
 ;; にコピーして使う。DDSKK 標準の `skk-init-file' なので、通常の DDSKK と同じ
 ;; 変数・関数で書ける。DDSKK が最初の skk-mode 起動時に読み込む。
-;; 書き換えたら常駐 Emacs を再起動する（タスクマネージャーで emacs.exe を
-;; 終了してから C-j）。
+;; 書き換えたら常駐 Emacs を再起動する（タスクバーの入力モード表示を
+;; 右クリックし、「Emacs を再起動」）。
 ;;
 ;; IME として必要な設定（辞書の置き場所、C-j・C-l の既定の扱い）は
 ;; ddskk-bridge-init.el にあるので、ここには書かなくてよい。C-j は基本規則で
