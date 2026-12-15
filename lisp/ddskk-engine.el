@@ -29,15 +29,11 @@
 (require 'skk)
 (require 'cl-lib)
 (require 'seq)
+(require 'ddskk-bridge-keys)
 
 (defvar ddskk-engine-mode 'latin
   "Current input mode shared by all contexts.
 One of `latin', `hiragana', `katakana', `jisx0208-latin' or `abbrev'.")
-
-(defvar ddskk-engine-latin-keys (list ?\C-j ?\C-l)
-  "Keys passed to DDSKK in latin mode when nothing is being composed.
-C-l changes nothing there, but the IME's own keys never reach the
-application.  All other keys go to the application.")
 
 (defvar ddskk-engine-composing-commands
   '(newline newline-and-indent keyboard-quit self-insert-command
@@ -223,6 +219,11 @@ first listed index goes back to the last candidate shown inline."
   (execute-kbd-macro
    (vector (aref (car (where-is-internal 'skk-previous-candidate skk-j-mode-map)) 0))))
 
+(defun ddskk-engine--ignored-in-list-p (event)
+  "Return non-nil if EVENT means nothing to the candidate list.
+That is a key without an event or a character, or one for moving."
+  (or (not (characterp event)) (ddskk-engine--motion event)))
+
 (defun ddskk-engine--list-key (event)
   "Handle EVENT while the candidate list is shown.
 Return nil, or an error kind for the result."
@@ -405,7 +406,7 @@ Return nil, or an error kind for the result."
        ((plist-get level :question)
         (ddskk-engine--question-key event))
        ((or (null event)
-            (and ddskk-engine--list (ddskk-engine--motion event)))
+            (and ddskk-engine--list (ddskk-engine--ignored-in-list-p event)))
         ;; 知らないキー、候補一覧での移動キーは飲み込む。
         nil)
        ((and (eq event ?\C-v) (not ddskk-engine--list))
@@ -693,6 +694,8 @@ gone.  During a registration, :mode is the registration's mode."
     ;; 登録も含めて取消す。
     (ddskk-engine--drop-registrations))
   (setq ddskk-engine--list nil)
+  ;; 個人設定のキーに関係なく、DDSKK の C-g を使う。
+  (ddskk-bridge-keys-select nil)
   (let ((tries 0))
     ;; DDSKK 標準の C-g（▼→▽→取消）を使う。
     (while (and (not (ddskk-engine--idle-p)) (< tries 3))
@@ -744,20 +747,35 @@ Losing the focus cancels the uncommitted input.  Return the key result."
   (and (symbolp command)
        (string-match-p "\\`\\(?:skk-\\|ddskk-\\)" (symbol-name command))))
 
+(defun ddskk-engine--local-command-p (event)
+  "Return non-nil if EVENT has a command outside the global keymap.
+That is a command of DDSKK's or the IME's keymaps, or one the user put
+there, rather than one of Emacs's own for editing (C-n, <f1>...)."
+  (commandp (seq-some (lambda (map)
+                        (and (not (eq map (current-global-map)))
+                             (let ((binding (lookup-key map (vector event))))
+                               (and (not (numberp binding)) binding))))
+                      (current-active-maps))))
+
 (defun ddskk-engine--wants-key-p (event)
-  "Return non-nil if DDSKK should process EVENT in the current state."
-  (let ((command (key-binding (vector event) t)))
-    (cond
-     ((not (ddskk-engine--idle-p))
-      (or (ddskk-engine--skk-command-p command)
-          (memq command ddskk-engine-composing-commands)))
-     ((eq (ddskk-engine--current-mode) 'latin)
-      (memq event ddskk-engine-latin-keys))
-     ;; 未確定がなければ、印字可能文字と C-j・C-l だけ。DEL・TAB も DDSKK の
-     ;; コマンドに束縛されているが、アプリに渡す（crates/routing と同じ規則）。
-     (t (and (or (and (characterp event) (<= 32 event 126))
-                 (memq event '(?\C-j ?\C-l)))
-             (ddskk-engine--skk-command-p command))))))
+  "Return non-nil if DDSKK should process EVENT in the current state.
+Also select the IME's keymap for that state, for running EVENT."
+  (let* ((idle (ddskk-engine--idle-p))
+         (latin (eq (ddskk-engine--current-mode) 'latin)))
+    (ddskk-bridge-keys-select (cond ((not idle) 'henkan) (latin 'latin) (t 'japanese)))
+    (let ((command (key-binding (vector event) t)))
+      (cond
+       ((not idle)
+        (or (ddskk-engine--skk-command-p command)
+            (memq command ddskk-engine-composing-commands)
+            (ddskk-engine--local-command-p event)))
+       (latin (ddskk-bridge-keys-command ddskk-bridge-latin-mode-map event))
+       ;; 未確定がなければ、印字可能文字と、IME の keymap のキーだけ。DEL・TAB も
+       ;; DDSKK のコマンドに束縛されているが、アプリに渡す（crates/routing と
+       ;; 同じ規則）。
+       (t (or (ddskk-bridge-keys-command ddskk-bridge-j-mode-map event)
+              (and (characterp event) (<= 32 event 126)
+                   (ddskk-engine--skk-command-p command))))))))
 
 (defun ddskk-engine-key (context-id event)
   "Process the Emacs input EVENT in CONTEXT-ID.
@@ -776,10 +794,12 @@ Return a plist:
     (ddskk-engine-focus context-id t))
   (let ((session (ddskk-engine--buffer context-id)))
     (ddskk-engine--with-session context-id
-      (when (and (eq event 'escape)
-                 (or ddskk-engine--registrations ddskk-engine--list
-                     (not (ddskk-engine--idle-p))))
-        ;; 何か入力中なら ESC は C-g（AutoHotkey で C-g を ESC にしていても使える）。
+      (when (and (or ddskk-engine--registrations ddskk-engine--list
+                     (not (ddskk-engine--idle-p)))
+                 (eq (ddskk-bridge-keys-command ddskk-bridge-henkan-map event)
+                     'keyboard-quit))
+        ;; 何か入力中なら、取消のキー（既定では ESC）は C-g として扱う。
+        ;; 候補一覧・辞書登録・確認は C-g を見ている。
         (setq event ?\C-g))
       (cond
        (ddskk-engine--registrations
@@ -790,12 +810,12 @@ Return a plist:
               (let ((commit (ddskk-engine--take-commit)))
                 (setq ddskk-engine-mode (ddskk-engine--current-mode))
                 (ddskk-engine--result t commit error-kind))))))
-       ((and ddskk-engine--list
-             (or (null event) (ddskk-engine--motion event)))
+       ((and ddskk-engine--list (ddskk-engine--ignored-in-list-p event))
         (ddskk-engine--result t ""))
        ((and (not ddskk-engine--list)
              (not (ddskk-engine--idle-p))
-             (ddskk-engine--motion event))
+             (ddskk-engine--motion event)
+             (not (ddskk-bridge-keys-command ddskk-bridge-henkan-map event)))
         (ddskk-engine--composition-motion (ddskk-engine--motion event))
         (ddskk-engine--result t ""))
        ((not (or ddskk-engine--list

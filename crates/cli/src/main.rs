@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use ddskk_bridge_ipc_client::{Client, discovery};
 use ddskk_bridge_protocol::{
-    CandidateList, Effect, KeyEvent, NamedKey, Registration, RequestBody, Response,
+    CandidateList, Effect, KeyEvent, Modifier, NamedKey, Registration, RequestBody, Response,
 };
 use ddskk_bridge_routing::{Action, Connection, Event, State, update};
 
@@ -106,23 +106,10 @@ fn parse_keys(notation: &str) -> Result<Vec<(String, KeyEvent)>, String> {
         };
         if let Some(named) = named {
             keys.push((word.to_owned(), KeyEvent::named(named)));
-        } else if let Some(vk) = match word {
-            // Keys DDSKK does not use, sent as Windows sends them.
-            "<up>" => Some("vk26"),
-            "<down>" => Some("vk28"),
-            _ => None,
-        } {
-            let mut key = KeyEvent::named(NamedKey::Escape);
-            key.symbol = Some(vk.into());
+        } else if let Some(key) = parse_symbol(word) {
             keys.push((word.to_owned(), key));
-        } else if let Some(letter) = word.strip_prefix("C-") {
-            let mut chars = letter.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c), None) if c.is_ascii_alphabetic() => {
-                    keys.push((word.to_owned(), KeyEvent::ctrl(c)))
-                }
-                _ => return Err(format!("unsupported key {word}")),
-            }
+        } else if word.starts_with("C-") || word.starts_with("S-") {
+            return Err(format!("unsupported key {word}"));
         } else {
             for c in word.chars() {
                 keys.push((c.to_string(), KeyEvent::text(c)));
@@ -130,6 +117,37 @@ fn parse_keys(notation: &str) -> Result<Vec<(String, KeyEvent)>, String> {
         }
     }
     Ok(keys)
+}
+
+/// A key with modifiers or a name, in Emacs's notation: `C-j`, `S-SPC`,
+/// `C-;`, `<f13>`, `S-<left>`...
+fn parse_symbol(word: &str) -> Option<KeyEvent> {
+    let mut modifiers = Vec::new();
+    let mut base = word;
+    while base.len() > 2 {
+        let modifier = match &base.as_bytes()[..2] {
+            b"C-" => Modifier::Ctrl,
+            b"S-" => Modifier::Shift,
+            _ => break,
+        };
+        modifiers.push(modifier);
+        base = &base[2..];
+    }
+    if let Some(name) = base.strip_prefix('<').and_then(|b| b.strip_suffix('>')) {
+        return Some(KeyEvent::symbol(name, modifiers));
+    }
+    if modifiers.is_empty() {
+        return None;
+    }
+    let symbol = match base {
+        "SPC" => "space",
+        "RET" => "return",
+        "TAB" => "tab",
+        "DEL" => "backspace",
+        _ if base.len() == 1 => base,
+        _ => return None,
+    };
+    Some(KeyEvent::symbol(&symbol.to_ascii_lowercase(), modifiers))
 }
 
 fn random_token() -> Result<String, String> {
@@ -412,6 +430,9 @@ fn run(options: Options) -> Result<(), String> {
         },
     ] {
         let response = session.client.call(body).map_err(|e| e.to_string())?;
+        if let Some(keys) = response.frontend.as_ref().and_then(|f| f.keys.clone()) {
+            session.state.keys = keys;
+        }
         session.handle(Event::ControlReply {
             context: CONTEXT.into(),
             response,

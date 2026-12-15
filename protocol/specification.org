@@ -21,6 +21,7 @@ AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続�
   =start= のときだけ起動し、トークンで =hello= を済ませて =ready= を返す。=probe= で Emacs がなければ =none= を返して切断する。
 - =ready= の後は上のとおりの JSON Lines。launcher は要求1行を Emacs へ、応答1行をクライアントへ中継する。
   クライアントは =hello= を送らない。
+- 最初の1行が =keys= なら、launcher は保存してある「受け取るキー」（frontend の keys と同じ JSON）を1行で、なければ =none= を返して切断する。Emacs は起動しない。DLL は Emacs が動いていないときのキーに使う。
 - 最初の1行は、=start= / =probe= の代わりに IME のメニューのコマンドでもよい（下）。
 - クライアントは SECURITY_IDENTIFICATION で開く（launcher はクライアントになりすませない）。
 - launcher は従来どおり %LOCALAPPDATA%\ddskk-bridge\server.json（ポート・トークン・pid）も書く（テスト・ツール用）。
@@ -39,7 +40,7 @@ launcher はすぐに =done= を返し、その後でユーザー本人として
 | =merge= | ファイル選択ダイアログで辞書を選ばせ、=merge_jisyo= で個人辞書に取り込み、結果をメッセージボックスで出す |
 | =version= | launcher の版と hello の =server=（Emacs・DDSKK の版）をメッセージボックスで出す |
 関連付けのないファイル（拡張子のない =init=、Emacs がないときの =.el=）はメモ帳で開く。
-失敗は launcher のログに書き、メッセージボックスでも出す。=start= / =probe= / これら以外の行には何も返さずに切断する。
+失敗は launcher のログに書き、メッセージボックスでも出す。=start= / =probe= / =keys= / これら以外の行には何も返さずに切断する。
 
 *** ログ
 launcher は Emacs を起動するたびに %LOCALAPPDATA%\ddskk-bridge\emacs.log を作り直す（前のものは emacs.log.old）。
@@ -78,7 +79,7 @@ shutdown も token を要る（AppContainer のアプリが Emacs を止める�
 launcher に =restart= を頼む）。応答は ="ok":true= だけで、その約 0.2 秒後に Emacs が終わる。
 
 config も token を要る（利用者のファイルのパスを含むため）。DDSKK がまだなら起動して個人設定を読む。応答は
-="config":{"errors":["~/.ddskk-bridge/user/init.el:4: …"]}=。問題がなければ errors は空。読み込みの途中で
+="config":{"errors":["~/.ddskk-bridge/user/init.el:4: …"]}=。問題がなければ errors は空。frontend と同じ keys も入り、launcher が保存して Emacs が動いていないときに使う（パイプの要求 keys）。読み込みの途中で
 エラーが起きたときは、その手前までの設定で動いている。値がおかしくて DDSKK が起動できなかったときは、
 個人設定なしで動いている。
 
@@ -90,11 +91,14 @@ key の generation が現在の世代と違えば =stale_generation= で拒否�
 {"text":"K"}                                  // Ctrl/Alt なしの印字可能文字（Shift 適用済み）
 {"symbol":"j","modifiers":["ctrl"]}           // C-j
 {"symbol":"return"}                           // return backspace space tab escape
-                                              // left right home end delete
-{"symbol":"vk26"}                             // そのほかのキー（Windows の仮想キー）
+                                              // left right up down home end pageup pagedown
+                                              // insert delete henkan muhenkan f1〜f24
+{"symbol":"space","modifiers":["shift"]}      // S-SPC
+{"symbol":"+","modifiers":["ctrl"]}           // C-+（記号は Shift 適用済み。英字だけ小文字 + shift）
+{"symbol":"vkad"}                             // そのほかのキー（Windows の仮想キー）
 {"kind":"up","symbol":"return"}               // 解放。常に handled=false
 #+end_src
-modifiers は ctrl / shift / alt。repeat は将来用。Emacs のイベントにならないキー（vkXX、Shift+矢印など）も送ってよい。エンジンは、変換中なら何もせず飲み込む。
+modifiers は ctrl / shift / alt。repeat は将来用。Emacs のイベントにならないキー（vkXX）も送ってよい。エンジンは、変換中なら何もせず飲み込む。
 
 * 応答
 成功: ="ok": true=。キー系（open/key/focus/reset）の応答は次を持つ。
@@ -111,6 +115,11 @@ modifiers は ctrl / shift / alt。repeat は将来用。Emacs のイベント�
 frontend は個人設定（~/.ddskk-bridge/user/init.el）の変数から作る。値のない項目は既定値を使う。
 - =panel_font= 候補一覧・辞書登録のフォント名（ddskk-bridge-panel-font）。既定は Windows のメッセージ用フォント
 - =panel_font_percent= 文字の大きさ。Windows のメッセージ用フォントに対する百分率（ddskk-bridge-panel-font-percent）。50〜400、既定 150
+- =keys= IME が受け取るキー（ddskk-bridge-latin-mode-map などの keymap から作る）。例: ={"start":[{"symbol":"henkan"}],"latin":[{"symbol":"henkan"}],"japanese":[{"symbol":"muhenkan"}],"henkan":[{"symbol":"escape"}]}=。キーの書き方は要求の key と同じ。ない項目は既定値
+  - =latin= ASCII で受け取る。既定は C-j と C-l
+  - =start= そのうち、Emacs がないときに起動するもの。既定は C-j
+  - =japanese= 日本語で未確定がないとき、印字可能文字と SPC のほかに受け取る。既定は C-j と C-l
+  - =henkan= 変換中に独自の意味があるもの。変換中はどのキーも送るが、henkan・muhenkan だけはここにあるときに限る。既定は ESC
 
 effects:
 - ={"type":"commit","text":"漢字"}= 文書に挿入する
@@ -123,8 +132,8 @@ effects:
 
 commit は常に preedit より前に来る（1キーで確定と次の未確定が同時に起きる）。辞書登録、候補一覧の effect はその後に来る。
 
-composing の間、フロントエンドは修飾キー単独以外のすべてのキーを送る。エンジンは:
-- ESC を C-g として扱う（何もないときの ESC は handled=false）。
+composing の間、フロントエンドは修飾キー単独以外のすべてのキーを送る（henkan・muhenkan は keys.henkan にあるときだけ）。エンジンは:
+- ddskk-bridge-henkan-map で keyboard-quit に割り当てたキー（既定は ESC）を C-g として扱う（何もないときの ESC は handled=false）。
 - ▽の読みの中では left/right/home/end/delete（と C-b/C-f/C-a/C-e/C-d）で DDSKK と同じに移動・削除する。カーソルは読みの外へは出ない（home・end は読みの先頭・末尾）。
 - ▼での移動、DDSKK の使わないキー（上下矢印、Ctrl+Z など）は何もしない（handled=true）。候補一覧でも同じ。
 - handled=false で effects に確定があれば、それを適用してからアプリにキーを渡す（いまのエンジンは変換中にこれを返さない）。

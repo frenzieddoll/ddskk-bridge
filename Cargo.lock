@@ -35,6 +35,7 @@ dependencies = [
  "ddskk-bridge-ipc-client",
  "ddskk-bridge-protocol",
  "getrandom",
+ "serde_json",
  "windows",
 ]
 

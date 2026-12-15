@@ -27,10 +27,13 @@ check() {
 
 # ケースは TSF のテスト（tests\run-tsf-test.ps1）と共通。
 tab=$(printf '\t')
-while IFS="$tab" read -r keys expected; do
-  case $keys in ''|'#'*) continue ;; esac
-  check "$keys" "$expected"
-done < "$root/tests/fixtures/e2e-cases.txt"
+check_cases() {
+  while IFS="$tab" read -r keys expected; do
+    case $keys in ''|'#'*) continue ;; esac
+    check "$keys" "$expected"
+  done < "$root/tests/fixtures/$1"
+}
+check_cases e2e-cases.txt
 # routing（Rust の予測）とエンジンの判断が全キーで一致すること。
 check_routing() {
   if HOME=$home "$cli" --lisp-dir "$root/lisp" --check-routing "$1" >"$home/out" 2>&1; then
@@ -40,8 +43,17 @@ check_routing() {
     failures=$((failures + 1))
   fi
 }
-while IFS= read -r keys; do
-  [ -n "$keys" ] && check_routing "$keys"
-done < "$root/tests/fixtures/routing-sequences.txt"
+check_routings() {
+  while IFS= read -r keys; do
+    [ -n "$keys" ] && check_routing "$keys"
+  done < "$root/tests/fixtures/$1"
+  return 0
+}
+check_routings routing-sequences.txt
+
+# IME が受け取るキーを個人設定で変えた場合。
+cat "$root/tests/fixtures/keys-init.el" >> "$home/.ddskk-bridge/user/init.el"
+check_cases keys-cases.txt
+check_routings keys-routing-sequences.txt
 
 [ "$failures" -eq 0 ]

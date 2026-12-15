@@ -15,6 +15,9 @@
 //! (see [`command`]): the launcher answers [`DONE`] at once and then does
 //! the work itself, as the user (restarting Emacs, opening files,
 //! dialogs), which an application in an AppContainer could not do.
+//!
+//! Or it is [`KEYS`]: the launcher answers with the keys to take while
+//! Emacs is not running (one line of JSON), or [`NONE`].
 
 use std::io::{self, Read, Write};
 use std::time::Duration;
@@ -38,6 +41,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{HSTRING, PWSTR};
 
+use ddskk_bridge_protocol::{MAX_LINE_BYTES, TakenKeys};
+
 use crate::{Client, Error, Result, Transport};
 
 /// Client to launcher: start Emacs if needed.
@@ -49,6 +54,8 @@ pub const READY: &str = "ready";
 /// Launcher to client: no Emacs (after `probe`).
 pub const NONE: &str = "none";
 
+/// Client to launcher: which keys to take while there is no Emacs?
+pub const KEYS: &str = "keys";
 /// Client to launcher (menu): save the dictionary, restart Emacs.
 pub const RESTART: &str = "restart";
 /// Client to launcher (menu): open the settings file (init.el) in an
@@ -130,7 +137,7 @@ pub fn command(name: &str, command: &str, deadline: Duration) -> io::Result<()> 
     };
     stream.set_timeout(deadline)?;
     stream.write_all(format!("{command}\n").as_bytes())?;
-    let answer = read_answer(&mut stream)?;
+    let answer = read_answer(&mut stream, ANSWER_MAX)?;
     if answer == DONE {
         Ok(())
     } else {
@@ -138,12 +145,31 @@ pub fn command(name: &str, command: &str, deadline: Duration) -> io::Result<()> 
     }
 }
 
-/// The launcher's one-line answer, read byte by byte so that nothing
-/// after it is consumed.
-fn read_answer(stream: &mut PipeStream) -> io::Result<String> {
+/// The keys to take while Emacs is not running, which the launcher at
+/// `name` keeps from the last one. `Ok(None)`: it has none, or is an older
+/// launcher (it hangs up on a request it does not know).
+pub fn saved_keys(name: &str, deadline: Duration) -> io::Result<Option<TakenKeys>> {
+    let Some(mut stream) = PipeStream::open(name)? else {
+        return Err(io::Error::from(io::ErrorKind::NotFound));
+    };
+    stream.set_timeout(deadline)?;
+    stream.write_all(format!("{KEYS}\n").as_bytes())?;
+    match read_answer(&mut stream, MAX_LINE_BYTES) {
+        Ok(answer) => Ok(serde_json::from_str(&answer).ok()),
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Longest of the launcher's fixed answers, with room to spare.
+const ANSWER_MAX: usize = 64;
+
+/// The launcher's one-line answer (at most `max` bytes), read byte by
+/// byte so that nothing after it is consumed.
+fn read_answer(stream: &mut PipeStream, max: usize) -> io::Result<String> {
     let mut answer = Vec::new();
     let mut byte = [0u8];
-    while answer.len() < 64 {
+    while answer.len() < max {
         match stream.read(&mut byte)? {
             0 => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
             _ if byte[0] == b'\n' => break,
@@ -165,7 +191,7 @@ pub fn connect(name: &str, start: bool, deadline: Duration) -> Result<Option<Cli
     stream
         .write_all(format!("{request}\n").as_bytes())
         .map_err(crate::io_error)?;
-    let answer = match read_answer(&mut stream) {
+    let answer = match read_answer(&mut stream, ANSWER_MAX) {
         Ok(answer) => answer,
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Err(Error::Closed),
         Err(e) => return Err(crate::io_error(e)),

@@ -1,0 +1,4 @@
+# keys-init.el の設定での、キーの列と結果（形式は e2e-cases.txt と同じ）。
+<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	document: "かka漢字"  preedit: ""
+C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	document: "カabc"  preedit: ""
+C-j ka	document: "ka"  preedit: ""

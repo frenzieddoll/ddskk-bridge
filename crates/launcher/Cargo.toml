@@ -11,6 +11,7 @@ name = "ddskk-bridge-server"
 path = "src/main.rs"
 
 [dependencies]
+serde_json.workspace = true
 ddskk-bridge-ipc-client.workspace = true
 ddskk-bridge-protocol.workspace = true
 getrandom.workspace = true
