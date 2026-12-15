@@ -59,6 +59,39 @@ DDSKK advises or remaps these to commit or cancel the conversion.")
 (define-error 'ddskk-engine-register
               "DDSKK started a dictionary registration")
 
+;;;; Running a key
+;;
+;; `execute-kbd-macro' は呼ぶたびに新しいコマンドループを始めるので、直前の
+;; コマンド（`last-command'）が伝わらない。DDSKK は補完を続けるか（TAB・. ・,）を
+;; これで決めるので、前のキーのコマンドをバッファごとに覚えておき、渡す。
+;; 未確定がないときは渡さない: DDSKK は確定の直後のキーで確定した文字を
+;; 書き換えることがある（`skk-undo-kakutei'）が、その文字はもうバッファにない。
+
+(defvar-local ddskk-engine--last-command nil
+  "The command the last key ran in this buffer, or nil.")
+
+(defvar ddskk-engine--pending-last-command nil
+  "The value to give `last-command' before the next command.")
+
+(defun ddskk-engine--set-last-command ()
+  "Give `last-command' its value of the key before, once."
+  (when ddskk-engine--pending-last-command
+    (setq last-command ddskk-engine--pending-last-command
+          ddskk-engine--pending-last-command nil)))
+
+(defun ddskk-engine--execute (event)
+  "Run the command of EVENT in the current buffer, as the next key typed."
+  (let ((buffer (current-buffer))
+        (ddskk-engine--pending-last-command
+         (and (not (ddskk-engine--idle-p)) ddskk-engine--last-command)))
+    ;; 途中で抜けたとき（候補一覧・辞書登録に入るなど）は引き継がない。
+    (setq ddskk-engine--last-command nil)
+    (add-hook 'pre-command-hook #'ddskk-engine--set-last-command -100 t)
+    (execute-kbd-macro (vector event))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (setq ddskk-engine--last-command last-command)))))
+
 ;;;; Interaction guard
 
 (defun ddskk-engine--macro-exhausted-p ()
@@ -187,12 +220,27 @@ Call ORIG with ARGS otherwise."
                  (length (ddskk-engine--list-keys)))
               skk-henkan-list)))
 
+(defun ddskk-engine--decorated (word)
+  "Return candidate WORD as `skk-treat-candidate-appearance-function' shows it.
+Without its annotation and, as the IME shows plain text, its faces.
+Return nil if the function is not set or fails."
+  (when (skk-check-treat-candidate-appearance-function)
+    (condition-case nil
+        (let ((value (save-match-data
+                       (skk-treat-candidate-appearance (copy-sequence word) 'list))))
+          ;; 返り値は「候補（注釈つきでもよい）」か (候補 . 注釈)。
+          (if (consp value)
+              (car value)
+            (car (skk-treat-strip-note-from-word value))))
+      (error nil))))
+
 (defun ddskk-engine--candidate-text (candidate)
   "Return CANDIDATE from `skk-henkan-list' as shown in the list.
 A Lisp candidate such as (skk-current-date) is shown evaluated, as
 DDSKK's own list does; if evaluating fails, it is shown as written."
   (let* ((word (if (consp candidate) (cdr candidate) candidate))
-         (text (car (skk-treat-strip-note-from-word word))))
+         (text (or (ddskk-engine--decorated word)
+                   (car (skk-treat-strip-note-from-word word)))))
     (condition-case nil
         (substring-no-properties (skk-eval-string text))
       (error text))))
@@ -209,6 +257,23 @@ DDSKK's own list does; if evaluating fails, it is shown as written."
                             (ddskk-engine--list-start page)
                             (length items)))
             :more (and skk-current-search-prog-list t)))))
+
+(defvar ddskk-engine--registration-forced nil
+  "Non-nil while a key asks for a registration though candidates are left.")
+
+(defvar ddskk-engine--force-registration nil
+  "Non-nil to have `skk-henkan' register a word though candidates are left.")
+
+(defun ddskk-engine--no-candidate (orig &rest args)
+  "Return nil once for a forced registration, or call ORIG with ARGS.
+`skk-henkan' enters the dictionary registration when there is no
+candidate.  Only once: after an empty registration it shows the list
+again."
+  (if ddskk-engine--force-registration
+      (setq ddskk-engine--force-registration nil)
+    (apply orig args)))
+
+(advice-add 'skk-henkan-1 :around #'ddskk-engine--no-candidate)
 
 (defun ddskk-engine--leave-list (count)
   "Leave the candidate list as DDSKK does, with `skk-henkan-count' COUNT.
@@ -254,6 +319,18 @@ Return nil, or an error kind for the result."
           (setq skk-henkan-count (+ start (length items)))
           (skk-henkan)))
       nil)
+     ((eq char skk-force-registration-mode-char)
+      ;; 候補が残っていても辞書登録に入る。DDSKK は skk-henkan-count を START に
+      ;; するので、登録した語の代わりに START の候補を個人辞書に覚える（登録した
+      ;; 語が残らない）。候補が尽きたときと同じく、最後の候補の次を指させる。
+      (let ((start (ddskk-engine--list-start page)))
+        (setq ddskk-engine--list nil)
+        (setq skk-exit-show-candidates (cons page start))
+        (setq skk-henkan-count (length skk-henkan-list))
+        (let ((ddskk-engine--force-registration t)
+              (ddskk-engine--registration-forced t))
+          (skk-henkan)))
+      nil)
      ((skk-key-binding-member key '(skk-previous-candidate
                                     skk-delete-backward-char
                                     skk-undo)
@@ -288,7 +365,7 @@ Return nil, or an error kind for the result."
   "Registration and question levels, innermost first.
 Each is a plist: :buffer where the answer is typed, :requester the
 buffer whose command asked for it, and either :key, the reading being
-registered, or :question, the prompt of DDSKK's `yes-or-no-p' with
+registered (with :forced if candidates were left), or :question, the prompt of DDSKK's `yes-or-no-p' with
 :event, the key whose command asked it.")
 
 (defvar ddskk-engine--answer nil
@@ -350,7 +427,8 @@ The asking key runs again in the requesting buffer and gets ANSWER."
                       (cl-incf ddskk-engine--registration-counter))))
         (key (replace-regexp-in-string
               "\\`\\[*辞書登録\\]* \\|: \\'" "" prompt)))
-    (push (list :buffer buf :requester (current-buffer) :key key)
+    (push (list :buffer buf :requester (current-buffer) :key key
+                :forced ddskk-engine--registration-forced)
           ddskk-engine--registrations)
     (with-current-buffer buf
       (setq buffer-undo-list t)
@@ -437,7 +515,7 @@ Return nil, or an error kind for the result."
                                                (let ((ddskk-engine--key-event event))
                                                  (if ddskk-engine--list
                                                      (ddskk-engine--list-key event)
-                                                   (execute-kbd-macro (vector event))
+                                                   (ddskk-engine--execute event)
                                                    nil))))))
           (when (eq error-kind 'interaction-unsupported)
             (ddskk-engine--cancel))
@@ -451,7 +529,8 @@ DDSKK continues the conversion in the requesting buffer."
     (kill-buffer (plist-get level :buffer))
     (when (buffer-live-p requester)
       (ddskk-engine--in-buffer requester
-        (let ((ddskk-engine--registered-word word))
+        (let ((ddskk-engine--registered-word word)
+              (ddskk-engine--force-registration (plist-get level :forced)))
           (ddskk-engine--run #'skk-henkan))))))
 
 (defun ddskk-engine--run (function)
@@ -489,6 +568,7 @@ and the keys Windows sends for them (AutoHotkey) mean the same."
 (defun ddskk-engine--composition-motion (motion)
   "Do MOTION inside the ▽ reading of the current buffer, if possible.
 The cursor never leaves the reading; elsewhere MOTION does nothing."
+  (setq ddskk-engine--last-command nil)
   (when (and (eq skk-henkan-mode 'on)
              (string-empty-p (ddskk-engine--prefix))
              (markerp skk-henkan-start-point))
@@ -502,6 +582,7 @@ The cursor never leaves the reading; elsewhere MOTION does nothing."
 
 (defun ddskk-engine--field-motion (motion)
   "Do MOTION in an input field (the whole buffer)."
+  (setq ddskk-engine--last-command nil)
   (pcase motion
     ('left (unless (bobp) (backward-char)))
     ('right (unless (eobp) (forward-char)))
@@ -829,7 +910,7 @@ Return a plist:
                              (let ((ddskk-engine--key-event event))
                                (if ddskk-engine--list
                                    (ddskk-engine--list-key event)
-                                 (execute-kbd-macro (vector event))
+                                 (ddskk-engine--execute event)
                                  nil)))))
               (commit ""))
           (if (eq error-kind 'interaction-unsupported)

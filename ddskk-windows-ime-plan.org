@@ -678,7 +678,8 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 | メッセージを IME に送る | DDSKK のエラー・案内（日本語のメッセージも）、設定のエラー | 小 |
 | 一般のミニバッファ（read-string・completing-read・read-event） | 文字コード入力（\）、部首での検索、メニューでの選択 | 大 |
 | 未確定の装飾 | 動的補完（skk-dcomp）の補完部分を薄く出す、▼の候補の強調、下線 | 中 |
-| 受け取るキーの設定（Phase 8） | ■からの半角カナ（C-q）、補完しながら変換（M-SPC の代わりのキー） | Phase 8 |
+| 受け取るキーの設定（Phase 8） | 補完しながら変換（M-SPC の代わりのキー。skk-start-henkan-with-completion-char を変えるだけで使える） | 済み |
+| 半角カナのモード（エンジン・プロトコル・タスクバーの表示に足す） | ■からの半角カナ（C-q） | 小 |
 | アプリの文書を読む・書き換える | 直前の確定の取り消し（skk-undo-kakutei）、再変換、異体字への変換、選択範囲のかな・カナ変換 | 大 |
 | 追加の辞書を setup.exe に入れる | skk-get で取れる辞書（人名・地名・郵便番号など）を通信なしで使う | 小 |
 
@@ -694,8 +695,13 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - 学習・統計（skk-study・skk-keep-record）: 2026-12-13 に「終了時にしか保存されないので使わない」と決めたが、今は「Emacs を再起動」が正常終了するので、個人辞書と同じく定期的に保存すれば残せる見込み。skk-study は使えるようにする（2026-12-15決定）。使うかどうかは DDSKK と同じく、個人設定で (require 'skk-study) して決める。
 
 *** 作業（上から順に）
-- [ ] 機能確認で「未確認」だった項目を確かめる（強制的な辞書登録、部首検索、skk-number-style、確定辞書、skk-study、CDB 辞書、skkserv、候補の装飾、かな入力など）。「未確定」の skk-auto-okuri-process・skk-jisyo-fix-order は Emacs の DDSKK と比べて、Bridge の不具合かどうかを決める。
-- [ ] 確かめた機能を ERT・CLI のテストにし、一覧を利用者向けの「使える DDSKK の機能」にまとめる。
+- [X] 機能確認で「未確認」だった項目を確かめる（強制的な辞書登録、部首検索、skk-number-style、確定辞書、skk-study、CDB 辞書、skkserv、候補の装飾、かな入力など。2026-12-15。結果は ddskk-feature-check.org。通信を使う Google CGI API は対象外なので試していない）。「未確定」だった skk-auto-okuri-process・skk-jisyo-fix-order は、どちらも Emacs の DDSKK と同じ動きで、Bridge の不具合ではなかった。
+  - Bridge の不足が 2 つ見つかり、エンジンを直した（下の補完の続きと合わせて、2026-12-15 に手での確認、実機の TSF テスト（x64・x86・AppContainer）、ベンチを済ませた。SendInput → 再描画の p50 は EDIT 2.67 ms、RichEdit 4.61 ms で、遅くなっていない）: 候補一覧の . （強制的な辞書登録）が無視されていた。候補の装飾の関数（skk-treat-candidate-appearance-function）が一覧では呼ばれなかった。
+  - . での登録は、DDSKK では登録した語が個人辞書に残らない（一覧の先頭の候補を覚える）。Bridge では残るようにした。
+  - 下の作業に足りない経路として残るもの: 部首検索（ミニバッファ）、動的補完の複数表示（装飾と動的補完）、skk-study の保存、確定辞書などで確定した直後の x（確定の取り消し。skk-undo-kakutei と同じ経路）。
+  - かな入力・親指シフトは、DDSKK の nicola フォルダーの Lisp を同梱しないと使えない。同梱する（2026-12-15決定。下の作業の最後）。
+- [X] 確かめた機能を ERT・CLI のテストにし、一覧を利用者向けの「使える DDSKK の機能」にまとめる（2026-12-15。ddskk-features.org。テストは tests/fixtures/features-cases.txt で、機能ごとに個人設定と個人辞書を作り直す。CDB・辞書サーバー・総画数は ERT）。
+  - テストを書いていて、読みの補完の続き（TAB・. ・,）が効かないことが分かり、直した。1 キーずつ別のコマンドループで動かすので、DDSKK が見る last-command が途切れていた。未確定がある間だけ引き継ぐ（確定直後の x は、確定した文字がバッファにないので引き継がない）。
 - [ ] メッセージの表示（Phase 8 の設定のエラー表示と同じ経路）。
 - [ ] 注釈の表示。
 - [ ] 未確定の装飾と動的補完。
@@ -704,6 +710,8 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - [ ] ミニバッファの試作と、文字コード入力・部首検索。
 - [ ] skk-study の保存。
 - [ ] skk-undo-kakutei の試作、その後に再変換の判断。
+- [ ] 半角カナのモード。キー（C-q など）を割り当てても、エンジンのモードにないので ASCII 入力として扱われる（2026-12-15 に確認）。
+- [ ] かな入力・親指シフト: DDSKK の nicola フォルダーの Lisp を同梱し、IME で動くか確かめる（キーの扱い、同時打鍵の待ち時間）。
 終了条件: 機能確認の各項目が「使える」か「IME では使えない理由が書いてある」のどちらかになり、使えるものはテストで守られている。
 
 対象外: 通信を使う機能（skk-get、skk-search-web、Wikipedia などの注釈）、Emacs のバッファや画面そのものを扱う機能（isearch、VIP、picture-mode、オートフィル、モードライン、カーソル色）と、固定した DDSKK に含まれないもの（skk-tutcode、skk-mazegaki）。
