@@ -240,6 +240,42 @@ after all commits and pass-through keys."
       (should (plist-get last :hide-registration))
       (should (equal (plist-get (plist-get last :candidates) :items) '("カンジ"))))))
 
+(ert-deftest ddskk-engine-candidate-list-forced-registration ()
+  ;; 一覧で . を押すと、候補が残っていても DDSKK と同じく辞書登録に入る。
+  (let* ((c (ddskk-engine-test--fresh-context))
+         (last (cadr (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " .") c))))
+    (should (equal (plist-get (plist-get last :registration) :prompt) "[辞書登録] かんじ: "))
+    (should (plist-get last :hide-candidates))
+    ;; 空の登録と C-g では、見ていたページに戻る。一覧はそのまま使える。
+    (dolist (key '("RET" ". C-g"))
+      (setq last (cadr (ddskk-engine-test--run key c)))
+      (should (plist-get last :hide-registration))
+      (should (equal (car (plist-get (plist-get last :candidates) :items)) "寛治")))
+    ;; 登録した語で確定し、次からその語が先頭に来る。
+    (should (equal (car (ddskk-engine-test--run ". tesuto RET" c)) "てすと"))
+    (should (equal (plist-get (cadr (ddskk-engine-test--run "Kanji SPC" c)) :preedit)
+                   "▼てすと"))))
+
+(ert-deftest ddskk-engine-candidate-list-decorated ()
+  ;; 候補の装飾の関数は、一覧では LISTING-P を non-nil にして呼ぶ。
+  (dolist (f (list (lambda (c listing) (concat (if listing "L" "I") c))
+                   (lambda (c _) (cons (concat "L" (car (split-string c ";"))) ";注"))
+                   (lambda (c _) (cons (concat "L" (car (split-string c ";"))) '("≒" . "注")))))
+    (let ((skk-treat-candidate-appearance-function f))
+      (should (equal (ddskk-engine--candidate-text "漢字;注釈") "L漢字"))
+      (should (equal (ddskk-engine--candidate-text '("#1" . "1")) "L1"))))
+  ;; 関数が失敗したら装飾しない。確定する文字には付かない。
+  (let ((skk-treat-candidate-appearance-function (lambda (&rest _) (error "x"))))
+    (should (equal (ddskk-engine--candidate-text "漢字;注釈") "漢字")))
+  (let ((skk-treat-candidate-appearance-function
+         (lambda (c listing) (if listing (concat "L" c) c))))
+    (pcase-let ((`(,text ,_ ,results)
+                 (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " d"))))
+      (should (equal text "完爾"))
+      (should (cl-some (lambda (r)
+                         (equal (car (plist-get (plist-get r :candidates) :items)) "L寛治"))
+                       results)))))
+
 (ert-deftest ddskk-engine-candidate-list-cancelled-by-focus ()
   (let ((c (ddskk-engine-test--fresh-context)))
     (ddskk-engine-test--run ddskk-engine-test--list-keys c)

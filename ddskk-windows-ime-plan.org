@@ -694,7 +694,11 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - 学習・統計（skk-study・skk-keep-record）: 2026-12-13 に「終了時にしか保存されないので使わない」と決めたが、今は「Emacs を再起動」が正常終了するので、個人辞書と同じく定期的に保存すれば残せる見込み。skk-study は使えるようにする（2026-12-15決定）。使うかどうかは DDSKK と同じく、個人設定で (require 'skk-study) して決める。
 
 *** 作業（上から順に）
-- [ ] 機能確認で「未確認」だった項目を確かめる（強制的な辞書登録、部首検索、skk-number-style、確定辞書、skk-study、CDB 辞書、skkserv、候補の装飾、かな入力など）。「未確定」の skk-auto-okuri-process・skk-jisyo-fix-order は Emacs の DDSKK と比べて、Bridge の不具合かどうかを決める。
+- [X] 機能確認で「未確認」だった項目を確かめる（強制的な辞書登録、部首検索、skk-number-style、確定辞書、skk-study、CDB 辞書、skkserv、候補の装飾、かな入力など。2026-12-15。結果は ddskk-feature-check.org。通信を使う Google CGI API は対象外なので試していない）。「未確定」だった skk-auto-okuri-process・skk-jisyo-fix-order は、どちらも Emacs の DDSKK と同じ動きで、Bridge の不具合ではなかった。
+  - Bridge の不足が 2 つ見つかり、エンジンを直した（実機の確認はまだ）: 候補一覧の . （強制的な辞書登録）が無視されていた。候補の装飾の関数（skk-treat-candidate-appearance-function）が一覧では呼ばれなかった。
+  - . での登録は、DDSKK では登録した語が個人辞書に残らない（一覧の先頭の候補を覚える）。Bridge では残るようにした。
+  - 下の作業に足りない経路として残るもの: 部首検索（ミニバッファ）、動的補完の複数表示（装飾と動的補完）、skk-study の保存、確定辞書などで確定した直後の x（確定の取り消し。skk-undo-kakutei と同じ経路）。
+  - かな入力・親指シフトは、DDSKK の nicola フォルダーの Lisp を同梱しないと使えない。同梱するかは未定。
 - [ ] 確かめた機能を ERT・CLI のテストにし、一覧を利用者向けの「使える DDSKK の機能」にまとめる。
 - [ ] メッセージの表示（Phase 8 の設定のエラー表示と同じ経路）。
 - [ ] 注釈の表示。

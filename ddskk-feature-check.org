@@ -14,6 +14,7 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
   - × IME の作り上、動かない見込み（Emacs のバッファの文字や画面を前提にした機能）
 - 結果: 2026-12-15 に確かめた結果。「使える / 一部使える / 使えない / 未確認 / 未確定」とメモ
   - 確かめ方: WSL の ddskk-cli、作者の init.el、SKK-JISYO.L と SKK-JISYO.lisp。設定を足した項目は、その設定を init.el の末尾に足した
+  - 「未確認」「未確定」だった項目も同じ日に確かめた。WSL の Emacs（-nw）で動かした本物の DDSKK に同じ設定で同じキーを打ち、結果を比べた
   - 「作り上。試していない」は、Emacs のバッファの確定済みの文字や画面を前提にした機能で、IME では使えないので試していないもの
 - v0.1.0 に同梱の Emacs には暦（lunar.el・solar.el）、calc、leim（ja-dic）が入っていない。v0.1.0 より後の版（2026-12-15 の develop 以降）には入っている
 - 同梱の Emacs は TLS の DLL を含まないので、https の通信はできない（2026-12-15 に確認）
@@ -26,7 +27,7 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 | ▼で前の候補                  | x                                      | CLI      | ◎      | 使える（▼で x → ▽かんじ） |
 | 候補一覧（5 回目の SPC から） | SPC ×5、ASDFJKL で選択、x でページ戻り | CLI/実機 | ◎      | 使える（ASDFJKL の一覧、x で前のページ） |
 | 辞書登録（入れ子も）         | 辞書にない語で SPC                     | CLI/実機 | ◎      | 使える（辞書登録の中で変換できる） |
-| 強制的に辞書登録へ           | 候補の途中で辞書登録に入る             | CLI      | ◎      | 未確認 |
+| 強制的に辞書登録へ           | 候補の途中で辞書登録に入る             | CLI      | ◎      | 使える（候補一覧で .。▼の 4 つ目までの . は、DDSKK と同じく確定して「。」を入れる。v0.1.0 では一覧の . が無視されていた。本物の DDSKK では登録した語が個人辞書に残らず一覧の先頭の候補を覚えるが、Bridge では登録した語が残る） |
 | 誤った登録の削除             | ▼で X（yes/no の確認）                 | CLI/実機 | ◎      | 使える（X で Really purge ...? (yes or no)、yes RET で削除） |
 | ▼での RET・BS の動き          | skk-egg-like-newline、skk-delete-implies-kakutei | CLI | ◎ | 使える（RET で確定、BS で確定して 1 字削除。お使いの設定どおり） |
 | 送りあり変換中の C-g         | skk-delete-okuri-when-quit             | CLI      | ○      | 使える（既定で ▽かく、skk-delete-okuri-when-quit t で ▽か） |
@@ -50,9 +51,9 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 | 機能                   | 操作・設定                                   | 確かめ方 | 見込み | 結果 |
 |------------------------+----------------------------------------------+----------+--------+------|
 | 読みの補完             | ▽で TAB、. と , で次・前                     | CLI      | ◎      | 使える（確定済みの語だけ対象。Kanji を確定後、Kan TAB → ▽かんじ） |
-| 補完しながら変換       | skk-start-henkan-with-completion-char（M-SPC） | CLI    | △      | 未確認（M-SPC は Windows ではウィンドウのメニューのキー） |
+| 補完しながら変換       | skk-start-henkan-with-completion-char（M-SPC） | CLI    | △      | 使える（既定の M-SPC は Windows のキーなので別のキーにする。例: (setq skk-start-henkan-with-completion-char ?\C-o) で Kasi C-o → 瑕疵担保） |
 | 動的補完               | skk-dcomp-activate（▽の後ろに補完を薄く出す） | CLI/実機 | △     | 一部使える（▽か の後ろに んじ が付くが、補完部分と区別できない表示になる） |
-| 動的補完の複数表示     | skk-dcomp-multiple-activate                  | 実機     | △      | 未確認（実機） |
+| 動的補完の複数表示     | skk-dcomp-multiple-activate                  | 実機     | △      | 使えない（補完の 1 つ目は▽に出るが、ほかの候補の一覧は出ない。確定・変換されるのは打った読みだけ） |
 
 * 4. 便利な変換（「便利な変換、その他の変換」）
 
@@ -60,12 +61,12 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 |--------------------------------+-----------------------------------------+----------+--------+------|
 | 単漢字変換（読み）             | Tan@ SPC（注釈に総画数・部首）          | CLI/実機 | ○      | 変換は使える（Tan@ SPC → 丹 → 亶）。総画数・部首の注釈は IME に出ない |
 | 単漢字変換（総画数）           | 4@ SPC など                             | CLI      | ○      | 使える（Q4@ SPC → 丏） |
-| 単漢字変換（部首）             | skk-tankan の部首検索                   | CLI      | △      | 未確認 |
+| 単漢字変換（部首）             | skk-tankan の部首検索                   | CLI      | △      | 使えない（Q@@ SPC の部首番号の入力欄がミニバッファで、IME に出ない。▽は取り消される） |
 | 候補の絞り込み（ヒント）       | Kandou;aida SPC（skk-hint）             | CLI      | ○      | 使える（(require 'skk-hint) で Kandou;aida SPC → 間道） |
 | 接頭辞・接尾辞                 | Cho> SPC、Kyou SPC >Ka SPC など         | CLI      | ◎      | 使える（Chou> SPC → 長、Kyou SPC >Ka SPC → 今日・化） |
 | 数値変換 #0〜#5・#8            | だい12かい、1234 → 千二百三十四・1,234 など | CLI  | ◎      | 使える（Dai12kai → 第１２回・第12回・第一二回、Q1234en → １２３４円・1234円） |
 | 数値再変換 #4                  | p125 など                               | CLI      | ◎      | 使える（P125 SPC → １２５） |
-| 数値の書式                     | skk-number-style                        | CLI      | ○      | 未確認（@ がお使いの設定で上書きされている） |
+| 数値の書式                     | skk-number-style                        | CLI      | ○      | 使える（skk-number-style 0・1・2 で 令和8年・令和８年・令和八年。S式の候補 (skk-current-date) で確認） |
 | アスキー文字を見出し語に       | /today、/now など                       | CLI      | ◎      | 使える（/today、/now） |
 | 今日の日付                     | @（skk-today）                          | CLI      | ◎      | 使える（S式の候補。Q3nitigo SPC → 2026年12月18日(金)）。@ はお使いの設定で @ を入れる |
 | プログラム実行変換             | S式の候補（評価結果、一覧でも評価）     | CLI/実機 | ◎      | 使える（S式の候補を評価。候補一覧でも評価して出す） |
@@ -94,7 +95,7 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 | 自動変換開始             | skk-auto-start-henkan（「を」「。」で自動変換） | CLI   | ○      | 使える（skk-auto-start-henkan t で Kanjiwo → ▼漢字を、Kanji. → ▼漢字。） |
 | 暗黙の確定のタイミング   | skk-kakutei-early                            | CLI      | ◎（設定済み） | 使える（お使いの設定 skk-kakutei-early t で Fuga SPC Piyo SPC → フガを確定して ▼ピヨ） |
 | 積極的な確定             | skk-kakutei-when-unique-candidate            | CLI      | ○      | 使える（候補が 1 つのときだけ。お使いの設定の skk-search-katakana はカタカナの候補を足すので、それを切ると Benkyou SPC → 勉強 で即確定） |
-| 確定辞書                 | skk-kakutei-jisyo（候補が 1 つなら即確定）    | CLI      | ○      | 未確認（確定辞書のファイルが要る） |
+| 確定辞書                 | skk-kakutei-jisyo（候補が 1 つなら即確定）    | CLI      | ○      | 一部使える（Zisyo SPC → 辞書 で即確定。直後の x でほかの候補に移る操作は、確定した文字を戻せないので使えない。x はそのまま入力になる） |
 
 * 7. 送り仮名（「送り仮名関連」）
 
@@ -102,7 +103,7 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 |--------------------------+-----------------------------------------+----------+--------+------|
 | 送り仮名の厳密なマッチ   | skk-henkan-okuri-strictly               | CLI      | ○      | 使える（skk-henkan-okuri-strictly t で KiNi → 登録へ。送り仮名が一致する候補だけ出る） |
 | 送り仮名の優先的なマッチ | skk-henkan-strict-okuri-precedence      | CLI      | ◎（設定済み） | 使える（お使いの設定で有効） |
-| 送り仮名の自動処理       | skk-auto-okuri-process（送りなしで打っても送りありで探す） | CLI | ○ | 未確定（KaKu で 書く を確定した後も Kakimasu SPC → カキマス。条件をもう少し調べる） |
+| 送り仮名の自動処理       | skk-auto-okuri-process（送りなしで打っても送りありで探す） | CLI | ○ | 使える（Tatiageru SPC → 立ち上げる。個人辞書に送り仮名のブロック [げ/立ち上/] がある語だけが対象で、送りありで一度確定した語から効く。Emacs の DDSKK と同じ） |
 | 送りあり変換の開始の時期 | skk-process-okuri-early                 | CLI      | ◎（設定済み） | 使える（お使いの設定で有効） |
 
 * 8. 候補の順序と学習（「候補の順序」）
@@ -110,8 +111,8 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 | 機能                 | 操作・設定                          | 確かめ方 | 見込み | 結果 |
 |----------------------+-------------------------------------+----------+--------+------|
 | 変換の学習           | 確定した候補が次から先頭            | CLI      | ◎      | 使える（確定した候補が次から先頭） |
-| 候補の順序の固定     | skk-jisyo-fix-order                 | CLI      | ○      | 未確定（skk-jisyo-fix-order t でも 幹事 が先頭に来た。お使いの設定で個人辞書を最初に引くため） |
-| 文脈の学習           | skk-study（直前の確定語で順序を変える） | CLI  | ○      | 未確認（読み込みは成功） |
+| 候補の順序の固定     | skk-jisyo-fix-order                 | CLI      | ○      | 使える（個人辞書に 漢字・幹事 の順であれば、幹事 で確定しても次は 漢字 から。個人辞書にない語は確定した順に並ぶ。Emacs の DDSKK と同じ） |
+| 文脈の学習           | skk-study（直前の確定語で順序を変える） | CLI  | ○      | 一部使える（(require 'skk-study) で、雨が→降る、傘を→触る を覚えて使い分ける。学習の結果は保存されず、Emacs の再起動で消える） |
 | ベイズ統計の学習     | skk-bayesian（外部の Ruby プログラムが要る） | ― | ×（外部依存） | 使えない（外部プログラムが要る。試していない） |
 
 * 9. 辞書（「辞書関連」）
@@ -119,10 +120,10 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 | 機能                         | 操作・設定                           | 確かめ方 | 見込み | 結果 |
 |------------------------------+--------------------------------------+----------+--------+------|
 | 複数の辞書                   | skk-extra-jisyo-file-list、skk-search-prog-list | CLI | ◎（確認済み） | 使える（SKK-JISYO.lisp を jisyo フォルダから読む） |
-| CDB 形式の辞書               | skk-cdb-large-jisyo                  | CLI      | ○      | 未確認（CDB 形式の辞書が要る） |
-| 辞書サーバ（skkserv）        | skk-server-host                      | ―        | △（Bridge は無効にしている。自分で設定すれば使える見込み） | 未確認 |
-| サーバコンプリージョン       | 辞書サーバでの補完                   | ―        | △      | 未確認 |
-| Emacs 付属の辞書（ja-dic）   | skk-inhibit-ja-dic-search            | CLI      | ○      | v0.1.0 では使えない（同梱の Emacs に leim の ja-dic がない）。後の版には同梱したが、変換は未確認 |
+| CDB 形式の辞書               | skk-cdb-large-jisyo                  | CLI      | ○      | 使える（skk-cdb-large-jisyo に、EUC-JP の小さな CDB 辞書で確認） |
+| 辞書サーバ（skkserv）        | skk-server-host                      | ―        | △（Bridge は無効にしている。自分で設定すれば使える見込み） | 使える（skk-server-host と skk-server-portnum を設定。このマシンの中の簡易サーバーで確認。サーバーが動いていないと、Windows では候補を使い切るたびに数秒待つ） |
+| サーバコンプリージョン       | 辞書サーバでの補完                   | ―        | △      | 使える（(require 'skk-server-completion) と skk-completion-prog-list への追加で、Sa- TAB → さーばてすと。簡易サーバーで確認） |
+| Emacs 付属の辞書（ja-dic）   | skk-inhibit-ja-dic-search            | CLI      | ○      | 使える（skk-large-jisyo と skk-inhibit-ja-dic-search を nil にして Kanji SPC → 漢字。WSL の Emacs で確認。v0.1.0 には ja-dic が入っていない） |
 | 個人辞書の編集               | M-x skk-edit-jisyo                   | ―        | ×（Emacs の画面がない） | 使えない（作り上。試していない） |
 | 変換の統計                   | M-x skk-display-statistics          | ―        | ×      | 使えない（作り上。試していない） |
 
@@ -157,7 +158,7 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 |------------------------------+---------------------------------------------+----------+--------+------|
 | ローマ字のプレフィックスの表示 | skk-echo（k を打つと k を表示）            | 実機     | ◎      | 使える（k を打つと k が表示される） |
 | 候補一覧の出し方             | tooltip・インライン・バッファ              | 実機     | ×（Bridge の候補一覧で出す） | 使えない（Bridge の候補一覧で出す） |
-| 候補の装飾                   | skk-treat-candidate-appearance-function    | CLI/実機 | △（文字は使える。色は使えない） | 未確認 |
+| 候補の装飾                   | skk-treat-candidate-appearance-function    | CLI/実機 | △（文字は使える。色は使えない） | 一部使える（関数が返す文字は▼と候補一覧に出る。色などの face と注釈は出ない。v0.1.0 では候補一覧に効かなかった） |
 | モードライン・カーソル色     | skk-indicator-...、skk-cursor-...          | ―        | ×（タスクバーの表示が代わり） | 使えない（タスクバーの表示が代わり） |
 | 日本語のエラー表示           | skk-japanese-message-and-error             | 実機     | △      | 使えない（メッセージを IME に送る仕組みがない） |
 
@@ -168,7 +169,7 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 | AZIK            | skk-use-azik                 | CLI      | ○      | 使える（skk-use-azik t で kz → かん、kq → かい） |
 | ACT             | skk-use-act                  | CLI      | ○      | 使える（skk-use-act t で動く。Dvorak 配列向けの規則） |
 | TUT-code        | skk-use-tutcode              | CLI      | △      | 使えない（skk-tutcode.el が DDSKK に含まれていない） |
-| かな入力・親指シフト | skk-use-kana-keyboard   | 実機     | △（キーの扱いが Windows 側に依存） | 未確認（実機） |
+| かな入力・親指シフト | skk-use-kana-keyboard   | 実機     | △（キーの扱いが Windows 側に依存） | 使えない（DDSKK の nicola フォルダーにある別パッケージ（skk-kanagaki など）が要り、同梱していない。設定すると、個人設定を使わずに動く） |
 
 * 15. そのほか
 
