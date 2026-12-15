@@ -27,6 +27,7 @@
 (require 'cl-lib)
 (require 'ddskk-engine)
 (require 'ddskk-bridge-frontend)
+(require 'ddskk-bridge-study)
 
 (defconst ddskk-server-protocol-version 1)
 
@@ -114,10 +115,11 @@ For `emacs --batch'.  Prints the port to standard error."
 (defvar ddskk-server--save-timer nil)
 
 (defun ddskk-server--save-jisyo ()
-  "Save DDSKK's personal dictionary, also under --batch."
+  "Save DDSKK's personal dictionary and skk-study's data, also under --batch."
   (setq ddskk-server--save-timer nil)
   (when (file-exists-p (skk-jisyo))
-    (funcall skk-save-jisyo-function 'quiet)))
+    (ddskk-bridge-jisyo--save))
+  (ddskk-bridge-study-save))
 
 (defun ddskk-server--schedule-save (&rest _)
   "Save the personal dictionary soon, once for a burst of updates."
@@ -134,6 +136,7 @@ For `emacs --batch'.  Prints the port to standard error."
 ;; launcher の名前付きパイプ経由のクライアント（AppContainer のアプリを含む）は
 ;; トークンを知らないので、任意のファイルを個人辞書へ読み込ませることはできない。
 
+(declare-function ddskk-bridge-jisyo--save "ddskk-bridge-jisyo")
 (declare-function ddskk-bridge-merge-jisyo "ddskk-bridge-jisyo")
 
 (defun ddskk-server--ensure-ddskk ()
