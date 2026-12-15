@@ -56,4 +56,19 @@ cat "$root/tests/fixtures/keys-init.el" >> "$home/.ddskk-bridge/user/init.el"
 check_cases keys-cases.txt
 check_routings keys-routing-sequences.txt
 
+# 設定の要る DDSKK の機能。機能ごとに個人設定と個人辞書を作り直す。
+base=$home/.ddskk-bridge
+while IFS= read -r line; do
+  case $line in
+    ''|'#'*) ;;
+    '['*) echo "$line"
+          rm -rf "$base/user" "$base/jisyo"; mkdir "$base/user" "$base/jisyo"
+          echo ';;; -*- lexical-binding: t; -*-' > "$base/user/init.el" ;;
+    'init: '*)  printf '%s\n' "${line#init: }" >> "$base/user/init.el" ;;
+    'jisyo: '*) printf '%s\n' "${line#jisyo: }" >> "$base/user/jisyo" ;;
+    'extra: '*) printf '%s\n' "${line#extra: }" >> "$base/jisyo/extra" ;;
+    *) check "${line%%"$tab"*}" "${line#*"$tab"}" ;;
+  esac
+done < "$root/tests/fixtures/features-cases.txt"
+
 [ "$failures" -eq 0 ]

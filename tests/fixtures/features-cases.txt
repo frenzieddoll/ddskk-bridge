@@ -1,0 +1,224 @@
+# 使える DDSKK の機能（ddskk-features.org）のテスト。tests/run-cli-test.sh と
+# tests\run-cli-test.ps1 が、[機能] ごとに個人設定と個人辞書を作り直して流す。
+#   [名前]         ここから新しい機能。init.el は空、個人辞書はなし
+#   init: 式       init.el に足す行
+#   jisyo: 行      個人辞書（~/.ddskk-bridge/user/jisyo）に足す行
+#   extra: 行      ~/.ddskk-bridge/jisyo/extra（UTF-8 の追加の辞書）に足す行
+#   KEYS<TAB>結果  e2e-cases.txt と同じ。覚えたことは次の行に残らない（保存の前に終わる）
+# 共通辞書は SKK-JISYO.test。辞書サーバー・CDB・総画数は ddskk-engine-test.el にある。
+
+[基本の変換と学習]
+C-j Kanji SPC x	document: ""  preedit: "▽かんじ"
+C-j Kanji SPC SPC x	document: ""  preedit: "▼漢字"
+C-j Kanji SPC SPC C-j Kanji SPC	document: "幹事"  preedit: "▼幹事"
+C-j KaKu	document: ""  preedit: "▼書く"
+
+[登録の削除]
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: てすと /試験/
+C-j Tesuto SPC X yes RET Tesuto SPC	document: ""  preedit: "▼てすと"  registration: [辞書登録] てすと: |
+
+[送りありの取消で送り仮名を消す]
+init: (setq skk-delete-okuri-when-quit t)
+C-j KaKu C-g	document: ""  preedit: "▽か"
+
+[カナ・全英・abbrev]
+C-j qkana	document: "カナ"  preedit: ""
+C-j Kanaq	document: "カナ"  preedit: ""
+C-j Labc	document: "ａｂｃ"  preedit: ""
+
+[abbrev の変換]
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: file /ファイル/
+C-j /file SPC	document: ""  preedit: "▼ファイル"
+
+[半角カナ]
+init: (setq skk-use-jisx0201-input-method t)
+C-j Kana C-q	document: "ｶﾅ"  preedit: ""
+
+[閉じ括弧の自動入力]
+init: (setq skk-auto-insert-paren t)
+C-j [	document: "「」"  preedit: ""
+
+[読みの補完]
+init: (setq skk-start-henkan-with-completion-char ?\C-o)
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: かしたんぽ /瑕疵担保/
+jisyo: かしや /貸家/
+C-j Kasi TAB	document: ""  preedit: "▽かしたんぽ"
+C-j Kasi TAB .	document: ""  preedit: "▽かしや"
+C-j Kasi TAB TAB C-g	document: ""  preedit: "▽かし"
+C-j Kasi TAB . ,	document: ""  preedit: "▽かしたんぽ"
+C-j Kasi C-o	document: ""  preedit: "▼瑕疵担保"
+
+[単漢字変換]
+init: (setq skk-search-prog-list (cons '(skk-tankan-search 'skk-search-jisyo-file '("~/.ddskk-bridge/jisyo/extra" . utf-8) 10000) skk-search-prog-list))
+init: (setq skk-rom-kana-rule-list '(("@" nil "@")))
+extra: ;; okuri-ari entries.
+extra: ;; okuri-nasi entries.
+extra: たん /短期/丹/亶/
+C-j Tan@ SPC	document: ""  preedit: "▼丹"
+
+[候補の絞り込み]
+init: (require 'skk-hint)
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: あいだ /間/
+jisyo: かんどう /感動/間道/
+C-j Kandou;aida SPC	document: ""  preedit: "▼間道"
+
+[接頭辞・接尾辞]
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: >てき /的/
+jisyo: ちょう> /超/
+C-j Tyou>	document: ""  preedit: "▼超"
+C-j Kanji SPC >teki SPC	document: "漢字"  preedit: "▼的"
+
+[数値変換]
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: だい#かい /第#1回/第#0回/第#3回/
+jisyo: #えん /#8円/#5円/
+C-j Dai12kai SPC	document: ""  preedit: "▼第１２回"
+C-j Dai12kai SPC SPC	document: ""  preedit: "▼第12回"
+C-j Dai12kai SPC SPC SPC	document: ""  preedit: "▼第十二回"
+C-j Q1234en SPC	document: ""  preedit: "▼1,234円"
+
+[S式の候補と日付の書式]
+init: (advice-add 'skk-current-date-1 :around (lambda (f &rest _) (funcall f 1000000000)))
+init: (setq skk-number-style 0)
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: today /(skk-current-date)/
+jisyo: calc /(number-to-string (+ 1 2))/
+C-j /calc SPC	document: ""  preedit: "▼3"
+C-j /today SPC	document: ""  preedit: "▼平成13年9月9日(日)"
+
+[カタカナの候補]
+init: (setq skk-search-katakana t)
+C-j Hoge SPC	document: ""  preedit: "▼ホゲ"
+
+[サ変動詞変換]
+init: (setq skk-search-sagyo-henkaku t)
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: べんきょう /勉強/
+C-j BenkyouSuru	document: "勉強する"  preedit: ""
+
+[ローマ字の規則]
+init: (setq skk-rom-kana-rule-list '(("hh" "h" ("ッ" . "っ")) ("z," nil ",")))
+C-j ahha	document: "あっは"  preedit: ""
+C-j z,	document: ","  preedit: ""
+
+[確定するキーと候補の選択キー]
+init: (setq skk-kakutei-key "\C-m")
+init: (setq skk-henkan-show-candidates-keys '(?1 ?2 ?3 ?4 ?5 ?6 ?7))
+C-j Kanji SPC C-m	document: "漢字"  preedit: ""
+C-j Kanji SPC SPC SPC SPC SPC 3	document: "完爾"  preedit: ""
+
+[変換位置の指定]
+init: (setq skk-sticky-key ";")
+C-j ;kanji SPC	document: ""  preedit: "▼漢字"
+C-j ;ka;ku	document: ""  preedit: "▼書く"
+
+[自動変換開始]
+init: (setq skk-auto-start-henkan t)
+C-j Kanjiwo	document: ""  preedit: "▼漢字を"
+
+[RET と BS で確定]
+init: (setq skk-egg-like-newline t)
+C-j Kanji SPC RET	document: "漢字"  preedit: ""
+C-j Kanji SPC DEL	document: "漢"  preedit: ""
+
+[候補が1つなら確定]
+init: (setq skk-kakutei-when-unique-candidate t)
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: べんきょう /勉強/
+C-j Benkyou SPC	document: "勉強"  preedit: ""
+C-j Kisya SPC	document: ""  preedit: "▼記者"
+
+[確定辞書]
+init: (setq skk-kakutei-jisyo '("~/.ddskk-bridge/jisyo/extra" . utf-8))
+extra: ;; okuri-ari entries.
+extra: ;; okuri-nasi entries.
+extra: きしゃ /汽車/
+C-j Kisya SPC	document: "汽車"  preedit: ""
+
+[追加の辞書]
+init: (setq skk-extra-jisyo-file-list '(("~/.ddskk-bridge/jisyo/extra" . utf-8)))
+extra: ;; okuri-ari entries.
+extra: ;; okuri-nasi entries.
+extra: ついか /追加/
+C-j Tuika SPC	document: ""  preedit: "▼追加"
+
+[Emacs 付属の辞書]
+init: (setq skk-large-jisyo nil skk-inhibit-ja-dic-search nil)
+C-j Nihongo SPC	document: ""  preedit: "▼日本語"
+
+[送り仮名の厳密なマッチ]
+init: (setq skk-henkan-okuri-strictly t)
+jisyo: ;; okuri-ari entries.
+jisyo: おくr /送/贈/[り/贈/]/
+jisyo: ;; okuri-nasi entries.
+C-j OkuRi	document: ""  preedit: "▼贈り"
+
+[送り仮名の優先的なマッチ]
+init: (setq skk-henkan-strict-okuri-precedence t)
+jisyo: ;; okuri-ari entries.
+jisyo: おくr /送/贈/[り/贈/]/
+jisyo: ;; okuri-nasi entries.
+C-j OkuRi	document: ""  preedit: "▼贈り"
+C-j OkuRi SPC	document: ""  preedit: "▼送り"
+
+[送り仮名の自動処理]
+init: (setq skk-auto-okuri-process t)
+jisyo: ;; okuri-ari entries.
+jisyo: たちあg /立ち上/[げ/立ち上/]/
+jisyo: ;; okuri-nasi entries.
+C-j Tatiageru SPC	document: ""  preedit: "▼立ち上げる"
+
+[送りあり変換を早く始める]
+init: (setq skk-process-okuri-early t)
+C-j KaK	document: ""  preedit: "▼書k"
+
+[候補の順序の固定]
+init: (setq skk-jisyo-fix-order t)
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: かんじ /漢字/幹事/
+C-j Kanji SPC SPC C-j Kanji SPC	document: "幹事"  preedit: "▼漢字"
+
+[文脈の学習]
+init: (require 'skk-study)
+jisyo: ;; okuri-ari entries.
+jisyo: ふr /降/振/
+jisyo: ;; okuri-nasi entries.
+jisyo: あめ /雨/
+jisyo: かさ /傘/
+C-j Ame SPC C-j ga HuRu C-j Kasa SPC C-j wo HuRu SPC C-j Ame SPC C-j ga HuRu	document: "雨が降る傘を振る雨が"  preedit: "▼降る"
+
+[注釈つきの登録]
+C-j Tesuto SPC C-l abc;memo RET Tesuto SPC	document: "abc;memo"  preedit: "▼abc"
+
+[候補の装飾]
+init: (setq skk-treat-candidate-appearance-function (lambda (c listing) (if listing (concat "*" c) c)))
+C-j Kisya SPC	document: ""  preedit: "▼記者"
+C-j Kanji SPC SPC SPC SPC SPC	document: ""  preedit: "▼"  list: A:*寛治 S:*莞爾 D:*完爾 F:*完治 J:*官寺 K:*換字 L:*冠辞 [rest 0]
+
+[シンボル名の補完]
+init: (setq skk-search-prog-list (append skk-search-prog-list '((skk-search-lisp-symbol))))
+init: (defun ddskk-bridge-feature-test-symbol () nil)
+C-j /ddskk-bridge-feature-test~ SPC	document: ""  preedit: "▼ddskk-bridge-feature-test-symbol"
+
+[AZIK]
+init: (setq skk-use-azik t)
+C-j kz	document: "かん"  preedit: ""
+
+[ACT]
+init: (setq skk-use-act t)
+C-j ca	document: "か"  preedit: ""

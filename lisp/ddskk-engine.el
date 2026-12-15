@@ -59,6 +59,39 @@ DDSKK advises or remaps these to commit or cancel the conversion.")
 (define-error 'ddskk-engine-register
               "DDSKK started a dictionary registration")
 
+;;;; Running a key
+;;
+;; `execute-kbd-macro' は呼ぶたびに新しいコマンドループを始めるので、直前の
+;; コマンド（`last-command'）が伝わらない。DDSKK は補完を続けるか（TAB・. ・,）を
+;; これで決めるので、前のキーのコマンドをバッファごとに覚えておき、渡す。
+;; 未確定がないときは渡さない: DDSKK は確定の直後のキーで確定した文字を
+;; 書き換えることがある（`skk-undo-kakutei'）が、その文字はもうバッファにない。
+
+(defvar-local ddskk-engine--last-command nil
+  "The command the last key ran in this buffer, or nil.")
+
+(defvar ddskk-engine--pending-last-command nil
+  "The value to give `last-command' before the next command.")
+
+(defun ddskk-engine--set-last-command ()
+  "Give `last-command' its value of the key before, once."
+  (when ddskk-engine--pending-last-command
+    (setq last-command ddskk-engine--pending-last-command
+          ddskk-engine--pending-last-command nil)))
+
+(defun ddskk-engine--execute (event)
+  "Run the command of EVENT in the current buffer, as the next key typed."
+  (let ((buffer (current-buffer))
+        (ddskk-engine--pending-last-command
+         (and (not (ddskk-engine--idle-p)) ddskk-engine--last-command)))
+    ;; 途中で抜けたとき（候補一覧・辞書登録に入るなど）は引き継がない。
+    (setq ddskk-engine--last-command nil)
+    (add-hook 'pre-command-hook #'ddskk-engine--set-last-command -100 t)
+    (execute-kbd-macro (vector event))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (setq ddskk-engine--last-command last-command)))))
+
 ;;;; Interaction guard
 
 (defun ddskk-engine--macro-exhausted-p ()
@@ -482,7 +515,7 @@ Return nil, or an error kind for the result."
                                                (let ((ddskk-engine--key-event event))
                                                  (if ddskk-engine--list
                                                      (ddskk-engine--list-key event)
-                                                   (execute-kbd-macro (vector event))
+                                                   (ddskk-engine--execute event)
                                                    nil))))))
           (when (eq error-kind 'interaction-unsupported)
             (ddskk-engine--cancel))
@@ -535,6 +568,7 @@ and the keys Windows sends for them (AutoHotkey) mean the same."
 (defun ddskk-engine--composition-motion (motion)
   "Do MOTION inside the ▽ reading of the current buffer, if possible.
 The cursor never leaves the reading; elsewhere MOTION does nothing."
+  (setq ddskk-engine--last-command nil)
   (when (and (eq skk-henkan-mode 'on)
              (string-empty-p (ddskk-engine--prefix))
              (markerp skk-henkan-start-point))
@@ -548,6 +582,7 @@ The cursor never leaves the reading; elsewhere MOTION does nothing."
 
 (defun ddskk-engine--field-motion (motion)
   "Do MOTION in an input field (the whole buffer)."
+  (setq ddskk-engine--last-command nil)
   (pcase motion
     ('left (unless (bobp) (backward-char)))
     ('right (unless (eobp) (forward-char)))
@@ -875,7 +910,7 @@ Return a plist:
                              (let ((ddskk-engine--key-event event))
                                (if ddskk-engine--list
                                    (ddskk-engine--list-key event)
-                                 (execute-kbd-macro (vector event))
+                                 (ddskk-engine--execute event)
                                  nil)))))
               (commit ""))
           (if (eq error-kind 'interaction-unsupported)

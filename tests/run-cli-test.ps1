@@ -72,6 +72,36 @@ try {
             }
         }
     }
+    # DDSKK's features that need settings: new personal settings and
+    # dictionary for each (see the comment in features-cases.txt).
+    $base = Join-Path $TestHome '.ddskk-bridge'
+    $utf8 = New-Object Text.UTF8Encoding $false
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $Root 'tests\fixtures\features-cases.txt'))) {
+        if (-not $line -or $line.StartsWith('#')) { continue }
+        if ($line.StartsWith('[')) {
+            Write-Output $line
+            foreach ($d in 'user', 'jisyo') {
+                $dir = Join-Path $base $d
+                if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+                New-Item -ItemType Directory -Path $dir | Out-Null
+            }
+            [IO.File]::WriteAllText((Join-Path $base 'user\init.el'), ";;; -*- lexical-binding: t; -*-`n", $utf8)
+        } elseif ($line -match '^(init|jisyo|extra): (.*)$') {
+            $file = @{ init = 'user\init.el'; jisyo = 'user\jisyo'; extra = 'jisyo\extra' }[$Matches[1]]
+            [IO.File]::AppendAllText((Join-Path $base $file), $Matches[2] + "`n", $utf8)
+        } else {
+            $keys, $expected = $line -split "`t", 2
+            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') $keys 2>$null | Select-Object -Last 1
+            if ($out -eq $expected) {
+                Write-Output "ok    $keys"
+            } else {
+                Write-Output "FAIL  $keys"
+                Write-Output "  expected: $expected"
+                Write-Output "  actual:   $out"
+                $failures++
+            }
+        }
+    }
 } finally {
     $env:HOME = $oldHome
     [Console]::OutputEncoding = $oldEncoding
