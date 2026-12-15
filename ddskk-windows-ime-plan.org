@@ -678,7 +678,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - 通信はしない（2026-12-15決定）: Emacs にも setup.exe・launcher にも HTTPS を入れない。安全のためで、Web を使う候補・注釈は対象外とする。同梱の Emacs は GnuTLS の DLL を含まないので https は今も使えないが、skk-search-web は平文の http で読みを外部に送る作りなので、同梱した url・net・mail・gnus/mm-util の Lisp（約 4.2MB）を外す。
 - 追加の辞書: skk-get の対象の 19 個を setup.exe に入れ、インストール時に選んだものだけを dict\ に展開する（Inno Setup の [Components]。既定は SKK-JISYO.L だけ）。全部でも展開後 18.2MB で、圧縮後の増加は約 3MB の見込み（xz で計測。全体 4.4MB のうち 1.4MB は同梱済みの SKK-JISYO.L）。後から足すときは setup.exe をもう一度実行する。
   - 入手元は SKK-JISYO.L と同じ skk-dev/dict の固定コミットにし、ハッシュを確かめる。ライセンスは GPL が多いが、edict は CC BY-SA 3.0、郵便番号と okinawa・itaiji はパブリックドメイン、pubdic+ は独自の許諾。SOURCES.txt に辞書ごとに書く。
-  - 手で用意した辞書は ~/.ddskk-bridge/dict に置く。どちらの場所の辞書も、展開しただけでは使わず、init.el で選ぶ。パスと文字コード（ファイルの先頭の coding）を調べて skk-extra-jisyo-file-list に足す関数を用意する。例（案）: (ddskk-bridge-add-jisyo "SKK-JISYO.jinmei" "SKK-JISYO.geo")。見つからない辞書は警告にして、入力は続けられるようにする。
+  - 手で用意した辞書は ~/.ddskk-bridge/jisyo に置く。どちらの場所の辞書も、展開しただけでは使わず、init.el で選ぶ。パスと文字コード（ファイルの先頭の coding）を調べて skk-extra-jisyo-file-list に足す関数を用意する。例（案）: (ddskk-bridge-add-jisyo "SKK-JISYO.jinmei" "SKK-JISYO.geo")。見つからない辞書は警告にして、入力は続けられるようにする。
   - 日付などの S式の候補（SKK-JISYO.lisp）は SKK-JISYO.L より先に引きたいので、順番を指定できるようにする（README にある skk-search-prog-list の書き換えの代わり）。
 - 学習・統計（skk-study・skk-keep-record）: 2026-12-13 に「終了時にしか保存されないので使わない」と決めたが、今は「Emacs を再起動」が正常終了するので、個人辞書と同じく定期的に保存すれば残せる見込み。skk-study は使えるようにする（2026-12-15決定）。使うかどうかは DDSKK と同じく、個人設定で (require 'skk-study) して決める。
 
@@ -689,7 +689,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - [ ] 注釈の表示。
 - [ ] 未確定の装飾と動的補完。
 - [ ] 通信用の Lisp（url・net・mail・gnus/mm-util）を同梱から外す。
-- [ ] 追加の辞書を setup.exe に入れ、選んだものだけ展開する。init.el から使う関数と ~/.ddskk-bridge/dict。
+- [ ] 追加の辞書を setup.exe に入れ、選んだものだけ展開する。init.el から使う関数と、手で置く場所 ~/.ddskk-bridge/jisyo。
 - [ ] ミニバッファの試作と、文字コード入力・部首検索。
 - [ ] skk-study の保存。
 - [ ] skk-undo-kakutei の試作、その後に再変換の判断。
