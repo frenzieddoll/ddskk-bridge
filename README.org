@@ -135,6 +135,7 @@ Emacs の出力は =%LOCALAPPDATA%\ddskk-bridge\emacs.log= に残る。Emacs を
 ** ライセンスと同梱物
 GPL-3.0-or-later（[[file:LICENSE][LICENSE]]）。同梱物（Emacs、DDSKK、SKK-JISYO.L、Rust のクレート）のライセンスと
 ソースの入手先は、インストール先の =licenses\= にある。
+Emacs と、その DLL（libgmp・libwinpthread）のソースは、v0.1.0 より後のリリースでは setup.exe と同じ場所に置く。
 
 * 開発者向け
 ** 構成
@@ -201,9 +202,11 @@ CI（.github/workflows/ci.yml）は、Linux で fmt・clippy・テスト、Windo
 powershell -ExecutionPolicy Bypass -File installer\build-package.ps1
 # → target\package\ddskk-bridge-VERSION-setup.exe
 #   -NoSetup なら target\package\stage（インストールされるツリー）まで
+#   -Sources を付けると、同梱する Emacs と DLL のソースを target\package\sources に集める
 #+end_src
 Emacs・DDSKK・辞書は固定した版をダウンロードし、ハッシュを確かめて使う（=target\package\cache= に残る）。
-GitHub でタグ =vX.Y.Z= を打つと、CI が setup.exe を作ってリリースの下書きに付ける。
+GitHub でタグ =vX.Y.Z= を打つと、CI が setup.exe を作り、同梱する Emacs と DLL（libgmp・libwinpthread）の
+ソースアーカイブと一緒にリリースの下書きに付ける。
 
 ** 開発中のビルドを直接入れる
 setup.exe を使わずに、ビルドした DLL とランチャーを登録する方法。setup.exe で入れたものとは
