@@ -757,6 +757,9 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - [ ] TODO（次のリリースには入れない。2026-12-16 決定）: 半角カナのモード。DDSKK でも既定はオフ（skk-use-jisx0201-input-method が nil）。▽からの C-q は、t にすれば今でも使える。キー（C-q など）を割り当てても、エンジンのモードにないので ASCII 入力として扱われる（2026-12-15 に確認）。
 - [ ] 注釈のコピー（上の課題。要望が出れば）。
 - [ ] TODO（次のリリースには入れない。2026-12-16 決定）: かな入力・親指シフト。DDSKK の nicola フォルダーの Lisp を同梱し、IME で動くか確かめる（キーの扱い、同時打鍵の待ち時間）。
+- [X] 試作の残りの片付け（2026-12-16。手での確認、TSF テスト（x64・x86・AppContainer）、ベンチ済み。SendInput → 再描画の p50 は EDIT 2.52 ms、RichEdit 4.54 ms で、前の版（2.51・4.62 ms）と同じ水準）。
+  - 消したもの: ミニバッファの C-j・C-l、公開前になくした下線の登録を消す処理、windows クレートの使っていない機能 2 つ。
+  - 不要に見えて要るもの（テストを足した）: 変換中の C-j の global-set-key（skk-kakutei-key を変えたとき）、skk-henkan-on-message を止める advice（skk-verbose のとき 1 打鍵ごとに約 1.5 秒待つ）。
 終了条件: 機能確認の各項目が「使える」か「IME では使えない理由が書いてある」のどちらかになり、使えるものはテストで守られている。
 
 対象外: 通信を使う機能（skk-get、skk-search-web、Wikipedia などの注釈）、Emacs のバッファや画面そのものを扱う機能（isearch、VIP、picture-mode、オートフィル、モードライン、カーソル色）と、固定した DDSKK に含まれないもの（skk-tutcode、skk-mazegaki）。
