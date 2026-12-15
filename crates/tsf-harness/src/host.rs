@@ -230,6 +230,7 @@ pub fn parse_keys(keys: &str) -> Result<Vec<Stroke>, String> {
                 '.' => (false, 0xBE),
                 ',' => (false, 0xBC),
                 '-' => (false, 0xBD),
+                '$' => (true, b'4'.into()),
                 _ => return Err(format!("unsupported character {c:?} in {token}")),
             };
             strokes.push(stroke(c.to_string(), shift.then_some(VK_SHIFT.0), vk));
