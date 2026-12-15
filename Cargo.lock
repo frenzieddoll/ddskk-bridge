@@ -19,7 +19,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "ddskk-bridge-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ddskk-bridge-ipc-client",
  "ddskk-bridge-protocol",
@@ -29,7 +29,7 @@ dependencies = [
 
 [[package]]
 name = "ddskk-bridge-ipc-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ddskk-bridge-protocol",
  "serde",
@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "ddskk-bridge-launcher"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ddskk-bridge-ipc-client",
  "ddskk-bridge-protocol",
@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "ddskk-bridge-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -60,14 +60,14 @@ dependencies = [
 
 [[package]]
 name = "ddskk-bridge-routing"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ddskk-bridge-protocol",
 ]
 
 [[package]]
 name = "ddskk-bridge-tsf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ddskk-bridge-ipc-client",
  "ddskk-bridge-protocol",
@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "ddskk-bridge-tsf-harness"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ddskk-bridge-ipc-client",
  "ddskk-bridge-protocol",

@@ -76,6 +76,9 @@ jobs:
           if ($setup.Name -ne "ddskk-bridge-$('${{ github.ref_name }}'.TrimStart('v'))-setup.exe") {
             throw "The tag ${{ github.ref_name }} does not match $($setup.Name) (workspace version in Cargo.toml)"
           }
+          if (-not (Test-Path 'release-notes\${{ github.ref_name }}.md')) {
+            throw 'release-notes\${{ github.ref_name }}.md is missing'
+          }
       - name: Release
         shell: pwsh
         env:
@@ -84,5 +87,10 @@ jobs:
           # GPLv3 section 6d: the sources of the bundled Emacs go next to setup.exe.
           $sources = (Get-ChildItem target\package\sources -File).FullName
           if ($sources.Count -ne 3) { throw "Expected 3 source archives, found $($sources.Count)" }
+          # The release notes, then what is bundled and where its sources are.
+          $notes = (Get-Content 'release-notes\${{ github.ref_name }}.md' -Raw -Encoding utf8) +
+            "`n## 同梱物`n`n``````text`n" +
+            (Get-Content target\package\stage\licenses\SOURCES.txt -Raw) + "`n```````n"
+          Set-Content target\package\notes.md $notes -Encoding utf8
           gh release create '${{ github.ref_name }}' (Get-ChildItem target\package\ddskk-bridge-*-setup.exe).FullName $sources `
-            --title 'ddskk-bridge ${{ github.ref_name }}' --notes-file target\package\stage\licenses\SOURCES.txt --draft
+            --title 'ddskk-bridge ${{ github.ref_name }}' --notes-file target\package\notes.md --draft
