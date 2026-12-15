@@ -347,7 +347,7 @@ IMEとして扱う制御キーは、既定では C-j / C-l / C-g の3つだけ�
 C-jはITfKeystrokeMgr::PreserveKeyを必要に応じて使用する。常時グローバルに横取りしない。無効化、アプリ例外、IME非選択、保護入力欄では消費しないよう登録状態とOnPreservedKeyの処理を整合させる。Preserved Keyが実際に適用される範囲は実機で検証する。
 
 ** アプリごとの例外
-今は実行ファイル名が emacs で始まるアプリだけ、IME を無効にしている（windows-tsf の service.rs に固定）。利用者が設定できるようにする案は Phase 8 の「アプリごとの設定」。
+ddskk-bridge-disabled-applications に一致するアプリでは、IME を無効にする。既定は実行ファイル名が emacs で始まるもの（Phase 8）。
 
 アプリ名を取得できない場合は既定（有効）に従う。アプリ別設定をRust側で検証しキャッシュする。OS標準のショートカットは尊重する。
 同じコンテキストでC-jをアプリとIMEの両方に割り当てることは本質的に競合する。キーを変える（Phase 8）か、そのアプリではDisabledにすることで解決する。グローバルフックによる強制上書きは採用しない。
@@ -629,11 +629,15 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 変数名は案。
 | 項目 | 変数・関数 | 今 |
 |------+------------+----|
-| アプリごとの有効・無効 | ddskk-bridge-application-rules、例 (("emacs*.exe" :enabled nil)) | emacs で始まるものだけ、固定 |
-| 候補一覧・登録欄の色 | ddskk-bridge-panel-colors（前景・背景・選択キー） | Windows の配色、固定 |
+| アプリごとの有効・無効 | ddskk-bridge-disabled-applications（実行ファイル名の正規表現のリスト） | emacs で始まるものだけ、固定 |
+| 候補一覧・登録欄の色 | face の ddskk-bridge-panel・ddskk-bridge-panel-key（文字色と背景色） | Windows の配色、固定 |
 | タスクバーの表示文字 | ddskk-bridge-mode-labels（モードごとの1文字） | あ / ア / A、固定 |
-| 起動直後のモード | ddskk-bridge-initial-mode | ASCII、固定 |
 | 未確定の見た目（下線など） | Phase 9 の「未確定の装飾」と一緒に決める | 装飾なし |
+決めたこと（2026-12-15）:
+- 書き方は極力 Emacs の流儀に合わせる。色は face、アプリは正規表現（近い先例は recentf-exclude）。変数や独自の * 形式の案は採らない。
+- ddskk-bridge-disabled-applications には、recentf-exclude と違って *関数は書けない*。Emacs が動いていないとき（Emacs の窓で C-j を押したときなど）にも判定が要り、launcher が保存した正規表現で代わりに判定するため。launcher は Rust の regex を使うので、Emacs 側で書き方を変換する。後方参照・\s・\c・\_< など変換できないものは、理由を知らせて無視する。両方の照合が一致することは、tests/fixtures/application-regexps.txt を ERT と Rust のテストの両方で使って確かめる。
+- アプリごとにキーやモードを変えることはしない（モードは全体で1つ）。
+- 起動直後のモードの設定は作らない。今後も検討しない。Emacs は最初の C-j で起動し、そのままひらがなになるので、ふだんは違いが出ない。C-j なしで日本語にするには、Emacs がなくても文字キーを受け取ることになり、起動に失敗すると文字が打てなくなる。
 通信の待ち時間やプロセス管理は設定にしない。間違えると入力が止まり、利用者が変える理由もないため。
 
 *** 設定まわりで一緒に直すもの
@@ -646,9 +650,9 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - [X] 個人設定のエラーで止まらないようにし、エラーを見せる（キーを設定できるようにする前に必要。2026-12-15 に実装: 読み込みのエラーは手前までの設定で、値がおかしくて DDSKK が起動できないときは個人設定なしで動く。launcher が Emacs の起動後に config で尋ね、メッセージボックスで見せる）。
 - [X] 3つの keymap と既定のキーを Emacs 側で実装し、engine の固定のキーと命令名の制限をなくす（ERT、CLI）。ddskk-bridge-keys.el（2026-12-15）。
 - [X] frontend に受け取るキーを足し、routing の固定のキーをなくす（--check-routing を変更後の設定でも通す。tests/fixtures/keys-*）。
-- [X] launcher が受け取るキーを keys.json に保存し、起動前のキーにも使う。probe の応答は変えず、パイプに新しい要求 keys を足した（古い launcher は切断するので、DLL は既定のキーを使う）。
+- [X] launcher が frontend 全体を settings.json に保存し、起動前のキーにも使う。probe の応答は変えず、パイプに新しい要求 settings を足した（古い launcher は切断するので、DLL は既定のキーを使う）。
 - [X] キーの正規化を広げる（Shift+Space、Ctrl+記号、ファンクションキー、変換・無変換）。半角/全角・かなは今も修飾キーと同じ扱い。JIS 配列の実機では未確認。
-- [ ] アプリごとの有効・無効、色、表示文字、起動直後のモード。
+- [X] アプリごとの有効・無効、色、表示文字（2026-12-15 に実装。自動テストは通り、実機の確認とベンチはまだ）。
 - [ ] --check-config（README・設定例・プロトコルの仕様は、キーの分を更新済み）。
 - [X] 実機の TSF テストを既定の設定で通す（2026-12-15。x64・x86・AppContainer の x64/x86、入力方式の切り替えとアプリの終了。切り替えのテストには Microsoft IME の追加が要る）。ベンチは変更前（0611ac3）と入れ替えて比べ、差は測定の揺れの範囲（SendInput → 再描画の p50 は EDIT で変更後 4.99・4.36 ms、変更前 4.95 ms、RichEdit で 5.82・5.04 ms と 5.79 ms）。
 - [ ] 実機の TSF テストを、キーを変えた設定でも自動で通す（手では確認済み）。変換・無変換は JIS 配列のキーボードで確かめる。

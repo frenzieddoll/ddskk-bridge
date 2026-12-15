@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 
 use ddskk_bridge_ipc_client::Client;
 use ddskk_bridge_protocol::{
-    CandidateList, Effect, FrontendSettings, InputMode, KeyEvent, KeyKind, KeySpec, Registration,
-    RequestBody, Response, TakenKeys,
+    AppSettings, CandidateList, Effect, FrontendSettings, InputMode, KeyEvent, KeyKind, KeySpec,
+    Registration, RequestBody, Response,
 };
 use ddskk_bridge_routing::{Action, Connection, Event, KeyClass, State, update};
 
@@ -51,10 +51,9 @@ pub trait Connector {
     /// Connect to a running server and authenticate. With `start`, ask
     /// for a server to be started if there is none, and wait for it.
     fn connect(&mut self, start: bool) -> Option<Self::Link>;
-    /// The keys to take while no server is running, as the launcher
-    /// remembers them from the last one. `None`: ask again later (no
-    /// launcher); `Some(None)`: it knows none.
-    fn saved_keys(&mut self) -> Option<Option<TakenKeys>>;
+    /// What the launcher knows for this application without Emacs.
+    /// `None`: no launcher, or one that cannot tell.
+    fn app_settings(&mut self) -> Option<AppSettings>;
 }
 
 /// A change to the document, applied in order in one edit session.
@@ -129,9 +128,15 @@ pub struct Frontend<C: Connector> {
     local_up: Option<KeyClass>,
     /// Frontend settings received from a new server, not yet applied.
     settings: Option<FrontendSettings>,
-    /// Whether `state.keys` are the user's: from a server or, before
-    /// there was one, from the launcher.
-    keys_known: bool,
+    /// The settings in use: from a server or, while there is none, from
+    /// the launcher. `None`: neither yet.
+    current: Option<FrontendSettings>,
+    last_asked: Option<Instant>,
+    /// The IME is the application's input method.
+    active: bool,
+    /// The user wants no IME in this application: every key is the
+    /// application's.
+    disabled: bool,
 }
 
 /// Whether the key-down `key` is one of `keys`.
@@ -148,7 +153,10 @@ impl<C: Connector> Frontend<C> {
             last_probe: None,
             local_up: None,
             settings: None,
-            keys_known: false,
+            current: None,
+            last_asked: None,
+            active: false,
+            disabled: false,
         }
     }
 
@@ -161,8 +169,23 @@ impl<C: Connector> Frontend<C> {
         self.ready().then_some(self.state.mode)
     }
 
+    /// Whether the application goes without the IME until the launcher
+    /// says otherwise. To be called before `set_enabled`.
+    pub fn set_disabled_default(&mut self, disabled: bool) {
+        self.disabled = disabled;
+    }
+
     /// The IME was activated (`true`) or deactivated.
     pub fn set_enabled(&mut self, enabled: bool) -> Vec<DocOp> {
+        self.active = enabled;
+        self.apply_enabled()
+    }
+
+    fn apply_enabled(&mut self) -> Vec<DocOp> {
+        let enabled = self.active && !self.disabled;
+        if enabled == self.state.enabled {
+            return Vec::new();
+        }
         let ops = self.handle(Event::SetEnabled(enabled)).ops;
         if !enabled {
             // Free the server connection; its context goes with it.
@@ -176,7 +199,10 @@ impl<C: Connector> Frontend<C> {
     /// document if `focused`.
     pub fn set_focus(&mut self, focused: bool) -> Vec<DocOp> {
         let mut ops = self.handle(Event::FocusChanged(None)).ops;
-        if focused {
+        if focused && self.active {
+            ops.extend(self.ask_launcher());
+        }
+        if focused && self.state.enabled {
             self.probe();
             ops.extend(self.handle(Event::FocusChanged(Some(CONTEXT.into()))).ops);
         }
@@ -244,6 +270,39 @@ impl<C: Connector> Frontend<C> {
         .ops
     }
 
+    /// Ask the launcher whether this application goes without the IME,
+    /// and, while there is no server, for the settings. At most once per
+    /// `PROBE_INTERVAL`: some applications move the focus all the time.
+    fn ask_launcher(&mut self) -> Vec<DocOp> {
+        if self
+            .last_asked
+            .is_some_and(|t| t.elapsed() < PROBE_INTERVAL)
+        {
+            return Vec::new();
+        }
+        self.last_asked = Some(Instant::now());
+        let Some(told) = self.connector.app_settings() else {
+            return Vec::new();
+        };
+        if self.link.is_none()
+            && let Some(settings) = told.frontend
+        {
+            self.use_settings(settings);
+        }
+        if let Some(disabled) = told.disabled {
+            self.disabled = disabled;
+        }
+        self.apply_enabled()
+    }
+
+    fn use_settings(&mut self, settings: FrontendSettings) {
+        if self.current.as_ref() != Some(&settings) {
+            self.state.keys = settings.keys.clone().unwrap_or_default();
+            self.current = Some(settings.clone());
+            self.settings = Some(settings);
+        }
+    }
+
     /// Connect if a server is running, at most once per `PROBE_INTERVAL`.
     fn probe(&mut self) {
         if self.link.is_some() {
@@ -264,12 +323,6 @@ impl<C: Connector> Frontend<C> {
             return;
         }
         let Some(mut link) = self.connector.connect(start) else {
-            if !self.keys_known
-                && let Some(saved) = self.connector.saved_keys()
-            {
-                self.keys_known = true;
-                self.state.keys = saved.unwrap_or_default();
-            }
             return;
         };
         let Ok(opened) = link.call(RequestBody::Open {
@@ -277,10 +330,7 @@ impl<C: Connector> Frontend<C> {
         }) else {
             return;
         };
-        let settings = opened.frontend.unwrap_or_default();
-        self.keys_known = true;
-        self.state.keys = settings.keys.clone().unwrap_or_default();
-        self.settings = Some(settings);
+        self.use_settings(opened.frontend.unwrap_or_default());
         self.link = Some(link);
         self.handle(Event::ConnectionUp);
         // Re-enter the focused document so that the server learns about
@@ -374,7 +424,7 @@ impl<C: Connector> Frontend<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ddskk_bridge_protocol::{NamedKey, PROTOCOL_VERSION};
+    use ddskk_bridge_protocol::{NamedKey, PROTOCOL_VERSION, TakenKeys};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -444,6 +494,7 @@ mod tests {
                         panel_font: None,
                         panel_font_percent: Some(175),
                         keys: self.keys.clone(),
+                        ..Default::default()
                     });
                 }
                 Ok(r)
@@ -460,7 +511,7 @@ mod tests {
         script: Vec<Result<Response, String>>,
         /// What the server sends, and what the launcher remembers.
         keys: Option<TakenKeys>,
-        saved: Option<Option<TakenKeys>>,
+        saved: Option<AppSettings>,
     }
 
     impl Connector for FakeConnector {
@@ -480,7 +531,7 @@ mod tests {
                 keys: self.keys.clone(),
             })
         }
-        fn saved_keys(&mut self) -> Option<Option<TakenKeys>> {
+        fn app_settings(&mut self) -> Option<AppSettings> {
             self.saved.clone()
         }
     }
@@ -535,7 +586,13 @@ mod tests {
             startable: true,
             script: vec![Ok(reply(InputMode::Hiragana, true, false, vec![]))],
             keys: Some(keys("f13")),
-            saved: Some(Some(keys("henkan"))),
+            saved: Some(AppSettings {
+                disabled: Some(false),
+                frontend: Some(FrontendSettings {
+                    keys: Some(keys("henkan")),
+                    ..Default::default()
+                }),
+            }),
         });
         f.set_enabled(true);
         f.set_focus(true);
@@ -551,6 +608,59 @@ mod tests {
         // The new server has other keys.
         assert!(!f.test_key(&henkan));
         assert!(f.test_key(&KeyEvent::symbol("f13", vec![])));
+    }
+
+    /// The launcher's word on whether the IME works here counts from the
+    /// next focus, whatever the default, with or without a server.
+    #[test]
+    fn disabled_applications() {
+        let says = |disabled| {
+            Some(AppSettings {
+                disabled: Some(disabled),
+                frontend: None,
+            })
+        };
+        let (mut f, log) = frontend(
+            true,
+            true,
+            vec![reply(InputMode::Hiragana, true, false, vec![])],
+        );
+        assert!(f.test_key(&KeyEvent::ctrl('j')));
+        assert!(f.key(KeyEvent::ctrl('j')).taken);
+        ops(&log);
+        f.connector.saved = says(true);
+        f.last_asked = None;
+        f.set_focus(true);
+        ops(&log);
+        for key in [KeyEvent::ctrl('j'), KeyEvent::text('a')] {
+            assert!(!f.test_key(&key));
+            assert!(!f.key(key).taken);
+        }
+        assert_eq!(f.mode(), None);
+        assert!(ops(&log).is_empty()); // not even a connection
+        f.connector.saved = says(false);
+        f.last_asked = None;
+        f.last_probe = None;
+        f.set_focus(true);
+        assert!(f.test_key(&KeyEvent::ctrl('j')));
+
+        // Emacs's own windows, before the launcher knows anything.
+        let mut f = Frontend::new(FakeConnector {
+            log: Rc::clone(&log),
+            running: true,
+            startable: true,
+            script: vec![],
+            keys: None,
+            saved: Some(AppSettings::default()),
+        });
+        f.set_disabled_default(true);
+        f.set_enabled(true);
+        f.set_focus(true);
+        assert!(!f.test_key(&KeyEvent::ctrl('j')));
+        f.connector.saved = says(false);
+        f.last_asked = None;
+        f.set_focus(true);
+        assert!(f.test_key(&KeyEvent::ctrl('j')));
     }
 
     #[test]

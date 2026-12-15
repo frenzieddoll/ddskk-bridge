@@ -58,6 +58,8 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 #[cfg(windows)]
 mod menu;
 mod merge;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod settings;
 #[cfg(windows)]
 mod windows_main;
 

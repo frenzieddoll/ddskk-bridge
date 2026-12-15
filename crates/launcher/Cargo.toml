@@ -11,6 +11,8 @@ name = "ddskk-bridge-server"
 path = "src/main.rs"
 
 [dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl"] }
+serde.workspace = true
 serde_json.workspace = true
 ddskk-bridge-ipc-client.workspace = true
 ddskk-bridge-protocol.workspace = true

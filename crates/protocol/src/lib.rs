@@ -305,10 +305,14 @@ pub struct Response {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfigStatus {
     pub errors: Vec<String>,
-    /// The keys to take, which the launcher keeps for the time when Emacs
-    /// is not running.
+    /// As in the reply to `open`. The launcher keeps this and the next
+    /// for the time when Emacs is not running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keys: Option<TakenKeys>,
+    pub frontend: Option<FrontendSettings>,
+    /// Regular expressions (of Rust's `regex`) for the names of the
+    /// applications without the IME.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disabled_applications: Option<Vec<String>>,
 }
 
 /// The reply of `stats`: open connections, their contexts, and the
@@ -346,6 +350,56 @@ pub struct FrontendSettings {
     /// The keys to take (`ddskk-bridge-latin-mode-map`...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys: Option<TakenKeys>,
+    /// The faces `ddskk-bridge-panel` and `ddskk-bridge-panel-key`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_colors: Option<PanelColors>,
+    /// Characters for the taskbar (`ddskk-bridge-mode-labels`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode_labels: Option<ModeLabels>,
+}
+
+/// Colors as `#rrggbb`; those missing are the colors of Windows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelColors {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub foreground: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// For selection keys and the registration's prompt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_foreground: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_background: Option<String>,
+}
+
+/// One character for each input mode; those missing have their default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModeLabels {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latin: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hiragana: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub katakana: Option<String>,
+    #[serde(rename = "jisx0208-latin", skip_serializing_if = "Option::is_none")]
+    pub jisx0208_latin: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub abbrev: Option<String>,
+}
+
+/// What the launcher tells an application's IME without asking Emacs,
+/// which may not be running: from the last time it was.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppSettings {
+    /// Whether the user wants no IME in this application. `None`: the
+    /// launcher does not know yet (Emacs never ran).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frontend: Option<FrontendSettings>,
 }
 
 /// A key to take, named as in [`KeyEvent`]: a symbol and its modifiers.
@@ -569,6 +623,16 @@ mod tests {
     }
 
     #[test]
+    fn colors_and_labels() {
+        let json = r##"{"panel_colors":{"background":"#112233"},"mode_labels":{"hiragana":"か","jisx0208-latin":"全"}}"##;
+        let f: FrontendSettings = serde_json::from_str(json).unwrap();
+        let labels = f.mode_labels.clone().unwrap();
+        assert_eq!(labels.hiragana.as_deref(), Some("か"));
+        assert_eq!(labels.jisx0208_latin.as_deref(), Some("全"));
+        assert_eq!(serde_json::to_string(&f).unwrap(), json);
+    }
+
+    #[test]
     fn taken_keys() {
         let keys: TakenKeys = serde_json::from_str(
             r#"{"start":[{"symbol":"henkan"}],"latin":[{"symbol":"henkan"},{"symbol":"space","modifiers":["shift"]}]}"#,
@@ -609,7 +673,7 @@ mod tests {
             Some(FrontendSettings {
                 panel_font: Some("BIZ UDGothic".into()),
                 panel_font_percent: Some(175),
-                keys: None,
+                ..Default::default()
             })
         );
         let r: Response =

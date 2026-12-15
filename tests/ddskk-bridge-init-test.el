@@ -251,5 +251,71 @@ KANA is what typing \"ka\" gives after C-j."
     (should (= (length errors) 1))
     (should (equal value '((("j" "ctrl")) "か")))))
 
+;;;; 色・表示文字・使わないアプリ
+
+(defconst ddskk-bridge-init-test--dir
+  (file-name-directory (or load-file-name buffer-file-name)))
+
+(ert-deftest ddskk-bridge-frontend-regexps ()
+  (let ((case-fold-search t) (count 0))
+    (with-temp-buffer
+      (insert-file-contents
+       (expand-file-name "fixtures/application-regexps.txt" ddskk-bridge-init-test--dir))
+      (dolist (line (split-string (buffer-string) "\n" t))
+        (unless (string-prefix-p "#" line)
+          (pcase-let ((`(,regexp ,translated ,name ,match) (split-string line "\t")))
+            (cl-incf count)
+            (ert-info (line)
+              (should (equal (ddskk-bridge-frontend-translate-regexp regexp) translated))
+              (should (eq (and (string-match-p regexp name) t) (equal match "t"))))))))
+    (should (> count 20)))
+  (dolist (regexp '("\\(a\\)\\1" "\\s-" "\\_<a" "[[:nonascii:]]" "\\(" "[a"))
+    (ert-info (regexp)
+      (should-error (ddskk-bridge-frontend-translate-regexp regexp)))))
+
+(ert-deftest ddskk-bridge-frontend-defaults ()
+  (should (equal (ddskk-bridge-init-test--eval-with
+                  "\n" '(list ddskk-bridge-frontend-values ddskk-bridge-disabled-patterns))
+                 '(nil (nil ("\\Aemacs.*\\.exe\\z"))))))
+
+(ert-deftest ddskk-bridge-frontend-settings ()
+  (should
+   (equal
+    (ddskk-bridge-init-test--eval-with
+     "(set-face-attribute 'ddskk-bridge-panel nil :foreground \"gray90\" :background \"#123\")
+(custom-set-faces '(ddskk-bridge-panel-key ((t (:foreground \"Dark Slate Blue\")))))
+(setq ddskk-bridge-mode-labels '((hiragana . \"か\") (latin . \"_\")))
+(add-to-list 'ddskk-bridge-disabled-applications \"mstsc\")\n"
+     '(list ddskk-bridge-frontend-values ddskk-bridge-disabled-patterns))
+    '(nil (((panel_colors (foreground . "#e5e5e5") (background . "#112233")
+                          (key_foreground . "#483d8b"))
+            (mode_labels (hiragana . "か") (latin . "_")))
+           ("mstsc" "\\Aemacs.*\\.exe\\z"))))))
+
+;; 使えない値は理由を残し、その項目だけ既定に戻す。
+(ert-deftest ddskk-bridge-frontend-rejected ()
+  (pcase-let
+      ((`(,errors ,values)
+        (ddskk-bridge-init-test--eval-with
+         "(set-face-attribute 'ddskk-bridge-panel nil :foreground \"no-such-color\" :background \"white\")
+(setq ddskk-bridge-mode-labels '((hiragana . \"かな\") (katakana . \"カ\") (kana . \"か\")))
+(setq ddskk-bridge-disabled-applications (list \"foo\" #'ignore \"\\\\(\" \"\"))\n"
+         '(list ddskk-bridge-frontend-values ddskk-bridge-disabled-patterns))))
+    (should (equal values '(((panel_colors (background . "#ffffff"))
+                             (mode_labels (katakana . "カ")))
+                            ("foo"))))
+    (should (= (length errors) 6))
+    (should (cl-some (lambda (e) (string-match-p "関数 は使えません" e)) errors))))
+
+;; 値がおかしくて個人設定なしで起動したら、色も既定に戻る。
+(ert-deftest ddskk-bridge-frontend-reset-on-fallback ()
+  (pcase-let ((`(,errors ,values)
+               (ddskk-bridge-init-test--eval-with
+                "(set-face-attribute 'ddskk-bridge-panel nil :foreground \"red\")
+(setq skk-rom-kana-rule-list 5)\n"
+                'ddskk-bridge-frontend-values)))
+    (should errors)
+    (should-not values)))
+
 (provide 'ddskk-bridge-init-test)
 ;;; ddskk-bridge-init-test.el ends here

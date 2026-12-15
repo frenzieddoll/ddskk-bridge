@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
 use ddskk_bridge_ipc_client::pipe;
-use ddskk_bridge_protocol::InputMode;
+use ddskk_bridge_protocol::{InputMode, ModeLabels};
 use windows::Win32::Foundation::{E_INVALIDARG, E_POINTER, POINT, RECT};
 use windows::Win32::UI::TextServices::{
     GUID_LBI_INPUTMODE, ITfLangBarItem, ITfLangBarItem_Impl, ITfLangBarItemButton,
@@ -56,15 +56,17 @@ const COMMAND_DEADLINE: std::time::Duration = std::time::Duration::from_secs(3);
 /// The cookie of our only sink.
 const SINK_COOKIE: u32 = 1;
 
-/// What the indicator shows. `None` (no server) is ASCII input.
-pub fn label(mode: Option<InputMode>) -> &'static str {
-    match mode {
-        Some(InputMode::Hiragana) => "あ",
-        Some(InputMode::Katakana) => "ア",
-        Some(InputMode::Jisx0208Latin) => "Ａ",
-        Some(InputMode::Abbrev) => "a",
-        Some(InputMode::Latin) | None => "A",
-    }
+/// What the indicator shows: the user's character for the mode or ours.
+/// `None` (no server) is ASCII input.
+pub fn label(labels: &ModeLabels, mode: Option<InputMode>) -> &str {
+    let (label, default) = match mode {
+        Some(InputMode::Hiragana) => (&labels.hiragana, "あ"),
+        Some(InputMode::Katakana) => (&labels.katakana, "ア"),
+        Some(InputMode::Jisx0208Latin) => (&labels.jisx0208_latin, "Ａ"),
+        Some(InputMode::Abbrev) => (&labels.abbrev, "a"),
+        Some(InputMode::Latin) | None => (&labels.latin, "A"),
+    };
+    label.as_deref().unwrap_or(default)
 }
 
 fn tooltip(mode: Option<InputMode>) -> &'static str {
@@ -84,6 +86,7 @@ pub struct ModeButton {
 
 struct State {
     mode: Cell<Option<InputMode>>,
+    labels: RefCell<ModeLabels>,
     sink: RefCell<Option<ITfLangBarItemSink>>,
     /// When a menu was last shown (see `MENU_DEBOUNCE`).
     menu_shown: Cell<Option<Instant>>,
@@ -94,6 +97,7 @@ impl ModeButton {
         ModeButton {
             state: ApartmentBound::new(State {
                 mode: Cell::new(None),
+                labels: RefCell::new(ModeLabels::default()),
                 sink: RefCell::new(None),
                 menu_shown: Cell::new(None),
             }),
@@ -102,9 +106,21 @@ impl ModeButton {
 
     /// Show `mode`; tells the taskbar only when it changed.
     pub fn set_mode(&self, mode: Option<InputMode>) {
-        if self.state.mode.replace(mode) == mode {
-            return;
+        if self.state.mode.replace(mode) != mode {
+            self.update();
         }
+    }
+
+    /// Use the user's characters; tells the taskbar if they changed.
+    pub fn set_labels(&self, labels: ModeLabels) {
+        let changed = *self.state.labels.borrow() != labels;
+        if changed {
+            *self.state.labels.borrow_mut() = labels;
+            self.update();
+        }
+    }
+
+    fn update(&self) {
         let sink = self.state.sink.borrow().clone();
         if let Some(sink) = sink {
             // SAFETY: a sink TSF gave us through AdviseSink.
@@ -218,11 +234,11 @@ impl ITfLangBarItemButton_Impl for ModeButton_Impl {
     }
 
     fn GetIcon(&self) -> Result<HICON> {
-        guard(|| super::icon::text_icon(label(self.mode())))
+        guard(|| super::icon::text_icon(label(&self.state.labels.borrow(), self.mode())))
     }
 
     fn GetText(&self) -> Result<BSTR> {
-        Ok(BSTR::from(label(self.mode())))
+        Ok(BSTR::from(label(&self.state.labels.borrow(), self.mode())))
     }
 }
 
@@ -348,16 +364,21 @@ mod tests {
 
     #[test]
     fn labels_follow_the_mode() {
-        assert_eq!(label(None), "A");
-        assert_eq!(label(Some(InputMode::Latin)), "A");
-        assert_eq!(label(Some(InputMode::Hiragana)), "あ");
-        assert_eq!(label(Some(InputMode::Katakana)), "ア");
+        let labels = ModeLabels {
+            katakana: Some("カ".into()),
+            ..Default::default()
+        };
+        assert_eq!(label(&labels, None), "A");
+        assert_eq!(label(&labels, Some(InputMode::Latin)), "A");
+        assert_eq!(label(&labels, Some(InputMode::Hiragana)), "あ");
+        assert_eq!(label(&labels, Some(InputMode::Katakana)), "カ");
     }
 
     #[test]
     fn mode_icons_can_be_drawn() {
+        let labels = ModeLabels::default();
         for mode in [None, Some(InputMode::Hiragana), Some(InputMode::Katakana)] {
-            let icon = super::super::icon::text_icon(label(mode)).unwrap();
+            let icon = super::super::icon::text_icon(label(&labels, mode)).unwrap();
             assert!(!icon.is_invalid());
             // SAFETY: we own the icon.
             unsafe { DestroyIcon(icon).unwrap() };

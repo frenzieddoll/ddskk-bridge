@@ -26,6 +26,7 @@
 
 (require 'cl-lib)
 (require 'ddskk-engine)
+(require 'ddskk-bridge-frontend)
 
 (defconst ddskk-server-protocol-version 1)
 
@@ -179,8 +180,9 @@ For `emacs --batch'.  Prints the port to standard error."
     `((v . ,ddskk-server-protocol-version) (id . ,id) (ok . t)
       (config . ((errors . ,(vconcat (bound-and-true-p ddskk-bridge-config-errors)))
                  ;; launcher が保存し、Emacs が動いていないときも使う。
-                 ,@(and ddskk-bridge-keys-taken
-                        `((keys . ,(ddskk-server--taken-keys)))))))))
+                 ,@(when-let* ((frontend (ddskk-server--frontend-settings)))
+                     `((frontend . ,frontend)))
+                 (disabled_applications . ,(vconcat ddskk-bridge-disabled-patterns)))))))
 
 ;;;; Version and shutdown
 ;;
@@ -263,6 +265,7 @@ In percent of Windows's message font (9 pt at 100% scaling), from 50 to
      `((panel_font . ,ddskk-bridge-panel-font)))
    (when (natnump ddskk-bridge-panel-font-percent)
      `((panel_font_percent . ,ddskk-bridge-panel-font-percent)))
+   ddskk-bridge-frontend-values
    (when ddskk-bridge-keys-taken
      `((keys . ,(ddskk-server--taken-keys))))))
 

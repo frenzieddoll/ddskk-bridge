@@ -18,6 +18,21 @@
 ;; (setq ddskk-bridge-panel-font "BIZ UDGothic")
 ;; (setq ddskk-bridge-panel-font-percent 175)
 
+;; 色は face で。使うのは文字色と背景色だけで、指定しない色は Windows の標準色。
+;; (set-face-attribute 'ddskk-bridge-panel nil :foreground "gray90" :background "gray15")
+;; (set-face-attribute 'ddskk-bridge-panel-key nil :foreground "SteelBlue")
+
+;; タスクバーの表示文字（変えたいモードだけ、1文字で）。
+;; モードは latin・hiragana・katakana・jisx0208-latin・abbrev。
+;; (setq ddskk-bridge-mode-labels '((hiragana . "か") (latin . "_")))
+
+;;;; IME を使わないアプリ
+
+;; 実行ファイル名に一致する正規表現のリスト（大文字・小文字は区別しない）。
+;; 関数は書けない（`recentf-exclude' とは違う）: Emacs が動いていないときにも、
+;; ランチャーが判定するため。後方参照や \\s・\\c・\\_< も使えない。
+;; (add-to-list 'ddskk-bridge-disabled-applications "mstsc")
+
 ;;;; IME が受け取るキー
 
 ;; 未確定がないときにアプリから受け取るキー（既定は C-j と C-l）。
