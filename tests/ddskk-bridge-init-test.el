@@ -428,7 +428,9 @@ KANA is what typing \"ka\" gives after C-j."
     (ddskk-bridge-add-jisyo "SKK-JISYO.none")
     (should (= 1 (length ddskk-bridge-config-errors)))
     ;; SKK の辞書でないものも。
-    (write-region "あ 亜\n" nil (expand-file-name "notes.txt" (funcall dir 'user)) nil 'silent)
+    ;; 英語版の Windows では、指定しないと文字コードを尋ねられて止まる。
+    (let ((coding-system-for-write 'utf-8))
+      (write-region "あ 亜\n" nil (expand-file-name "notes.txt" (funcall dir 'user)) nil 'silent))
     (ddskk-bridge-add-jisyo "notes.txt")
     (should (= 2 (length ddskk-bridge-config-errors)))
     (should (= 5 (length skk-extra-jisyo-file-list)))))
