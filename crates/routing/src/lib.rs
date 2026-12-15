@@ -456,6 +456,7 @@ mod tests {
             frontend: None,
             merge: None,
             stats: None,
+            config: None,
         }
     }
 

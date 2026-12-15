@@ -75,5 +75,66 @@
       (should-not (skk-open-server)))
     (should-not connected)))
 
+;;;; 個人設定の間違い
+
+(defun ddskk-bridge-init-test--start-with (settings)
+  "Start DDSKK in another Emacs with SETTINGS as the personal settings.
+Return (ERRORS EGG-LIKE-NEWLINE KANA): the reported errors, the value of
+`skk-egg-like-newline' and what typing \"ka\" gives."
+  (let ((file (make-temp-file "ddskk-init" nil ".el" settings))
+        (init (locate-library "ddskk-bridge-init")))
+    (unwind-protect
+        (with-temp-buffer
+          (call-process
+           (expand-file-name invocation-name invocation-directory) nil '(t nil) nil
+           "-Q" "--batch" "-L" (file-name-directory init) "-l" init
+           "--eval"
+           (format "%S" `(progn
+                           (setq skk-init-file ,(file-name-sans-extension file))
+                           (require 'ddskk-engine)
+                           (ddskk-engine-open "a")
+                           (ddskk-engine-key "a" ?\C-j)
+                           (ddskk-engine-key "a" ?k)
+                           ;; 日本語は \\x... で書き、端末の文字コードによらないようにする。
+                           (let ((print-escape-multibyte t))
+                             (princ (concat
+                                     "RESULT"
+                                     (prin1-to-string
+                                      (list ddskk-bridge-config-errors
+                                            skk-egg-like-newline
+                                            (plist-get (ddskk-engine-key "a" ?a)
+                                                       :commit)))))))))
+          (goto-char (point-min))
+          (should (search-forward "RESULT" nil t))
+          (read (current-buffer)))
+      (delete-file file))))
+
+(ert-deftest ddskk-bridge-init-good-settings-report-nothing ()
+  (should (equal (ddskk-bridge-init-test--start-with "(setq skk-egg-like-newline t)\n")
+                 '(nil t "か"))))
+
+;; エラーの手前までの設定で動き、行番号が分かる。
+(ert-deftest ddskk-bridge-init-survives-load-errors ()
+  (pcase-dolist (`(,settings ,line ,reason)
+                 '(("(setq skk-egg-like-newline t)\n\n(no-such\n 1)\n" 3 "no-such")
+                   ("(setq skk-egg-like-newline t)\n\n(setq a 1\n" 3 "閉じていません")
+                   ("(setq skk-egg-like-newline t)\n)\n" 2 "Invalid read syntax")
+                   ("(setq skk-egg-like-newline t)\n(signal 'quit nil)\n" 2 "Quit")))
+    (pcase-let ((`(,errors ,egg ,kana) (ddskk-bridge-init-test--start-with settings)))
+      (should (= (length errors) 1))
+      (should (string-match-p (format "\\.el:%d: .*%s" line reason) (car errors)))
+      (should (eq egg t))
+      (should (equal kana "か")))))
+
+;; 値がおかしくて起動できなければ、個人設定なしで動く。
+(ert-deftest ddskk-bridge-init-survives-bad-values ()
+  (pcase-let ((`(,errors ,egg ,kana)
+               (ddskk-bridge-init-test--start-with
+                "(setq skk-egg-like-newline t)\n(setq skk-rom-kana-rule-list 5)\n")))
+    (should (= (length errors) 1))
+    (should (string-match-p "個人設定を使わずに" (car errors)))
+    (should (eq egg nil))
+    (should (equal kana "か"))))
+
 (provide 'ddskk-bridge-init-test)
 ;;; ddskk-bridge-init-test.el ends here

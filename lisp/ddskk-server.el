@@ -161,6 +161,24 @@ For `emacs --batch'.  Prints the port to standard error."
                           (backup . ,(or (plist-get result :backup) :null)))))))
         (error (ddskk-server--error-reply id "merge_failed" (error-message-string err))))))))
 
+;;;; Errors in the personal settings
+;;
+;; ランチャーが Emacs を起動した後に config で尋ね、間違いがあれば利用者に
+;; 見せる（常駐 Emacs には画面がない）。個人設定は DDSKK の起動で読まれる
+;; ので、まだなら起動する。内容に利用者のファイルのパスを含むので、
+;; merge_jisyo と同じくトークンを要る。
+
+(defvar ddskk-bridge-config-errors)     ; ddskk-bridge-init.el
+
+(defun ddskk-server--config (id req)
+  "Handle a config request REQ with ID."
+  (if (not (and (stringp (alist-get 'token req))
+                (string= (alist-get 'token req) ddskk-server--token)))
+      (ddskk-server--error-reply id "unauthorized" "config needs the token")
+    (ddskk-server--ensure-ddskk)
+    `((v . ,ddskk-server-protocol-version) (id . ,id) (ok . t)
+      (config . ((errors . ,(vconcat (bound-and-true-p ddskk-bridge-config-errors))))))))
+
 ;;;; Version and shutdown
 ;;
 ;; hello の応答の server は版を含む（ランチャーのバージョン情報が使う）。
@@ -454,6 +472,7 @@ the engine still sees it, to commit before the application gets it."
       ("merge_jisyo" (ddskk-server--merge-jisyo id req))
       ("stats" (ddskk-server--stats id req))
       ("shutdown" (ddskk-server--shutdown id req))
+      ("config" (ddskk-server--config id req))
       ((guard (not (stringp context)))
        (ddskk-server--error-reply id "bad_request" "Missing context"))
       ("open"

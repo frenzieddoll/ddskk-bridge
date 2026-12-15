@@ -129,6 +129,116 @@ a CRLF or EUC-JP file is rewritten, keeping the original as a backup."
 (make-directory skk-user-directory t)
 (skk-create-file (skk-jisyo))
 
+;;;; 個人設定の間違いで入力できなくならないようにする
+
+;; DDSKK は最初の `skk-mode' で個人設定（`skk-init-file'）を読む。そこで
+;; エラーが起きると起動が途中で止まり、日本語入力に入れない。次のようにする:
+;; - 読み込みのエラー: エラーの手前までの設定で動かす。
+;; - 読めたが、値がおかしくて DDSKK が起動できない: 変数を個人設定の前に
+;;   戻し、個人設定なしで起動し直す。
+;; 理由は `ddskk-bridge-config-errors' に残し、ランチャーが利用者に見せる
+;; （ddskk-server.el の config）。
+
+(defvar ddskk-bridge-config-errors nil
+  "Descriptions of what went wrong with the personal settings, in order.")
+
+(defun ddskk-bridge--config-error (format &rest args)
+  "Note a problem with the personal settings, also in the log.
+FORMAT and ARGS are as for `format'."
+  (let ((text (apply #'format format args)))
+    (setq ddskk-bridge-config-errors
+          (append ddskk-bridge-config-errors (list text)))
+    ;; ログは UTF-8。日本語版 Windows の Emacs は、そのままでは CP932 で書く。
+    (let ((locale-coding-system 'utf-8))
+      (message "ddskk-bridge: %s" text))))
+
+(defun ddskk-bridge--load-position ()
+  "Return \"FILE:LINE\" of the form being loaded, or nil if unknown."
+  (let ((buffer (car eval-buffer-list)))
+    (when (and load-file-name (buffer-live-p buffer))
+      (with-current-buffer buffer
+        (save-excursion
+          (save-restriction
+            (widen)
+            ;; 読み終えた式の後ろにいるので、式の先頭の行を答える。括弧が
+            ;; 閉じていないときは式の前にいる（空白を飛ばす）。余分な閉じ
+            ;; 括弧のときは、その直後にいる。
+            (with-syntax-table emacs-lisp-mode-syntax-table
+              (let ((parse-sexp-ignore-comments t))
+                (condition-case nil
+                    (backward-sexp)
+                  (error (unless (eq (char-before) ?\))
+                           (forward-comment (buffer-size)))))))
+            (format "%s:%d" (abbreviate-file-name load-file-name)
+                    (line-number-at-pos))))))))
+
+(defvar ddskk-bridge--ignore-personal nil
+  "Non-nil while DDSKK starts without the personal settings.")
+
+(defun ddskk-bridge--personal-file ()
+  "Return the name of the personal settings file, for messages."
+  (let ((file (expand-file-name skk-init-file)))
+    ;; DDSKK は拡張子なしで指定し、load が .el を先に探す。
+    (abbreviate-file-name
+     (if (file-exists-p (concat file ".el")) (concat file ".el") file))))
+
+(defun ddskk-bridge--load-personal (load file &rest args)
+  "Call LOAD with FILE and ARGS; survive errors in the personal settings."
+  (cond
+   ((not (equal file skk-init-file))
+    (apply load file args))
+   (ddskk-bridge--ignore-personal nil)
+   (t
+    (let (position)
+      (condition-case err
+          (handler-bind (((error quit)
+                          (lambda (_)
+                            (setq position (ddskk-bridge--load-position)))))
+            (apply load file args))
+        ((error quit)
+         (ddskk-bridge--config-error
+          "%s: %s\nこの行より前の設定だけで動いています。"
+          (or position (ddskk-bridge--personal-file))
+          (if (eq (car err) 'end-of-file)
+              "括弧か文字列が閉じていません"
+            (error-message-string err)))
+         nil))))))
+
+(defun ddskk-bridge--settings-snapshot ()
+  "Return the default values of the variables personal settings change."
+  (let (values)
+    (mapatoms
+     (lambda (symbol)
+       (when (and (string-match-p "\\`\\(?:ddskk-bridge\\|skk\\)-[^-]" (symbol-name symbol))
+                  (not (eq symbol 'ddskk-bridge-config-errors))
+                  (default-boundp symbol))
+         (push (cons symbol (default-value symbol)) values))))
+    values))
+
+(defun ddskk-bridge--first-skk-mode (skk-mode-function &rest args)
+  "Start DDSKK: call SKK-MODE-FUNCTION with ARGS for the first time.
+If that fails because of the personal settings, start without them."
+  (advice-remove 'skk-mode #'ddskk-bridge--first-skk-mode)
+  (let ((snapshot (ddskk-bridge--settings-snapshot)))
+    (advice-add 'load :around #'ddskk-bridge--load-personal)
+    (unwind-protect
+        (condition-case err
+            (apply skk-mode-function args)
+          ((error quit)
+           (ddskk-bridge--config-error
+            "%s: 設定の値に問題があり、DDSKK を起動できませんでした: %s\n個人設定を使わずに動いています。"
+            (ddskk-bridge--personal-file) (error-message-string err))
+           (pcase-dolist (`(,symbol . ,value) snapshot)
+             (unless (eq (default-value symbol) value)
+               (set-default symbol value)))
+           (setq skk-mode nil)
+           (kill-local-variable 'skk-rule-tree)
+           (let ((ddskk-bridge--ignore-personal t))
+             (apply skk-mode-function args))))
+      (advice-remove 'load #'ddskk-bridge--load-personal))))
+
+(advice-add 'skk-mode :around #'ddskk-bridge--first-skk-mode)
+
 ;;;; 入力モードの切り替え
 
 ;; C-j は「確定し、カタカナならひらがなへ」。

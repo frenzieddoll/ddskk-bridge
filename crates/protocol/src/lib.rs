@@ -67,6 +67,12 @@ pub enum RequestBody {
     Shutdown {
         token: String,
     },
+    /// What is wrong with the personal settings (the launcher shows it).
+    /// Starts DDSKK, which reads them, if it has not started. Needs the
+    /// token like `MergeJisyo`.
+    Config {
+        token: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -280,6 +286,16 @@ pub struct Response {
     /// The reply of `stats`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stats: Option<ServerStats>,
+    /// The reply of `config`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<ConfigStatus>,
+}
+
+/// The reply of `config`: problems with the personal settings, ready to
+/// be shown to the user. Empty if all is well.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigStatus {
+    pub errors: Vec<String>,
 }
 
 /// The reply of `stats`: open connections, their contexts, and the
@@ -477,6 +493,24 @@ mod tests {
                 Effect::HideCandidates
             ]
         );
+    }
+
+    #[test]
+    fn config_messages() {
+        let line = encode_request(&Request {
+            v: PROTOCOL_VERSION,
+            id: 6,
+            body: RequestBody::Config { token: "t".into() },
+        });
+        assert_eq!(
+            String::from_utf8(line).unwrap().trim_end(),
+            r#"{"v":1,"id":6,"op":"config","token":"t"}"#
+        );
+        let r = decode_response(
+            r#"{"v":1,"id":6,"ok":true,"config":{"errors":["init.el:2: だめ"]}}"#.as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(r.config.unwrap().errors, ["init.el:2: だめ"]);
     }
 
     #[test]
