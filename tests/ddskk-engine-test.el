@@ -304,6 +304,9 @@ after all commits and pass-through keys."
     ;; DDSKK の変数で変えたキーでも。
     (let ((skk-annotation-copy-key "\C-y"))
       (should (equal (car (funcall run "C-j Kann SPC C-y")) '("金属の容器"))))
+    ;; コピーできない環境では、したことにしない。
+    (let ((ddskk-engine-copy-function nil))
+      (should (equal (funcall run "C-j Kann SPC C-c") '(nil "▼缶" nil))))
     ;; 注釈がなければ何もしない。
     (should (equal (funcall run "C-j Kanji SPC C-c") '(nil "▼漢字" nil)))
     (should (equal (funcall run "C-j Kann C-c") '(nil "▽かん" nil)))

@@ -218,12 +218,11 @@ DELAY is in milliseconds.  REGISTRATION is as in
                      (max 0 (round (* 1000 skk-annotation-delay)))
                    0)))))
 
-(defvar ddskk-engine-copy-function
-  (lambda (text)
-    (if (fboundp 'w32-set-clipboard-data)
-        (w32-set-clipboard-data text)
-      (gui-set-selection 'CLIPBOARD text)))
-  "Function putting its argument, a string, on the clipboard.")
+;; 既定が nil なのは、常駐 Emacs の `w32-set-clipboard-data' がエラーなしで戻るのに、
+;; 貼り付けられなかったため（計画書の課題）。できないのに「コピーした」と出さない。
+(defvar ddskk-engine-copy-function nil
+  "Function putting its argument, a string, on the clipboard.
+nil: annotations cannot be copied.")
 
 (defun ddskk-engine--annotation-key (event registration)
   "Do what EVENT means for annotations in the current buffer.
@@ -243,9 +242,10 @@ Return non-nil if it means something.  REGISTRATION is as in
               (_ '(not list))))
       t))
    ;; DDSKK のキー（既定は C-w）のほか、Windows の C-c でもコピーする。
-   ((or (equal (vector event) (vconcat skk-annotation-copy-key))
-        (and (eq event ?\C-c)
-             (not (ddskk-bridge-keys-command ddskk-bridge-henkan-map event))))
+   ((and ddskk-engine-copy-function
+         (or (equal (vector event) (vconcat skk-annotation-copy-key))
+             (and (eq event ?\C-c)
+                  (not (ddskk-bridge-keys-command ddskk-bridge-henkan-map event)))))
     (when-let* ((text (ddskk-engine--annotation-text registration)))
       (condition-case err
           (progn

@@ -42,7 +42,7 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 | カタカナを候補に足す | =(setq skk-search-katakana t)= |
 | サ変動詞（=BenkyouSuru= → 勉強する） | =(setq skk-search-sagyo-henkaku t)= |
 | 日付の数字の形 | =(setq skk-number-style 0)=（0 半角、1 全角、2 漢数字） |
-| 候補の注釈を出す | =(setq skk-show-annotation t)=。▼では 1 秒後に下に出る（=skk-annotation-delay=）。=C-c= でコピー。候補一覧では =^= で表示を切り替える。辞書登録で =語;注釈= と書けば付けられる（そのときは DDSKK と同じく =;注釈= も文書に入る） |
+| 候補の注釈を出す | =(setq skk-show-annotation t)=。▼では 1 秒後に下に出る（=skk-annotation-delay=）。コピー（=C-w=）はまだできない。候補一覧では =^= で表示を切り替える。辞書登録で =語;注釈= と書けば付けられる（そのときは DDSKK と同じく =;注釈= も文書に入る） |
 | メッセージを日本語にする | =(setq skk-japanese-message-and-error t)=（既定は英語） |
 | ローマ字の規則 | =skk-rom-kana-rule-list= |
 | 確定するキー | =(setq skk-kakutei-key "\C-m")= |
