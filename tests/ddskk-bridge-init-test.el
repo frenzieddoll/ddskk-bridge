@@ -365,5 +365,78 @@ KANA is what typing \"ka\" gives after C-j."
     (should (= 1 (funcall told "192.0.2.1" '(("192.0.2.1" nil nil 1178)))))
     (should (= 1 (funcall told nil '(("dict.example.invalid" nil nil 1178)))))))
 
+;; 辞書を足す関数。置き場は一時フォルダー（HOME と、仮のインストール先）。
+(defmacro ddskk-bridge-test--with-dictionaries (files &rest body)
+  "Run BODY with FILES, a list of (PLACE NAME CODING TEXT)."
+  (declare (indent 1))
+  `(let* ((root (file-name-as-directory (make-temp-file "ddskk-dict" t)))
+          (ddskk-bridge-root (expand-file-name "app/" root))
+          (process-environment (cons (concat "HOME=" root) process-environment))
+          (skk-extra-jisyo-file-list nil)
+          (skk-itaiji-jisyo nil)
+          (skk-search-prog-list skk-search-prog-list)
+          (ddskk-bridge-config-errors nil)
+          (dir (lambda (place) (if (eq place 'app) (expand-file-name "dict/" ddskk-bridge-root)
+                                 (expand-file-name ".ddskk-bridge/jisyo/" root)))))
+     (unwind-protect
+         (progn
+           (pcase-dolist (`(,place ,name ,coding ,text) ,files)
+             (make-directory (funcall dir place) t)
+             (let ((coding-system-for-write coding))
+               (write-region text nil (expand-file-name name (funcall dir place)) nil 'silent)))
+           ,@body)
+       (delete-directory root t))))
+
+(ert-deftest ddskk-bridge-add-jisyo-finds-files ()
+  (ddskk-bridge-test--with-dictionaries
+      '((app "SKK-JISYO.geo" euc-jp ";; -*- coding: euc-jp -*-\n;; okuri-ari entries.\n;; okuri-nasi entries.\nあ /亜/\n")
+        (app "SKK-JISYO.zipcode" euc-jis-2004 ";; -*- coding: euc-jis-2004 -*-\n;; okuri-ari entries.\n;; okuri-nasi entries.\n1 /一/\n")
+        (app "SKK-JISYO.itaiji" euc-jp ";; okuri-ari entries.\n;; okuri-nasi entries.\n亜 /亞/\n")
+        (app "both" euc-jp ";; okuri-ari entries.\n;; okuri-nasi entries.\nあ /亜/\n")
+        (user "both" utf-8 ";; okuri-ari entries.\n;; okuri-nasi entries.\nあ /亜/\n")
+        (user "odd" utf-8 ";; coding: no-such-coding\n;; okuri-ari entries.\n;; okuri-nasi entries.\nあ /亜/\n"))
+    (dolist (name '("SKK-JISYO.zipcode" "SKK-JISYO.geo" "both" "odd" "SKK-JISYO.itaiji" "SKK-JISYO.geo"))
+      (ddskk-bridge-add-jisyo name))
+    (ddskk-bridge-add-jisyo (expand-file-name "both" (funcall dir 'app)))
+    (should (equal skk-extra-jisyo-file-list
+                   (mapcar (lambda (e) (cons (expand-file-name (nth 1 e) (funcall dir (car e))) (nth 2 e)))
+                           '((app "SKK-JISYO.zipcode" euc-jis-2004) (app "SKK-JISYO.geo" euc-jp)
+                             (user "both" utf-8) (user "odd" utf-8) (app "both" euc-jp)))))
+    (should (equal (file-name-nondirectory (car skk-itaiji-jisyo)) "SKK-JISYO.itaiji"))
+    (should-not ddskk-bridge-config-errors)
+    ;; ない辞書は知らせるだけ。
+    (ddskk-bridge-add-jisyo "SKK-JISYO.none")
+    (should (= 1 (length ddskk-bridge-config-errors)))
+    ;; SKK の辞書でないものも。
+    (write-region "あ 亜\n" nil (expand-file-name "notes.txt" (funcall dir 'user)) nil 'silent)
+    (ddskk-bridge-add-jisyo "notes.txt")
+    (should (= 2 (length ddskk-bridge-config-errors)))
+    (should (= 5 (length skk-extra-jisyo-file-list)))))
+
+(ert-deftest ddskk-bridge-add-jisyo-order ()
+  (ddskk-bridge-test--with-dictionaries
+      '((user "test-first-1" utf-8 ";; okuri-ari entries.\n;; okuri-nasi entries.\nかんじ /先一/\n")
+        (user "test-first-2" utf-8 ";; okuri-ari entries.\n;; okuri-nasi entries.\nかんじ /先二/\n")
+        (user "test-after" utf-8 ";; okuri-ari entries.\n;; okuri-nasi entries.\nかんじ /後/\n"))
+    (ddskk-bridge-add-jisyo "test-after")
+    (dotimes (_ 2)
+      (ddskk-bridge-add-jisyo "test-first-1" 'first)
+      (ddskk-bridge-add-jisyo "test-first-2" 'first))
+    (unwind-protect
+        (let* ((skk-henkan-key "かんじ") (skk-henkan-okurigana nil) (skk-okuri-char nil)
+               (found (seq-mapcat (lambda (form) (copy-sequence (eval form t))) skk-search-prog-list))
+               (place (lambda (word) (seq-position found word))))
+          (should (< (funcall place "先一") (funcall place "先二")
+                     (funcall place "漢字") (funcall place "後"))))
+      (dolist (name '("test-first-1" "test-first-2" "test-after"))
+        (when (get-buffer (concat " *" name "*")) (kill-buffer (concat " *" name "*")))))))
+
+(ert-deftest ddskk-bridge-main-dictionary ()
+  (ddskk-bridge-test--with-dictionaries '((app "SKK-JISYO.geo" euc-jp ""))
+    (should (equal (file-name-directory (car (ddskk-bridge-dictionaries-base)))
+                   (expand-file-name "~/.ddskk-bridge/"))))
+  (ddskk-bridge-test--with-dictionaries '((app "SKK-JISYO.S" euc-jp "") (app "SKK-JISYO.ML" euc-jp ""))
+    (should (equal (file-name-nondirectory (car (ddskk-bridge-dictionaries-base))) "SKK-JISYO.ML"))))
+
 (provide 'ddskk-bridge-init-test)
 ;;; ddskk-bridge-init-test.el ends here

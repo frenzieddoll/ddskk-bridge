@@ -1,4 +1,4 @@
-; Inno Setup 6 script for ddskk-bridge. Built by installer\build-package.ps1,
+﻿; Inno Setup 6 script for ddskk-bridge. Built by installer\build-package.ps1,
 ; which stages the files and passes:
 ;   /DAppVersion=0.1.0 /DStageDir=...\target\package\stage
 ;
@@ -13,7 +13,7 @@
 ; still in use. The DLLs' names carry the build time, so that a deletion
 ; scheduled for an old DLL never hits a new one of the same name.
 ;
-; Keep this file ASCII.
+; This file is UTF-8 with a BOM, for the Japanese texts.
 
 #ifndef AppVersion
   #error Pass /DAppVersion=X.Y.Z (see installer\build-package.ps1)
@@ -54,6 +54,88 @@ CloseApplications=no
 Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+ja.DictSetup=使う辞書を選ぶ
+en.DictSetup=Choose the dictionaries
+ja.DictBase=基本の辞書（SKK-JISYO）
+en.DictBase=Main dictionary (SKK-JISYO)
+ja.DictExtra=追加の辞書（使うには init.el に書きます。初めてのときは自動で書きます）
+en.DictExtra=More dictionaries (used when listed in init.el; written there for new users)
+ja.DictBaseL=L（約17万語。おすすめ）
+en.DictBaseL=L (about 170,000 words; recommended)
+ja.DictBaseML=ML（約5万語）
+en.DictBaseML=ML (about 50,000 words)
+ja.DictBaseM=M（約8千語）
+en.DictBaseM=M (about 8,000 words)
+ja.DictBaseS=S（約3千語）
+en.DictBaseS=S (about 3,000 words)
+ja.Dict_lisp=lisp: 日付・時刻・単位の換算（きょう、いま、#にちご など）
+en.Dict_lisp=lisp: Dates, times, units (kyou, ima, ...)
+ja.Dict_jinmei=jinmei: 人名（姓・名）
+en.Dict_jinmei=jinmei: Family and given names
+ja.Dict_fullname=fullname: 有名人などの氏名
+en.Dict_fullname=fullname: Full names of well-known people
+ja.Dict_propernoun=propernoun: 固有名詞（会社・製品・作品など）
+en.Dict_propernoun=propernoun: Proper nouns
+ja.Dict_geo=geo: 地名
+en.Dict_geo=geo: Place names
+ja.Dict_station=station: 駅名
+en.Dict_station=station: Railway stations
+ja.Dict_okinawa=okinawa: 沖縄の言葉・地名・人名
+en.Dict_okinawa=okinawa: Okinawan words and names
+ja.Dict_law=law: 法律用語
+en.Dict_law=law: Legal terms
+ja.Dict_assoc=assoc: 記号・略語などの連想
+en.Dict_assoc=assoc: Symbols and abbreviations
+ja.Dict_pubdicplus=pubdic+: Pubdic+ の追加の語
+en.Dict_pubdicplus=pubdic+: Additional words from Pubdic+
+ja.Dict_edict=edict: 英和（英単語から日本語）
+en.Dict_edict=edict: English to Japanese
+ja.Dict_zipcode=zipcode: 郵便番号から住所（/1000001 のように打つ）
+en.Dict_zipcode=zipcode: Addresses by postal code (/1000001)
+ja.Dict_office_zipcode=office.zipcode: 郵便番号（事業所）
+en.Dict_office_zipcode=office.zipcode: Postal codes of offices
+ja.Dict_jis2=JIS2: JIS 第2水準の漢字（部首の名前で引く）
+en.Dict_jis2=JIS2: JIS level 2 kanji, by radical name
+ja.Dict_jis2004=JIS2004: JIS X 0213:2004 で追加された漢字
+en.Dict_jis2004=JIS2004: Kanji added in JIS X 0213:2004
+ja.Dict_jis3_4=JIS3_4: JIS 第3・第4水準の漢字
+en.Dict_jis3_4=JIS3_4: JIS level 3 and 4 kanji
+ja.Dict_itaiji=itaiji: 異体字
+en.Dict_itaiji=itaiji: Variant kanji
+
+; One "type" only, so setup shows just the list. The dictionaries go into
+; Program Files: DDSKK runs Lisp in them, so changing them should need an
+; administrator. The launcher makes a new user's init.el from the ones it
+; finds there (crates\launcher\src\first_settings.rs).
+[Types]
+Name: "custom"; Description: "{cm:DictSetup}"; Flags: iscustom
+
+[Components]
+Name: "base"; Description: "{cm:DictBase}"; Types: custom; Flags: fixed
+Name: "base\l"; Description: "{cm:DictBaseL}"; Types: custom; Flags: exclusive
+Name: "base\ml"; Description: "{cm:DictBaseML}"; Flags: exclusive
+Name: "base\m"; Description: "{cm:DictBaseM}"; Flags: exclusive
+Name: "base\s"; Description: "{cm:DictBaseS}"; Flags: exclusive
+Name: "extra"; Description: "{cm:DictExtra}"
+Name: "extra\lisp"; Description: "{cm:Dict_lisp}"
+Name: "extra\jinmei"; Description: "{cm:Dict_jinmei}"
+Name: "extra\fullname"; Description: "{cm:Dict_fullname}"
+Name: "extra\propernoun"; Description: "{cm:Dict_propernoun}"
+Name: "extra\geo"; Description: "{cm:Dict_geo}"
+Name: "extra\station"; Description: "{cm:Dict_station}"
+Name: "extra\okinawa"; Description: "{cm:Dict_okinawa}"
+Name: "extra\law"; Description: "{cm:Dict_law}"
+Name: "extra\assoc"; Description: "{cm:Dict_assoc}"
+Name: "extra\pubdicplus"; Description: "{cm:Dict_pubdicplus}"
+Name: "extra\edict"; Description: "{cm:Dict_edict}"
+Name: "extra\zipcode"; Description: "{cm:Dict_zipcode}"
+Name: "extra\office_zipcode"; Description: "{cm:Dict_office_zipcode}"
+Name: "extra\jis2"; Description: "{cm:Dict_jis2}"
+Name: "extra\jis2004"; Description: "{cm:Dict_jis2004}"
+Name: "extra\jis3_4"; Description: "{cm:Dict_jis3_4}"
+Name: "extra\itaiji"; Description: "{cm:Dict_itaiji}"
+
 [Files]
 ; The 32-bit DLL first: the TSF profile records the path of the DLL that
 ; registered last, and that should be the 64-bit one.
@@ -62,16 +144,38 @@ Source: "{#StageDir}\bin\ddskk_bridge_tsf64.dll"; DestDir: "{app}\bin"; DestName
 Source: "{#StageDir}\ddskk-bridge-server.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\lisp\*"; DestDir: "{app}\lisp"; Flags: ignoreversion recursesubdirs
 Source: "{#StageDir}\ddskk\*"; DestDir: "{app}\ddskk"; Flags: ignoreversion recursesubdirs
-Source: "{#StageDir}\dict\*"; DestDir: "{app}\dict"; Flags: ignoreversion recursesubdirs
+Source: "{#StageDir}\dict\SKK-JISYO.L"; DestDir: "{app}\dict"; Components: base\l; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.ML"; DestDir: "{app}\dict"; Components: base\ml; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.M"; DestDir: "{app}\dict"; Components: base\m; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.S"; DestDir: "{app}\dict"; Components: base\s; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.lisp"; DestDir: "{app}\dict"; Components: extra\lisp; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.jinmei"; DestDir: "{app}\dict"; Components: extra\jinmei; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.fullname"; DestDir: "{app}\dict"; Components: extra\fullname; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.propernoun"; DestDir: "{app}\dict"; Components: extra\propernoun; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.geo"; DestDir: "{app}\dict"; Components: extra\geo; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.station"; DestDir: "{app}\dict"; Components: extra\station; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.okinawa"; DestDir: "{app}\dict"; Components: extra\okinawa; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.law"; DestDir: "{app}\dict"; Components: extra\law; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.assoc"; DestDir: "{app}\dict"; Components: extra\assoc; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.pubdic+"; DestDir: "{app}\dict"; Components: extra\pubdicplus; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.edict"; DestDir: "{app}\dict"; Components: extra\edict; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.zipcode"; DestDir: "{app}\dict"; Components: extra\zipcode; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.office.zipcode"; DestDir: "{app}\dict"; Components: extra\office_zipcode; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.JIS2"; DestDir: "{app}\dict"; Components: extra\jis2; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.JIS2004"; DestDir: "{app}\dict"; Components: extra\jis2004; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.JIS3_4"; DestDir: "{app}\dict"; Components: extra\jis3_4; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.itaiji"; DestDir: "{app}\dict"; Components: extra\itaiji; Flags: ignoreversion
 Source: "{#StageDir}\emacs\*"; DestDir: "{app}\emacs"; Flags: ignoreversion recursesubdirs
 Source: "{#StageDir}\doc\*"; DestDir: "{app}\doc"; Flags: ignoreversion recursesubdirs
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs
 
 [InstallDelete]
-; Files of an earlier version that this one does not have.
+; Files of an earlier version that this one does not have, and
+; dictionaries no longer chosen.
 Type: filesandordirs; Name: "{app}\lisp"
 Type: filesandordirs; Name: "{app}\ddskk"
 Type: filesandordirs; Name: "{app}\emacs"
+Type: filesandordirs; Name: "{app}\dict"
 Type: filesandordirs; Name: "{app}\licenses"
 
 [Registry]

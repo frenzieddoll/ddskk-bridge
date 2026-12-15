@@ -24,7 +24,7 @@
 ;;   初期モード（ASCII）はサーバー側（ddskk-engine.el）が決める。
 ;;
 ;; DDSKK と共通辞書は、インストールしたもの（このファイルの lisp ディレクトリと
-;; 並ぶ ddskk と dict/SKK-JISYO.L）があればそれを、なければ ~/.ddskk-bridge の下の
+;; 並ぶ ddskk と dict/SKK-JISYO.*）があればそれを、なければ ~/.ddskk-bridge の下の
 ;; ものを使う（開発・テスト用）。
 
 ;;; Code:
@@ -58,11 +58,10 @@
 (setq skk-jisyo-code 'utf-8-unix)
 
 ;; 共有辞書（読み取り専用）。通常の Emacs と同じファイルを参照してよい。
-;; SKK-JISYO.L は配布元のまま EUC-JP。skk-jisyo-code が使われないよう、
-;; ファイルごとに文字コードを指定する。
-(setq skk-large-jisyo
-      (cons (ddskk-bridge--installed-or "dict/SKK-JISYO.L" "~/.ddskk-bridge/SKK-JISYO.L")
-            'euc-jp))
+(require 'ddskk-bridge-dictionaries
+         (expand-file-name "ddskk-bridge-dictionaries"
+                           (file-name-directory (or load-file-name buffer-file-name))))
+(setq skk-large-jisyo (ddskk-bridge-dictionaries-base))
 
 ;; DDSKK は skk-large-jisyo が文字列でないと「辞書がない」とみなし、
 ;; leim/ja-dic も検索してしまう（init.el では起きない）。

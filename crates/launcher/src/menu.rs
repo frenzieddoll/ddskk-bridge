@@ -8,7 +8,6 @@
 //! before it sends a command, so the dialogs and message boxes shown here
 //! come up in front.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,14 +23,15 @@ use windows::Win32::UI::Shell::{SE_ERR_NOASSOC, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
+use crate::first_settings::user_dir;
 use crate::windows_main::{Emacs, message_box};
-use crate::{merge, old_log, report};
+use crate::{first_settings, merge, old_log, report};
 
 /// Do `command` (one of `pipe::COMMANDS`).
 pub fn run(emacs: &Arc<Emacs>, command: &str) {
     let result = match command {
         pipe::RESTART => emacs.restart().map(|_| ()),
-        pipe::OPEN_SETTINGS => open_settings(),
+        pipe::OPEN_SETTINGS => open_settings(emacs),
         pipe::OPEN_FOLDER => user_dir().and_then(|dir| open(&dir)),
         pipe::OPEN_LOG => open_log(emacs),
         pipe::MERGE => {
@@ -50,43 +50,16 @@ pub fn run(emacs: &Arc<Emacs>, command: &str) {
     }
 }
 
-/// `~/.ddskk-bridge/user`, made if missing (HOME as Emacs sees it).
-fn user_dir() -> Result<PathBuf, String> {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .ok_or("cannot find the home directory")?;
-    let dir = PathBuf::from(home).join(".ddskk-bridge").join("user");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    Ok(dir)
-}
-
-/// Open init.el (or a plain `init` from before), first making init.el
-/// from the example installed with ddskk-bridge if there is neither.
-fn open_settings() -> Result<(), String> {
+/// Open init.el (or a plain `init` from before), first making init.el if
+/// there is neither.
+fn open_settings(emacs: &Arc<Emacs>) -> Result<(), String> {
     let dir = user_dir()?;
     let init_el = dir.join("init.el");
     let init = dir.join("init");
     if !init_el.exists() && init.exists() {
         return open(&init);
     }
-    if !init_el.exists() {
-        let example = std::env::current_exe()
-            .map_err(|e| e.to_string())?
-            .with_file_name("doc")
-            .join("user-init-example.el");
-        if example.is_file() {
-            std::fs::copy(&example, &init_el)
-        } else {
-            std::fs::File::create(&init_el).and_then(|mut f| {
-                writeln!(
-                    f,
-                    ";;; init.el --- DDSKK settings for ddskk-bridge  -*- lexical-binding: t; -*-"
-                )
-                .map(|_| 0)
-            })
-        }
-        .map_err(|e| format!("cannot create {}: {e}", init_el.display()))?;
-    }
+    first_settings::make(&init_el, &emacs.config.lisp_dir)?;
     open(&init_el)
 }
 
