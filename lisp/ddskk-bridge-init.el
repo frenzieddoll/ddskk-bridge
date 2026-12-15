@@ -107,6 +107,9 @@
 (require 'ddskk-bridge-keys
          (expand-file-name "ddskk-bridge-keys"
                            (file-name-directory (or load-file-name buffer-file-name))))
+(require 'ddskk-bridge-study
+         (expand-file-name "ddskk-bridge-study"
+                           (file-name-directory (or load-file-name buffer-file-name))))
 (require 'ddskk-bridge-frontend
          (expand-file-name "ddskk-bridge-frontend"
                            (file-name-directory (or load-file-name buffer-file-name))))
@@ -127,10 +130,10 @@ a CRLF or EUC-JP file is rewritten, keeping the original as a backup."
 
 (advice-add 'skk-get-jisyo-buffer :before #'ddskk-bridge--normalize-jisyo)
 
-;; record（統計）と study（学習）は使わない。どちらも Emacs の終了時
-;; （kill-emacs-hook）にしか保存されず、常駐 Emacs はランチャーのジョブごと
-;; 強制終了されるので残らない。候補の順番の学習は個人辞書に入り、
-;; ddskk-server.el が更新のたびに保存する。
+;; record（統計）は使わない。Emacs の終了時（kill-emacs-hook）にしか保存され
+;; ず、見る画面もない。候補の順番の学習は個人辞書に入り、ddskk-server.el が
+;; 更新のたびに保存する。study（文脈の学習）は、個人設定に (require 'skk-study)
+;; と書いたときに使う（ddskk-bridge-study.el）。
 (setq skk-keep-record nil)
 
 ;; DDSKK はユーザー辞書を初めて作るとき、知らせるために 3 秒待つ
@@ -251,7 +254,8 @@ If that fails because of the personal settings, start without them."
       (advice-remove 'load #'ddskk-bridge--load-personal)))
   (ddskk-bridge-keys-finish)
   (ddskk-bridge-frontend-finish)
-  (ddskk-bridge-network-finish))
+  (ddskk-bridge-network-finish)
+  (ddskk-bridge-study-finish))
 
 (advice-add 'skk-mode :around #'ddskk-bridge--first-skk-mode)
 

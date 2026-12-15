@@ -846,8 +846,48 @@ drops the prefix."
          (text (buffer-substring-no-properties start end)))
     (set-marker ddskk-engine--commit-end end)
     (when (ddskk-engine--idle-p)
+      (ddskk-engine--count-erased)
       (erase-buffer))
     text))
+
+;; skk-study は、直前の確定から `skk-study-max-distance' 文字より離れた語を
+;; 関連付けない。確定した文字は消しているので、消した分を数えて補う。
+
+(defvar-local ddskk-engine--erased 0
+  "Characters erased from the buffer since DDSKK's last conversion.")
+
+(defun ddskk-engine--count-erased ()
+  "Note that the buffer is about to be erased."
+  (let* ((point (skk-get-last-henkan-datum 'henkan-point))
+         (here (and (markerp point) (eq (marker-buffer point) (current-buffer))
+                    (> point (point-min)))))
+    (setq ddskk-engine--erased
+          (if here
+              ;; 前に消した後で、新しく変換して確定した。
+              (- (point-max) point)
+            (+ ddskk-engine--erased (buffer-size))))))
+
+(defvar skk-study-max-distance)
+
+(defun ddskk-engine--study-distance (buffer)
+  "Return how much more than DDSKK sees BUFFER moved since the last conversion."
+  (with-current-buffer buffer
+    (let ((point (skk-get-last-henkan-datum 'henkan-point)))
+      (if (and (markerp point) (eq (marker-buffer point) buffer)
+               (= point (point-min)))
+          ddskk-engine--erased
+        0))))
+
+(defun ddskk-engine--study-update (update buffer &rest args)
+  "Call UPDATE, `skk-study-update', with BUFFER and ARGS.
+Its idea of the distance from the last conversion includes erased text."
+  (let ((skk-study-max-distance
+         (and skk-study-max-distance
+              (- skk-study-max-distance (ddskk-engine--study-distance buffer)))))
+    (apply update buffer args)))
+
+(with-eval-after-load 'skk-study
+  (advice-add 'skk-study-update :around #'ddskk-engine--study-update))
 
 (defun ddskk-engine--preedit ()
   "Return (TEXT . CURSOR) for the uncommitted text.

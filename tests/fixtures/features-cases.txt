@@ -208,6 +208,17 @@ jisyo: あめ /雨/
 jisyo: かさ /傘/
 C-j Ame SPC C-j ga HuRu C-j Kasa SPC C-j wo HuRu SPC C-j Ame SPC C-j ga HuRu	document: "雨が降る傘を振る雨が"  preedit: "▼降る"
 
+[文脈の学習の距離]
+init: (require 'skk-study)
+init: (setq skk-jisyo-fix-order t)
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: あめ /雨/
+jisyo: かみ /紙/髪/
+C-j Ame SPC C-j Kami SPC SPC C-j Ame SPC C-j Kami SPC	document: "雨髪雨"  preedit: "▼髪"
+C-j Ame SPC C-j aaaaaaaaaaaaaaaaaaaaaaaaaaa Kami SPC SPC C-j Ame SPC C-j Kami SPC	document: "雨あああああああああああああああああああああああああああ髪雨"  preedit: "▼髪"
+C-j Ame SPC C-j aaaaaaaaaaaaaaaaaaaaaaaaaaaa Kami SPC SPC C-j Ame SPC C-j Kami SPC	document: "雨ああああああああああああああああああああああああああああ髪雨"  preedit: "▼紙"
+
 [注釈つきの登録]
 C-j Tesuto SPC C-l abc;memo RET Tesuto SPC	document: "abc;memo"  preedit: "▼abc"
 
