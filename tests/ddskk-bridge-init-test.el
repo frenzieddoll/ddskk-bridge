@@ -328,5 +328,42 @@ KANA is what typing \"ka\" gives after C-j."
     (should errors)
     (should-not values)))
 
+(ert-deftest ddskk-bridge-network-local-only ()
+  ;; この PC の中にはつながり、外にはつながらない（接続を試みる前に止まる）。
+  (let* ((server (make-network-process
+                  :name "ddskk-bridge-test-network" :server t :host "127.0.0.1"
+                  :service t :family 'ipv4 :noquery t))
+         (port (process-contact server :service)))
+    (unwind-protect
+        (progn
+          (dolist (host '("127.0.0.1" local))
+            (delete-process (make-network-process
+                             :name "c" :host host :service port :family 'ipv4)))
+          (delete-process (open-network-stream "c" nil "127.0.0.1" port)))
+      (delete-process server)))
+  ;; 192.0.2.0/24 と .invalid は例示用で、実在しない。
+  (dolist (args '((:host "192.0.2.1" :service 80)
+                  (:host "example.invalid" :service 80)
+                  (:host "127.0.0.1.example.invalid" :service 80)
+                  (:host "localhost\n.example.invalid" :service 80)
+                  (:remote [192 0 2 1 80])
+                  (:host "127.0.0.1" :remote [192 0 2 1 80])
+                  (:server t :service t)
+                  (:server t :host "0.0.0.0" :service t)))
+    (let ((err (should-error (apply #'make-network-process :name "c" args))))
+      (should (string-match-p "does not connect to other" (error-message-string err)))))
+  (should-error (open-network-stream "c" nil "192.0.2.1" 80)))
+
+(ert-deftest ddskk-bridge-network-tells-about-servers ()
+  (let ((told (lambda (host list)
+                (let ((skk-server-host host) (skk-servers-list list)
+                      (ddskk-bridge-config-errors nil))
+                  (ddskk-bridge-network-finish)
+                  (length ddskk-bridge-config-errors)))))
+    (should (= 0 (funcall told nil nil)))
+    (should (= 0 (funcall told "127.0.0.1" '(("localhost" nil nil 1178)))))
+    (should (= 1 (funcall told "192.0.2.1" '(("192.0.2.1" nil nil 1178)))))
+    (should (= 1 (funcall told nil '(("dict.example.invalid" nil nil 1178)))))))
+
 (provide 'ddskk-bridge-init-test)
 ;;; ddskk-bridge-init-test.el ends here

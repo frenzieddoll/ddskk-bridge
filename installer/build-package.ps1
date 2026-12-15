@@ -71,13 +71,16 @@ $SourceArchives = @(
 # Besides what DDSKK itself needs, the directories after 'language' are
 # for Lisp candidates and optional DDSKK features: calendar (dates,
 # sunrise, moon phases, holidays) and calc for candidates that compute,
-# leim\ja-dic for skk-search-ja-dic, url and net for skk-search-web and
-# annotations fetched from the web (url-http also needs mail and one
-# file of gnus, $EmacsLispFiles).
+# leim\ja-dic for skk-search-ja-dic.
+# The Lisp for the web and mail (url, net, mail, gnus) is left out on
+# purpose: readings must not leave the PC, and DDSKK runs candidates
+# that are Lisp, so ones from the network could run anything. Of net,
+# only what open-network-stream needs is here, for a dictionary server on
+# this PC (lisp\ddskk-bridge-network.el refuses others).
 $EmacsDlls = @('libgmp-10.dll', 'libwinpthread-1.dll')
 $EmacsLispDirs = @('.', 'emacs-lisp', 'international', 'language',
-                   'calendar', 'calc', 'leim\ja-dic', 'url', 'net', 'mail')
-$EmacsLispFiles = @('gnus\mm-util.elc')
+                   'calendar', 'calc', 'leim\ja-dic')
+$EmacsLispFiles = @('net\network-stream.elc', 'net\nsm.elc', 'net\puny.elc')
 
 $Root = Split-Path $PSScriptRoot -Parent
 

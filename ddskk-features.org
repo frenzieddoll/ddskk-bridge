@@ -25,7 +25,7 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 | 読みの補完 | ▽で =TAB=。続けて =.= で次、=,= で前、=C-g= で元の読み。個人辞書にある語が対象 |
 | 接頭辞・接尾辞 | =Tyou>= → 超、=Kanji SPC >teki SPC= → 漢字的 |
 | 数値変換 | =Dai12kai SPC= → 第１２回・第12回・第十二回 など（辞書の =#0= 〜 =#5=、=#8=） |
-| S式の候補（プログラム実行変換） | 辞書の候補に S式を書くと、評価した結果が出る。日付の辞書は README の「設定」を参照 |
+| S式の候補（プログラム実行変換） | 辞書の候補に S式を書くと、評価した結果が出る（実行されるので、信頼できる辞書だけを使う）。日付の辞書は README の「設定」を参照 |
 | DDSKK のメッセージ（補完の候補がない、など） | 未確定文字列の下に出る。次のキーか 5 秒で消える（=ddskk-bridge-message-timeout= で変えられる） |
 | 変換の学習 | 確定した候補が次から先頭に来る |
 
@@ -53,7 +53,7 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 | 辞書を足す | =(setq skk-extra-jisyo-file-list '(("~/.ddskk-bridge/jisyo/SKK-JISYO.jinmei" . euc-jp)))= |
 | CDB 形式の辞書 | =(setq skk-cdb-large-jisyo "~/.ddskk-bridge/jisyo/SKK-JISYO.L.cdb")= |
 | Emacs 付属の辞書（ja-dic） | =(setq skk-large-jisyo nil skk-inhibit-ja-dic-search nil)= |
-| 辞書サーバー（skkserv） | =(setq skk-server-host "127.0.0.1" skk-server-portnum 1178)=。読みがそのサーバーに送られる。サーバーが止まっていると、候補がなくなるたびに数秒待つ |
+| 辞書サーバー（skkserv） | =(setq skk-server-host "127.0.0.1" skk-server-portnum 1178)=。この PC の中のサーバーだけ（安全のため、ほかの PC にはつながらない）。サーバーが止まっていると、候補がなくなるたびに数秒待つ |
 | 辞書サーバーでの補完 | 上に加えて =(require 'skk-server-completion)= と =(add-to-list 'skk-completion-prog-list '(skk-comp-by-server-completion) t)= |
 | 送り仮名が一致する候補だけを出す | =(setq skk-henkan-okuri-strictly t)= |
 | 送り仮名が一致する候補を先に出す | =(setq skk-henkan-strict-okuri-precedence t)= |
@@ -86,7 +86,7 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 ** 使えるようにしない
 | 機能 | 理由 |
 |------+------|
-| 通信を使うもの（skk-get、skk-search-web、Google・Wikipedia など） | 安全のため、入力した読みを外に送らない。追加の辞書はファイルで置く |
+| 通信を使うもの（skk-get、skk-search-web、Google・Wikipedia など） | 安全のため、入力した読みを外に送らない（Web 用の Lisp を同梱せず、PC の外への接続も止めている）。追加の辞書はファイルで置く |
 | isearch、VIP、picture-mode、オートフィル、領域の操作、文脈による自動のモード切り替え | Emacs のバッファの文字を扱う機能で、IME からはアプリの文書が見えない |
 | モードライン、カーソルの色、候補一覧の出し方（tooltip など） | Emacs の画面の機能。モードはタスクバーに、候補一覧は IME のウィンドウに出る |
 | 個人辞書の編集（skk-edit-jisyo）、統計の表示 | Emacs の画面がない |

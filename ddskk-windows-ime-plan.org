@@ -710,7 +710,14 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
   - 複数表示（skk-dcomp-multiple-activate）は候補一覧と同じウィンドウに出す。選ぶのは TAB で、選択キーはない。
 - ミニバッファ: 今の登録・確認は「中断して、答えを持って同じキーを再実行する」方式。途中で副作用のある命令では再実行が安全でない。Emacs の中で待ちながら次の要求を処理する方式（入れ子のループ）と比べる試作を先に行う。確かめる点は、待っている間の別アプリの入力・フォーカス喪失・切断、入れ子の順序。
 - アプリの文書: 対応は TSF を通した読み書きで、アプリによってできないことがある。まず、直前に確定した文字列だけを戻す skk-undo-kakutei を試し、その結果で再変換に進むか決める。
-- 通信はしない（2026-12-15決定）: Emacs にも setup.exe・launcher にも HTTPS を入れない。安全のためで、Web を使う候補・注釈は対象外とする。同梱の Emacs は GnuTLS の DLL を含まないので https は今も使えないが、skk-search-web は平文の http で読みを外部に送る作りなので、同梱した url・net・mail・gnus/mm-util の Lisp（約 4.2MB）を外す。
+- 通信はしない（2026-12-15決定・実装）: 安全のためで、Web を使う候補・注釈は対象外とする。Emacs にも setup.exe・launcher にも HTTPS を入れない。
+  - 理由: skk-search-web は平文の http で読みを送る。さらに DDSKK は、候補が S式なら、どこから来たものでも実行する（通信で受け取った候補に見立てた無害な式で確認）。通信の途中で候補をすり替えられると、任意の処理を実行されるおそれがある。
+  - url・mail・gnus の Lisp を同梱から外し、net は open-network-stream に要る 3 つ（network-stream・nsm・puny。この PC の中の辞書サーバー用）だけ残した。
+  - 常駐 Emacs からの接続を、この PC の中に限る（ddskk-bridge-network.el。make-network-process で止める）。ほかの PC の辞書サーバーが設定されていれば、起動時に知らせる。
+  - 公開済みの v0.1.0 には、これらの Lisp はもともと入っていない（後の開発版で足したもの）。
+  - インストーラーの選択肢にも、許可する変数にもしない。公式に用意された安全な機能に見えるため。個人設定は何でも書ける Lisp なので、自分で外す人や、ほかのプログラムを起動しての通信は止められない。
+  - 採らなかった案: Emacs を自前でコンパイルする（Emacs の更新ごとの手間が大きく、別のプログラムの起動は防げない）。Windows ファイアウォールの規則（PC の設定を変えるわりに、増える守りが小さい）。
+  - 残る危険: 利用者が入れた辞書の S式は実行される。日付などの候補に要る DDSKK の機能なので残し、README で注意する。
 - 追加の辞書: skk-get の対象の 19 個を setup.exe に入れ、インストール時に選んだものだけを dict\ に展開する（Inno Setup の [Components]。既定は SKK-JISYO.L だけ）。全部でも展開後 18.2MB で、圧縮後の増加は約 3MB の見込み（xz で計測。全体 4.4MB のうち 1.4MB は同梱済みの SKK-JISYO.L）。後から足すときは setup.exe をもう一度実行する。
   - 入手元は SKK-JISYO.L と同じ skk-dev/dict の固定コミットにし、ハッシュを確かめる。ライセンスは GPL が多いが、edict は CC BY-SA 3.0、郵便番号と okinawa・itaiji はパブリックドメイン、pubdic+ は独自の許諾。SOURCES.txt に辞書ごとに書く。
   - 手で用意した辞書は ~/.ddskk-bridge/jisyo に置く。どちらの場所の辞書も、展開しただけでは使わず、init.el で選ぶ。パスと文字コード（ファイルの先頭の coding）を調べて skk-extra-jisyo-file-list に足す関数を用意する。例（案）: (ddskk-bridge-add-jisyo "SKK-JISYO.jinmei" "SKK-JISYO.geo")。見つからない辞書は警告にして、入力は続けられるようにする。
@@ -728,7 +735,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - [X] メッセージの表示（2026-12-15 に実装。手での確認、TSF テスト（x64・x86・AppContainer）、ベンチ済み。SendInput → 再描画の p50 は EDIT 2.63 ms、RichEdit 5.16 ms で、これまでの版の範囲）。
 - [X] 注釈の表示（2026-12-15 に実装。手での確認、TSF テスト（x64・x86・AppContainer）、ベンチ済み。SendInput → 再描画の p50 は EDIT 2.80 ms、RichEdit 4.81 ms で、遅くなっていない）。
 - [X] 未確定の装飾と動的補完（2026-12-15 に調査だけして終わり。装飾は付けない。動的補完の見分けと複数表示も、要望が出れば）。
-- [ ] 通信用の Lisp（url・net・mail・gnus/mm-util）を同梱から外す。
+- [X] 通信用の Lisp を同梱から外し、常駐 Emacs から PC の外への接続を止める（2026-12-15 に実装。手での確認、TSF テスト、ベンチはまだ）。
 - [ ] 追加の辞書を setup.exe に入れ、選んだものだけ展開する。init.el から使う関数と、手で置く場所 ~/.ddskk-bridge/jisyo。
 - [ ] ミニバッファの試作と、文字コード入力・部首検索。
 - [ ] skk-study の保存。
@@ -800,7 +807,7 @@ ADR（Architecture Decision Record）として以下を残す。
 - ADR-010: 専用Emacsは最初にIMEが使われたときに起動する。
 - ADR-011: ライセンスはGPL（GPL-3.0-or-later）。
 - ADR-012: 設定は個人設定（init.el）の S式だけで行い、設定画面（GUI）は作らない。IME 側の設定も DDSKK と同じファイルに書き、サーバーが IME に渡す。キーは Emacs の keymap で割り当てる。
-- ADR-013: 外部と通信しない。Emacs・setup.exe・launcher に HTTPS の取得を入れず、辞書は setup.exe に同梱するか利用者が手で置く（2026-12-15）。
+- ADR-013: 外部と通信しない。Emacs・setup.exe・launcher に HTTPS の取得を入れず、常駐 Emacs の接続はこの PC の中に限る。許可する設定は設けない。辞書は setup.exe に同梱するか利用者が手で置く（2026-12-15）。
 
 * 最初の作業単位
 :PROPERTIES:

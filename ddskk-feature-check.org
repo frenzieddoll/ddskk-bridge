@@ -17,7 +17,7 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
   - 「未確認」「未確定」だった項目も同じ日に確かめた。WSL の Emacs（-nw）で動かした本物の DDSKK に同じ設定で同じキーを打ち、結果を比べた
   - 「作り上。試していない」は、Emacs のバッファの確定済みの文字や画面を前提にした機能で、IME では使えないので試していないもの
 - v0.1.0 に同梱の Emacs には暦（lunar.el・solar.el）、calc、leim（ja-dic）が入っていない。v0.1.0 より後の版（2026-12-15 の develop 以降）には入っている
-- 同梱の Emacs は TLS の DLL を含まないので、https の通信はできない（2026-12-15 に確認）
+- 同梱の Emacs は TLS の DLL を含まないので、https の通信はできない（2026-12-15 に確認）。その後、Web・メール用の Lisp も外し、PC の外への接続を止めた
 
 * 1. 基本の変換（マニュアル「基本的な使い方」）
 
@@ -121,7 +121,7 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 |------------------------------+--------------------------------------+----------+--------+------|
 | 複数の辞書                   | skk-extra-jisyo-file-list、skk-search-prog-list | CLI | ◎（確認済み） | 使える（SKK-JISYO.lisp を jisyo フォルダから読む） |
 | CDB 形式の辞書               | skk-cdb-large-jisyo                  | CLI      | ○      | 使える（skk-cdb-large-jisyo に、EUC-JP の小さな CDB 辞書で確認） |
-| 辞書サーバ（skkserv）        | skk-server-host                      | ―        | △（Bridge は無効にしている。自分で設定すれば使える見込み） | 使える（skk-server-host と skk-server-portnum を設定。このマシンの中の簡易サーバーで確認。サーバーが動いていないと、Windows では候補を使い切るたびに数秒待つ） |
+| 辞書サーバ（skkserv）        | skk-server-host                      | ―        | △（Bridge は無効にしている。自分で設定すれば使える見込み） | 使える（この PC の中のサーバーだけ。skk-server-host と skk-server-portnum を設定。このマシンの中の簡易サーバーで確認。サーバーが動いていないと、Windows では候補を使い切るたびに数秒待つ） |
 | サーバコンプリージョン       | 辞書サーバでの補完                   | ―        | △      | 使える（(require 'skk-server-completion) と skk-completion-prog-list への追加で、Sa- TAB → さーばてすと。簡易サーバーで確認） |
 | Emacs 付属の辞書（ja-dic）   | skk-inhibit-ja-dic-search            | CLI      | ○      | 使える（skk-large-jisyo と skk-inhibit-ja-dic-search を nil にして Kanji SPC → 漢字。WSL の Emacs で確認。v0.1.0 には ja-dic が入っていない） |
 | 個人辞書の編集               | M-x skk-edit-jisyo                   | ―        | ×（Emacs の画面がない） | 使えない（作り上。試していない） |
@@ -150,7 +150,7 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 | skk-look（英単語の補完）   | look コマンドと単語リストが要る   | ―        | ×（Windows に look がない） | 使えない（Windows に look がない。試していない） |
 | Lisp シンボル名の補完     | skk-lisp-symbol-function-...     | CLI      | ○      | 使える（skk-search-prog-list に skk-search-lisp-symbol を足すと /defi~ SPC → defimage、一覧に define-advice …） |
 | skk-lookup（EPWING など） | lookup.el が要る                 | ―        | ×      | 使えない（lookup.el が要る。試していない） |
-| Google CGI API            | skk-google-...（通信）           | CLI      | △（通信の待ちでキーが止まる） | 未確認（外部への通信になるので試していない） |
+| Google CGI API            | skk-google-...（通信）           | CLI      | △（通信の待ちでキーが止まる） | 使えないようにした（平文の http で読みが漏れ、受け取った候補が S式なら実行されるため） |
 
 * 13. 表示（「飾りつけ」「ユーザガイダンス関連」）
 

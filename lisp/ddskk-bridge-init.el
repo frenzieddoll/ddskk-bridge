@@ -81,6 +81,11 @@
 ;; 始める（~/.emacs.d/eln-cache に書く）。常駐サーバーには不要な負荷なので止める。
 (setq native-comp-jit-compilation nil)
 
+;; この PC の外への接続を止める。DDSKK と個人設定より先に読む。
+(require 'ddskk-bridge-network
+         (expand-file-name "ddskk-bridge-network"
+                           (file-name-directory (or load-file-name buffer-file-name))))
+
 (add-to-list 'load-path ddskk-bridge-ddskk-directory)
 
 ;; git チェックアウトには make で作られる skk-autoloads.el がないため、
@@ -246,7 +251,8 @@ If that fails because of the personal settings, start without them."
              (apply skk-mode-function args))))
       (advice-remove 'load #'ddskk-bridge--load-personal)))
   (ddskk-bridge-keys-finish)
-  (ddskk-bridge-frontend-finish))
+  (ddskk-bridge-frontend-finish)
+  (ddskk-bridge-network-finish))
 
 (advice-add 'skk-mode :around #'ddskk-bridge--first-skk-mode)
 
