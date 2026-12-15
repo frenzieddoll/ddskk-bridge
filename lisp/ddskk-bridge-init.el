@@ -100,6 +100,10 @@
          (expand-file-name "ddskk-bridge-jisyo"
                            (file-name-directory (or load-file-name buffer-file-name))))
 
+(require 'ddskk-bridge-keys
+         (expand-file-name "ddskk-bridge-keys"
+                           (file-name-directory (or load-file-name buffer-file-name))))
+
 (defun ddskk-bridge--normalize-jisyo (file &rest _)
   "Before DDSKK first reads the personal dictionary FILE, fix its coding.
 Only for a UTF-8 coding with explicit line ends (the default utf-8-unix):
@@ -231,11 +235,13 @@ If that fails because of the personal settings, start without them."
            (pcase-dolist (`(,symbol . ,value) snapshot)
              (unless (eq (default-value symbol) value)
                (set-default symbol value)))
+           (ddskk-bridge-keys-reset)
            (setq skk-mode nil)
            (kill-local-variable 'skk-rule-tree)
            (let ((ddskk-bridge--ignore-personal t))
              (apply skk-mode-function args))))
-      (advice-remove 'load #'ddskk-bridge--load-personal))))
+      (advice-remove 'load #'ddskk-bridge--load-personal)))
+  (ddskk-bridge-keys-finish))
 
 (advice-add 'skk-mode :around #'ddskk-bridge--first-skk-mode)
 
@@ -260,9 +266,9 @@ If that fails because of the personal settings, start without them."
                   rule))
               skk-rom-kana-base-rule-list))
 
-;; IME として扱う制御キーは C-j / C-l / C-g のみ（C-g は DDSKK 標準）。
-;; ASCII モードの C-j は DDSKK 標準の skk-latin-mode-map（skk-kakutei で
-;; ひらがなへ）が先に効く。
+;; 未確定がないときに IME が受け取るキーと、その割り当ては
+;; ddskk-bridge-keys.el の keymap にある。ここは変換中（▽・▼）の C-j・C-l の
+;; ため（C-g は DDSKK 標準）。
 (global-set-key (kbd "C-j") #'ddskk-bridge-hiragana-set)
 (global-set-key (kbd "C-l") #'skk-latin-mode)
 ;; 辞書登録をミニバッファで行うとき用。

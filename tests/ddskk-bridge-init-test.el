@@ -77,10 +77,11 @@
 
 ;;;; 個人設定の間違い
 
-(defun ddskk-bridge-init-test--start-with (settings)
+(defun ddskk-bridge-init-test--eval-with (settings form)
   "Start DDSKK in another Emacs with SETTINGS as the personal settings.
-Return (ERRORS EGG-LIKE-NEWLINE KANA): the reported errors, the value of
-`skk-egg-like-newline' and what typing \"ka\" gives."
+Return (ERRORS VALUE): the reported errors and the value of FORM,
+evaluated after the session \"a\" was opened.  In FORM, (type EVENT...)
+types keys and returns the committed text."
   (let ((file (make-temp-file "ddskk-init" nil ".el" settings))
         (init (locate-library "ddskk-bridge-init")))
     (unwind-protect
@@ -93,21 +94,28 @@ Return (ERRORS EGG-LIKE-NEWLINE KANA): the reported errors, the value of
                            (setq skk-init-file ,(file-name-sans-extension file))
                            (require 'ddskk-engine)
                            (ddskk-engine-open "a")
-                           (ddskk-engine-key "a" ?\C-j)
-                           (ddskk-engine-key "a" ?k)
+                           (defun type (&rest events)
+                             (mapconcat (lambda (event)
+                                          (plist-get (ddskk-engine-key "a" event) :commit))
+                                        events ""))
                            ;; 日本語は \\x... で書き、端末の文字コードによらないようにする。
                            (let ((print-escape-multibyte t))
-                             (princ (concat
-                                     "RESULT"
-                                     (prin1-to-string
-                                      (list ddskk-bridge-config-errors
-                                            skk-egg-like-newline
-                                            (plist-get (ddskk-engine-key "a" ?a)
-                                                       :commit)))))))))
+                             (princ (concat "RESULT"
+                                            (prin1-to-string
+                                             (let ((value ,form))
+                                               (list ddskk-bridge-config-errors value)))))))))
           (goto-char (point-min))
           (should (search-forward "RESULT" nil t))
           (read (current-buffer)))
       (delete-file file))))
+
+(defun ddskk-bridge-init-test--start-with (settings)
+  "Start DDSKK with SETTINGS; return (ERRORS EGG-LIKE-NEWLINE KANA).
+KANA is what typing \"ka\" gives after C-j."
+  (pcase-let ((`(,errors ,values)
+               (ddskk-bridge-init-test--eval-with
+                settings '(list skk-egg-like-newline (type ?\C-j ?k ?a)))))
+    (cons errors values)))
 
 (ert-deftest ddskk-bridge-init-good-settings-report-nothing ()
   (should (equal (ddskk-bridge-init-test--start-with "(setq skk-egg-like-newline t)\n")
@@ -135,6 +143,87 @@ Return (ERRORS EGG-LIKE-NEWLINE KANA): the reported errors, the value of
     (should (string-match-p "個人設定を使わずに" (car errors)))
     (should (eq egg nil))
     (should (equal kana "か"))))
+
+;;;; IME が受け取るキー
+
+(ert-deftest ddskk-bridge-keys-defaults ()
+  (should (equal (ddskk-bridge-init-test--eval-with "\n" 'ddskk-bridge-keys-taken)
+                 '(nil ((start ("j" "ctrl"))
+                        (latin ("j" "ctrl") ("l" "ctrl"))
+                        (japanese ("j" "ctrl") ("l" "ctrl"))
+                        (henkan ("escape")))))))
+
+;; C-j・C-l をほかのキーに変える。元のキーは受け取らない。
+(ert-deftest ddskk-bridge-keys-rebound ()
+  (should
+   (equal
+    (ddskk-bridge-init-test--eval-with
+     "(keymap-set ddskk-bridge-latin-mode-map \"<henkan>\" #'ddskk-bridge-hiragana-set)
+(keymap-unset ddskk-bridge-latin-mode-map \"C-j\" t)
+(keymap-unset ddskk-bridge-latin-mode-map \"C-l\" t)
+(keymap-set ddskk-bridge-j-mode-map \"<nonconvert>\" #'skk-latin-mode)
+(keymap-set ddskk-bridge-j-mode-map \"S-SPC\" #'skk-latin-mode)
+(keymap-unset ddskk-bridge-j-mode-map \"C-j\" t)
+(keymap-unset ddskk-bridge-j-mode-map \"C-l\" t)\n"
+     '(let ((handled (lambda (event)
+                       (and (plist-get (ddskk-engine-key "a" event) :handled) t))))
+        (list ddskk-bridge-keys-taken
+              (funcall handled ?\C-j) (funcall handled 'henkan) (type ?k ?a)
+              (funcall handled ?\C-l) (funcall handled 'muhenkan) ddskk-engine-mode
+              (funcall handled 'henkan) ddskk-engine-mode
+              (funcall handled (aref (kbd "S-SPC") 0)) ddskk-engine-mode)))
+    '(nil (((start ("henkan"))
+            (latin ("henkan"))
+            (japanese ("muhenkan") ("space" "shift"))
+            (henkan ("escape")))
+           nil t "か" nil t latin t hiragana t latin)))))
+
+;; 自分で書いた命令を、未確定がないときも変換中も使える。
+(ert-deftest ddskk-bridge-keys-user-commands ()
+  (should
+   (equal
+    (ddskk-bridge-init-test--eval-with
+     "(defun my/insert () (interactive) (insert \"!!\"))
+(keymap-set ddskk-bridge-j-mode-map \"C-o\" #'my/insert)
+(defun my/commit () (interactive) (skk-kakutei))
+(keymap-set skk-j-mode-map \"C-n\" #'my/commit)
+(keymap-unset ddskk-bridge-henkan-map \"<escape>\" t)
+(keymap-set ddskk-bridge-henkan-map \"C-;\" #'keyboard-quit)\n"
+     '(list (type ?\C-j ?\C-o)
+            (type ?K ?a ?n ?j ?i ?\s ?\C-n)
+            (progn (type ?K ?a 'escape)
+                   (plist-get (ddskk-engine-key "a" nil) :preedit))
+            (progn (type (aref (kbd "C-;") 0))
+                   (plist-get (ddskk-engine-key "a" nil) :preedit))))
+    '(nil ("!!" "漢字" "▽か" "")))))
+
+;; 受け取れないキーは理由を残して無視し、ほかの設定は使う。
+(ert-deftest ddskk-bridge-keys-rejected ()
+  (pcase-let
+      ((`(,errors ,taken)
+        (ddskk-bridge-init-test--eval-with
+         "(keymap-set ddskk-bridge-latin-mode-map \"a\" #'ddskk-bridge-hiragana-set)
+(keymap-set ddskk-bridge-latin-mode-map \"C-x C-j\" #'ddskk-bridge-hiragana-set)
+(keymap-set ddskk-bridge-latin-mode-map \"M-j\" #'ddskk-bridge-hiragana-set)
+(keymap-set ddskk-bridge-latin-mode-map \"<no-such-key>\" #'ddskk-bridge-hiragana-set)
+(keymap-set ddskk-bridge-latin-mode-map \"C-o\" 'no-such-command)
+(keymap-set ddskk-bridge-latin-mode-map \"RET\" #'ddskk-bridge-hiragana-set)
+(keymap-set ddskk-bridge-latin-mode-map \"<f13>\" #'ddskk-bridge-hiragana-set)\n"
+         'ddskk-bridge-keys-taken)))
+    (should (= (length errors) 6))
+    (dolist (text '("キー a: " "キー C-x: 2 打鍵" "Alt" "<no-such-key>: IME" "C-o: .*命令では" "RET: "))
+      (should (cl-some (lambda (e) (string-match-p text e)) errors)))
+    (should (equal (alist-get 'latin taken)
+                   '(("f13") ("j" "ctrl") ("l" "ctrl"))))))
+
+;; 日本語入力へ移るキーがなくなったら、C-j を残す。
+(ert-deftest ddskk-bridge-keys-always-a-way-in ()
+  (pcase-let ((`(,errors ,value)
+               (ddskk-bridge-init-test--eval-with
+                "(keymap-unset ddskk-bridge-latin-mode-map \"C-j\" t)\n"
+                '(list (alist-get 'start ddskk-bridge-keys-taken) (type ?\C-j ?k ?a)))))
+    (should (= (length errors) 1))
+    (should (equal value '((("j" "ctrl")) "か")))))
 
 (provide 'ddskk-bridge-init-test)
 ;;; ddskk-bridge-init-test.el ends here

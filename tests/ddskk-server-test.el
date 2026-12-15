@@ -174,14 +174,22 @@
     (unwind-protect
         (progn
           (ddskk-server-test--hello c)
-          ;; 既定値は送らない（フロントエンドの既定値を使う）。
+          ;; フォントは既定値なら送らない。受け取るキーはいつも送る。
           (let ((r (ddskk-server-test--req c :op "open" :context "a")))
             (should (assq 'frontend r))
-            (should-not (alist-get 'frontend r)))
+            (should (equal (alist-get 'frontend r)
+                           '((keys (start ((symbol . "j") (modifiers "ctrl")))
+                                   (latin ((symbol . "j") (modifiers "ctrl"))
+                                          ((symbol . "l") (modifiers "ctrl")))
+                                   (japanese ((symbol . "j") (modifiers "ctrl"))
+                                             ((symbol . "l") (modifiers "ctrl")))
+                                   (henkan ((symbol . "escape"))))))))
           (let ((ddskk-bridge-panel-font "BIZ UDGothic")
                 (ddskk-bridge-panel-font-percent 175))
-            (should (equal (alist-get 'frontend
-                                      (ddskk-server-test--req c :op "open" :context "b"))
+            (should (equal (assq-delete-all
+                            'keys
+                            (alist-get 'frontend
+                                       (ddskk-server-test--req c :op "open" :context "b")))
                            '((panel_font . "BIZ UDGothic")
                              (panel_font_percent . 175))))))
       (delete-process c)

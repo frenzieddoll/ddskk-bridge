@@ -177,7 +177,10 @@ For `emacs --batch'.  Prints the port to standard error."
       (ddskk-server--error-reply id "unauthorized" "config needs the token")
     (ddskk-server--ensure-ddskk)
     `((v . ,ddskk-server-protocol-version) (id . ,id) (ok . t)
-      (config . ((errors . ,(vconcat (bound-and-true-p ddskk-bridge-config-errors))))))))
+      (config . ((errors . ,(vconcat (bound-and-true-p ddskk-bridge-config-errors)))
+                 ;; launcher が保存し、Emacs が動いていないときも使う。
+                 ,@(and ddskk-bridge-keys-taken
+                        `((keys . ,(ddskk-server--taken-keys)))))))))
 
 ;;;; Version and shutdown
 ;;
@@ -259,7 +262,21 @@ In percent of Windows's message font (9 pt at 100% scaling), from 50 to
               (not (string-empty-p ddskk-bridge-panel-font)))
      `((panel_font . ,ddskk-bridge-panel-font)))
    (when (natnump ddskk-bridge-panel-font-percent)
-     `((panel_font_percent . ,ddskk-bridge-panel-font-percent)))))
+     `((panel_font_percent . ,ddskk-bridge-panel-font-percent)))
+   (when ddskk-bridge-keys-taken
+     `((keys . ,(ddskk-server--taken-keys))))))
+
+(defun ddskk-server--taken-keys ()
+  "Return `ddskk-bridge-keys-taken' in the form of the protocol."
+  (mapcar (pcase-lambda (`(,state . ,keys))
+            (cons state
+                  (vconcat
+                   (mapcar (pcase-lambda (`(,symbol . ,modifiers))
+                             `((symbol . ,symbol)
+                               ,@(and modifiers
+                                      `((modifiers . ,(vconcat modifiers))))))
+                           keys))))
+          ddskk-bridge-keys-taken))
 
 ;;;; Connections
 
@@ -446,21 +463,7 @@ the engine still sees it, to commit before the application gets it."
      ((and (stringp text) (= (length text) 1) (null mods))
       (aref text 0))
      ((stringp symbol)
-      (let ((base (pcase symbol
-                    ("return" ?\r) ("backspace" ?\d) ("space" ?\s)
-                    ("tab" ?\t) ("escape" 'escape)
-                    ("left" 'left) ("right" 'right) ("home" 'home)
-                    ("end" 'end) ("delete" 'delete)
-                    ((pred (lambda (s) (= (length s) 1))) (aref symbol 0))))
-            (emods (delq nil (mapcar (lambda (m) (pcase m
-                                                   ("ctrl" 'control)
-                                                   ("shift" 'shift)
-                                                   ("alt" 'meta)))
-                                     mods))))
-        (when base
-          (if emods
-              (event-convert-list (append emods (list base)))
-            base)))))))
+      (ddskk-bridge-keys-event symbol mods)))))
 
 (defun ddskk-server--dispatch (conn id op req)
   "Run OP of REQ for CONN and return the reply."
