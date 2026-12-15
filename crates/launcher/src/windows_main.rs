@@ -65,6 +65,10 @@ const RELAY_TIMEOUT: Duration = Duration::from_secs(60);
 /// the launcher.
 const CLIENT_ACCESS: u32 = 0x0012_008B;
 
+/// How long after its start Emacs is asked about the personal settings:
+/// the application that had it started goes first.
+const CONFIG_CHECK_DELAY: Duration = Duration::from_secs(1);
+
 /// How long a restart waits for Emacs to save and exit by itself.
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(10);
 
@@ -93,6 +97,8 @@ impl Emacs {
             match start_emacs(&self.config, reason) {
                 Ok(running) => {
                     *info = Some(running.info.clone());
+                    let (emacs, started) = (Arc::clone(self), running.info.clone());
+                    thread::spawn(move || emacs.check_config(&started));
                     let emacs = Arc::clone(self);
                     thread::spawn(move || emacs.watch(running));
                 }
@@ -122,6 +128,24 @@ impl Emacs {
             .ok_or_else(|| format!("Emacs did not start; see {}", self.config.log.display()))
     }
 
+    /// Show the user what is wrong with the personal settings, if
+    /// anything: Emacs works on without the faulty part, and has no
+    /// screen to say so.
+    fn check_config(&self, info: &ServerInfo) {
+        thread::sleep(CONFIG_CHECK_DELAY);
+        match config_errors(info) {
+            Ok(errors) if errors.is_empty() => {}
+            Ok(errors) => message_box(
+                &format!(
+                    "個人設定に問題があります。\n\n{}\n\n直したら、タスクバーの入力モードの右クリックメニューで\n「Emacs を再起動」を選んでください。",
+                    errors.join("\n\n")
+                ),
+                true,
+            ),
+            Err(e) => report(&self.config, &format!("cannot check the settings: {e}")),
+        }
+    }
+
     fn watch(&self, mut running: Running) {
         let _ = running.child.wait();
         // Under the lock, so that the file of a server started meanwhile
@@ -133,6 +157,19 @@ impl Emacs {
             *info = None;
         }
     }
+}
+
+/// Ask Emacs what is wrong with the personal settings.
+fn config_errors(info: &ServerInfo) -> Result<Vec<String>, String> {
+    let mut client =
+        ddskk_bridge_ipc_client::Client::connect(info.addr(), &info.token, RELAY_TIMEOUT)
+            .map_err(|e| e.to_string())?;
+    let reply = client
+        .call(RequestBody::Config {
+            token: info.token.clone(),
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(reply.config.unwrap_or_default().errors)
 }
 
 /// Ask Emacs to save and exit (`shutdown`); whether it agreed.

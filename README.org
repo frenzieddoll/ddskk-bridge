@@ -22,7 +22,7 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 - 常駐 Emacs が止まっても通常のキー入力は続けられ、次の C-j で起動し直す。
 - setup.exe（Emacs・DDSKK・SKK-JISYO.L を同梱）でのインストール・上書き・アンインストール。
 - 個人辞書は UTF-8・改行 LF。ほかで育てた辞書を取り込める（=--merge-jisyo=）。
-- 自動テスト: Emacs Lisp（ERT 70 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
+- 自動テスト: Emacs Lisp（ERT 75 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
   TSF を通した結合テスト（実機で手動実行）。GitHub Actions で Linux・Windows のテストを回している。
 - 性能（Windows 実機・SKK-JISYO.L）: 1 キーの処理は中央値 0.16 ms・p99 0.83 ms（通信と DDSKK）、
   アプリで入力して画面に出るまでは中央値約 2.5 ms・p99 約 9 ms（CorvusSKK と同程度、=tests\run-tsf-bench.ps1=）、
@@ -92,6 +92,8 @@ ASCII 入力から始まり、C-j で日本語入力、C-l で ASCII 入力に�
 DDSKK の =skk-init-file= なので、拡張子のない =init= でも読む（両方あれば =init.el=）。
 例は =C:\Program Files\ddskk-bridge\doc\user-init-example.el=（作者の設定）。
 書き換えたら、メニューの「Emacs を再起動」で読み直す（メニューの項目は「使い方」を参照）。
+書き間違いがあっても日本語入力は使える: エラーの手前までの設定で（値がおかしくて DDSKK が起動できないときは
+個人設定なしで）動き、Emacs の起動後にファイルと行番号、理由をメッセージで知らせる。
 候補一覧・辞書登録のフォントと文字の大きさも、ここで =ddskk-bridge-panel-font= と
 =ddskk-bridge-panel-font-percent= を設定する。
 Emacs の出力は =%LOCALAPPDATA%\ddskk-bridge\emacs.log= に残る。Emacs を起動するたびに新しく作り直し、

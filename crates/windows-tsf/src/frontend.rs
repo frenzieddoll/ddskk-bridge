@@ -392,6 +392,7 @@ mod tests {
             frontend: None,
             merge: None,
             stats: None,
+            config: None,
         }
     }
 
@@ -409,6 +410,7 @@ mod tests {
                 RequestBody::MergeJisyo { .. } => "merge_jisyo",
                 RequestBody::Stats { .. } => "stats",
                 RequestBody::Shutdown { .. } => "shutdown",
+                RequestBody::Config { .. } => "config",
             };
             self.log.borrow_mut().push(op.into());
             if op == "key" {

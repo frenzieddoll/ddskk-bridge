@@ -304,6 +304,23 @@
       (delete-process c)
       (ddskk-server-stop))))
 
+;; 個人設定の問題は、トークンを持つクライアント（launcher）にだけ答える。
+(ert-deftest ddskk-server-config ()
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (let ((ddskk-bridge-config-errors '("init.el:2: だめ")))
+          (ddskk-server-test--hello c)
+          (should (equal (alist-get 'code (alist-get 'error (ddskk-server-test--req c :op "config")))
+                         "unauthorized"))
+          (let ((r (ddskk-server-test--req c :op "config" :token ddskk-server-test--token)))
+            (should (equal (alist-get 'errors (alist-get 'config r)) '("init.el:2: だめ"))))
+          (setq ddskk-bridge-config-errors nil)
+          (let ((r (ddskk-server-test--req c :op "config" :token ddskk-server-test--token)))
+            (should (alist-get 'ok r))
+            (should (null (alist-get 'errors (alist-get 'config r))))))
+      (delete-process c)
+      (ddskk-server-stop))))
+
 ;; 取り込んだ候補は、そのまま変換に使われる（L 辞書にない見出しで確かめる）。
 (ert-deftest ddskk-server-merge-jisyo ()
   (let* ((c (ddskk-server-test--connect))
