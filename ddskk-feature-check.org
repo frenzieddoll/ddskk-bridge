@@ -92,7 +92,7 @@ DDSKK のマニュアル（ddskk/doc/skk.texi）の章立てに沿って、DDSKK
 |--------------------------+----------------------------------------------+----------+--------+------|
 | ポイントを戻して▽へ      | M-Q（確定済みの文字を▽に戻す）               | ―        | ×      | 使えない（作り上。試していない） |
 | 直前の確定を再変換       | M-x skk-undo-kakutei                         | ―        | ×      | 使えない（作り上。試していない） |
-| 自動変換開始             | skk-auto-start-henkan（「を」「。」で自動変換） | CLI   | ○      | 使える（skk-auto-start-henkan t で Kanjiwo → ▼漢字を、Kanji. → ▼漢字。） |
+| 自動変換開始             | skk-auto-start-henkan（「を」「。」で自動変換） | CLI   | ○      | 使える（既定で有効。Kanjiwo → ▼漢字を、Kanji. → ▼漢字。） |
 | 暗黙の確定のタイミング   | skk-kakutei-early                            | CLI      | ◎（設定済み） | 使える（お使いの設定 skk-kakutei-early t で Fuga SPC Piyo SPC → フガを確定して ▼ピヨ） |
 | 積極的な確定             | skk-kakutei-when-unique-candidate            | CLI      | ○      | 使える（候補が 1 つのときだけ。お使いの設定の skk-search-katakana はカタカナの候補を足すので、それを切ると Benkyou SPC → 勉強 で即確定） |
 | 確定辞書                 | skk-kakutei-jisyo（候補が 1 つなら即確定）    | CLI      | ○      | 一部使える（Zisyo SPC → 辞書 で即確定。直後の x でほかの候補に移る操作は、確定した文字を戻せないので使えない。x はそのまま入力になる） |

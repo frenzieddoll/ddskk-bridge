@@ -21,6 +21,7 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 | カタカナ | =q= で切り替え。▽で =q= を押すと、その読みをカタカナで確定する |
 | 全角英数 | =L= |
 | abbrev（英字の見出し） | =/file SPC= |
+| 「を」「。」「、」などで自動的に変換を始める | =Kann.= → ▼缶。（=SPC= で「。」の前だけが次の候補に変わる）。止めるには =(setq skk-auto-start-henkan nil)= |
 | 読みの補完 | ▽で =TAB=。続けて =.= で次、=,= で前、=C-g= で元の読み。個人辞書にある語が対象 |
 | 接頭辞・接尾辞 | =Tyou>= → 超、=Kanji SPC >teki SPC= → 漢字的 |
 | 数値変換 | =Dai12kai SPC= → 第１２回・第12回・第十二回 など（辞書の =#0= 〜 =#5=、=#8=） |
@@ -44,7 +45,6 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 | 確定するキー | =(setq skk-kakutei-key "\C-m")= |
 | 候補一覧の選択キー | =(setq skk-henkan-show-candidates-keys '(?1 ?2 ?3 ?4 ?5 ?6 ?7))= |
 | 大文字の代わりに =;= で変換を始める | =(setq skk-sticky-key ";")= |
-| 「を」「。」などで自動的に変換を始める | =(setq skk-auto-start-henkan t)= |
 | 候補が1つだけなら確定する | =(setq skk-kakutei-when-unique-candidate t)= |
 | 確定辞書（必ずこの候補で確定する語） | =(setq skk-kakutei-jisyo '("~/.ddskk-bridge/jisyo/kakutei" . utf-8))= |
 | 辞書を足す | =(setq skk-extra-jisyo-file-list '(("~/.ddskk-bridge/jisyo/SKK-JISYO.jinmei" . euc-jp)))= |

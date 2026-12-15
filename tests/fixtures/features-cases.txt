@@ -126,8 +126,14 @@ C-j ;kanji SPC	document: ""  preedit: "▼漢字"
 C-j ;ka;ku	document: ""  preedit: "▼書く"
 
 [自動変換開始]
-init: (setq skk-auto-start-henkan t)
 C-j Kanjiwo	document: ""  preedit: "▼漢字を"
+C-j Kanji.	document: ""  preedit: "▼漢字。"
+C-j Kanji. SPC	document: ""  preedit: "▼幹事。"
+C-j Kanji, RET	document: "漢字、\n"  preedit: ""
+
+[自動変換開始を止める]
+init: (setq skk-auto-start-henkan nil)
+C-j Kanji.	document: ""  preedit: "▽かんじ。"
 
 [RET と BS で確定]
 init: (setq skk-egg-like-newline t)
