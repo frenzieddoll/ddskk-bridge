@@ -26,8 +26,8 @@ use std::time::Duration;
 use ddskk_bridge_ipc_client::discovery::ServerInfo;
 use ddskk_bridge_ipc_client::pipe;
 use ddskk_bridge_protocol::{
-    ConfigStatus, MAX_LINE_BYTES, PROTOCOL_VERSION, Request, RequestBody, TakenKeys,
-    decode_response, encode_request,
+    ConfigStatus, MAX_LINE_BYTES, PROTOCOL_VERSION, Request, RequestBody, decode_response,
+    encode_request,
 };
 use windows::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
 use windows::Win32::Foundation::{
@@ -55,6 +55,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::HSTRING;
 
+use crate::settings::Saved;
 use crate::{Config, Running, report, start_emacs};
 
 /// How long the relay waits for Emacs to answer a request. The client
@@ -131,15 +132,15 @@ impl Emacs {
 
     /// Show the user what is wrong with the personal settings, if
     /// anything: Emacs works on without the faulty part, and has no
-    /// screen to say so. Also remember the keys to take, for the time
-    /// when Emacs is not running.
+    /// screen to say so. Also keep the settings the IME needs while
+    /// Emacs is not running.
     fn check_config(&self, info: &ServerInfo) {
         thread::sleep(CONFIG_CHECK_DELAY);
         let config = config_status(info);
-        if let Ok(ConfigStatus { keys: Some(k), .. }) = &config
-            && let Err(e) = save_keys(&self.config, k)
+        if let Some(saved) = config.as_ref().ok().and_then(Saved::from_config)
+            && let Err(e) = saved.save(&Saved::file(&self.config.log))
         {
-            report(&self.config, &format!("cannot save the keys: {e}"));
+            report(&self.config, &format!("cannot save the settings: {e}"));
         }
         match config.map(|c| c.errors) {
             Ok(errors) if errors.is_empty() => {}
@@ -167,32 +168,16 @@ impl Emacs {
     }
 }
 
-/// Where the keys to take are kept between runs of Emacs.
-fn keys_file(config: &Config) -> std::path::PathBuf {
-    config.log.with_file_name("keys.json")
-}
-
-fn save_keys(config: &Config, keys: &TakenKeys) -> Result<(), String> {
-    let file = keys_file(config);
-    let text = serde_json::to_string(keys).map_err(|e| e.to_string())?;
-    // Replaced whole: a client may be asking for it right now.
-    let new = file.with_extension("json.new");
-    std::fs::write(&new, text)
-        .and_then(|()| std::fs::rename(&new, &file))
-        .map_err(|e| format!("{}: {e}", file.display()))
-}
-
-/// The answer to `pipe::KEYS`: one line of JSON, or `pipe::NONE`.
-fn saved_keys(config: &Config) -> String {
-    std::fs::read_to_string(keys_file(config))
-        .ok()
-        .and_then(|text| serde_json::from_str::<TakenKeys>(&text).ok())
-        .and_then(|keys| serde_json::to_string(&keys).ok())
-        .unwrap_or_else(|| pipe::NONE.into())
+/// The answer to `pipe::SETTINGS`: one line of JSON.
+fn app_settings(config: &Config, exe: &str) -> String {
+    let settings = Saved::load(&Saved::file(&config.log))
+        .map(|saved| saved.for_application(exe))
+        .unwrap_or_default();
+    serde_json::to_string(&settings).unwrap_or_else(|_| "{}".into())
 }
 
 /// Ask Emacs about the personal settings: what is wrong with them, and
-/// which keys they give to the IME.
+/// what they say to the IME.
 fn config_status(info: &ServerInfo) -> Result<ConfigStatus, String> {
     let mut client =
         ddskk_bridge_ipc_client::Client::connect(info.addr(), &info.token, RELAY_TIMEOUT)
@@ -410,15 +395,20 @@ fn relay(emacs: &Arc<Emacs>, pipe: File) -> Result<(), String> {
     let mut request = String::new();
     pipe_in
         .by_ref()
-        .take(64)
+        .take(pipe::REQUEST_MAX)
         .read_line(&mut request)
         .map_err(|e| e.to_string())?;
+    if let Some(exe) = request
+        .trim_end()
+        .strip_prefix(pipe::SETTINGS)
+        .and_then(|rest| rest.strip_prefix(' '))
+    {
+        return writeln!(pipe_out, "{}", app_settings(&emacs.config, exe))
+            .map_err(|e| e.to_string());
+    }
     let start = match request.trim_end() {
         pipe::START => true,
         pipe::PROBE => false,
-        pipe::KEYS => {
-            return writeln!(pipe_out, "{}", saved_keys(&emacs.config)).map_err(|e| e.to_string());
-        }
         command if pipe::COMMANDS.contains(&command) => {
             // Answer at once: the IME's menu must not wait for dialogs.
             writeln!(pipe_out, "{}", pipe::DONE).map_err(|e| e.to_string())?;

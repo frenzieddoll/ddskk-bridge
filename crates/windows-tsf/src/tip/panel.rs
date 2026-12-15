@@ -10,18 +10,19 @@
 //! created on first use. It never takes the focus, so the application
 //! keeps receiving keys.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
-use ddskk_bridge_protocol::{CandidateList, FrontendSettings, Registration};
+use ddskk_bridge_protocol::{CandidateList, FrontendSettings, PanelColors, Registration};
 use windows::Win32::Foundation::{
-    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+    COLORREF, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT,
+    RECT, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, COLOR_GRAYTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, ClientToScreen,
-    CreateFontIndirectW, DeleteObject, EndPaint, FillRect, GetDC, GetMonitorInfoW, GetSysColor,
-    GetSysColorBrush, GetTextExtentPoint32W, HDC, HFONT, InvalidateRect, MONITOR_DEFAULTTONEAREST,
-    MONITORINFO, MonitorFromRect, PAINTSTRUCT, ReleaseDC, SelectObject, SetBkMode, SetTextColor,
-    TRANSPARENT, TextOutW,
+    CreateFontIndirectW, CreateSolidBrush, DeleteObject, EndPaint, FillRect, GetDC,
+    GetMonitorInfoW, GetSysColor, GetSysColorBrush, GetTextExtentPoint32W, HDC, HFONT,
+    InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, PAINTSTRUCT, ReleaseDC,
+    SYS_COLOR_INDEX, SelectObject, SetBkMode, SetTextColor, TRANSPARENT, TextOutW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_DROPSHADOW, CreateWindowExW, DefWindowProcW, DestroyWindow, GUITHREADINFO, GetCursorPos,
@@ -70,6 +71,34 @@ impl FontConfig {
     }
 }
 
+/// The user's colors; `None` is the color of Windows.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Colors {
+    foreground: Option<COLORREF>,
+    background: Option<COLORREF>,
+    key_foreground: Option<COLORREF>,
+    key_background: Option<COLORREF>,
+}
+
+impl Colors {
+    fn new(colors: &PanelColors) -> Self {
+        let parse = |c: &Option<String>| c.as_deref().and_then(parse_color);
+        Colors {
+            foreground: parse(&colors.foreground),
+            background: parse(&colors.background),
+            key_foreground: parse(&colors.key_foreground),
+            key_background: parse(&colors.key_background),
+        }
+    }
+}
+
+/// `#rrggbb` as a COLORREF (0x00bbggrr).
+fn parse_color(text: &str) -> Option<COLORREF> {
+    let hex = text.strip_prefix('#').filter(|h| h.len() == 6)?;
+    let rgb = u32::from_str_radix(hex, 16).ok()?;
+    Some(COLORREF((rgb & 0xFF) << 16 | rgb & 0xFF00 | rgb >> 16))
+}
+
 /// Width of the registration caret, in pixels.
 const CARET_WIDTH: i32 = 2;
 
@@ -98,11 +127,20 @@ struct Window {
 thread_local! {
     static WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
     static FONT: RefCell<Option<FontConfig>> = const { RefCell::new(None) };
+    static COLORS: Cell<Colors> = const { Cell::new(Colors {
+        foreground: None,
+        background: None,
+        key_foreground: None,
+        key_background: None,
+    }) };
 }
 
-/// Use the user's font settings; the window, if any, changes its font.
+/// Use the user's font and colors; the window, if any, changes too.
 pub fn configure(settings: &FrontendSettings) -> Result<()> {
     FONT.with(|cell| *cell.borrow_mut() = Some(FontConfig::new(settings)));
+    COLORS.set(Colors::new(
+        &settings.panel_colors.clone().unwrap_or_default(),
+    ));
     let changed = WINDOW.with(|cell| -> Result<bool> {
         let mut slot = cell.borrow_mut();
         let Some(window) = slot.as_mut() else {
@@ -480,15 +518,34 @@ unsafe fn paint(hwnd: HWND) {
     }
 }
 
+/// Fill `area` with `color`, or with the system color `default`.
+unsafe fn fill(dc: HDC, area: &RECT, color: Option<COLORREF>, default: SYS_COLOR_INDEX) {
+    // SAFETY: `dc` is valid (caller); our brush is deleted after use.
+    unsafe {
+        match color {
+            Some(color) => {
+                let brush = CreateSolidBrush(color);
+                FillRect(dc, area, brush);
+                let _ = DeleteObject(brush.into());
+            }
+            None => {
+                FillRect(dc, area, GetSysColorBrush(default));
+            }
+        }
+    }
+}
+
 unsafe fn draw(dc: HDC, window: &Window, area: &RECT) {
     let (line_height, key_width) = (window.line_height, window.key_width);
     // SAFETY: `dc` is the paint DC of our window.
     unsafe {
-        FillRect(dc, area, GetSysColorBrush(COLOR_WINDOW));
+        let colors = COLORS.get();
+        fill(dc, area, colors.background, COLOR_WINDOW);
         let old = SelectObject(dc, window.font.into());
         SetBkMode(dc, TRANSPARENT);
-        let text_color = windows::Win32::Foundation::COLORREF(GetSysColor(COLOR_WINDOWTEXT));
-        let key_color = windows::Win32::Foundation::COLORREF(GetSysColor(COLOR_GRAYTEXT));
+        let system = |index| COLORREF(GetSysColor(index));
+        let text_color = colors.foreground.unwrap_or(system(COLOR_WINDOWTEXT));
+        let key_color = colors.key_foreground.unwrap_or(system(COLOR_GRAYTEXT));
         let width_of = |text: &[u16]| {
             let mut size = Default::default();
             let _ = GetTextExtentPoint32W(dc, text, &mut size);
@@ -496,6 +553,15 @@ unsafe fn draw(dc: HDC, window: &Window, area: &RECT) {
         };
         for (i, line) in window.lines.iter().enumerate() {
             let y = PADDING + i as i32 * line_height;
+            if colors.key_background.is_some() && !line.key.is_empty() {
+                let back = RECT {
+                    left: PADDING,
+                    top: y,
+                    right: PADDING + width_of(&line.key),
+                    bottom: y + line_height,
+                };
+                fill(dc, &back, colors.key_background, COLOR_WINDOW);
+            }
             SetTextColor(dc, key_color);
             let _ = TextOutW(dc, PADDING, y, &line.key);
             let x = PADDING
@@ -514,7 +580,7 @@ unsafe fn draw(dc: HDC, window: &Window, area: &RECT) {
                     right: left + CARET_WIDTH,
                     bottom: y + line_height,
                 };
-                FillRect(dc, &bar, GetSysColorBrush(COLOR_WINDOWTEXT));
+                fill(dc, &bar, colors.foreground, COLOR_WINDOWTEXT);
             }
         }
         SelectObject(dc, old);
@@ -581,20 +647,28 @@ mod tests {
     }
 
     #[test]
+    fn colors_are_parsed() {
+        assert_eq!(parse_color("#123456"), Some(COLORREF(0x0056_3412)));
+        for bad in ["", "123456", "#12345", "#12345g", "#1234567", "#あ"] {
+            assert_eq!(parse_color(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
     fn font_settings_are_checked() {
         let c = FontConfig::new(&FrontendSettings::default());
         assert_eq!((c.face, c.percent), (None, DEFAULT_FONT_PERCENT));
         let c = FontConfig::new(&FrontendSettings {
             panel_font: Some("BIZ UDGothic".into()),
             panel_font_percent: Some(1000),
-            keys: None,
+            ..Default::default()
         });
         assert_eq!(c.face, Some(utf16("BIZ UDGothic")));
         assert_eq!(c.percent, 400);
         let c = FontConfig::new(&FrontendSettings {
             panel_font: Some("x".repeat(32)),
             panel_font_percent: Some(10),
-            keys: None,
+            ..Default::default()
         });
         assert_eq!((c.face, c.percent), (None, 50));
     }
@@ -640,7 +714,7 @@ mod tests {
         configure(&FrontendSettings {
             panel_font: None,
             panel_font_percent: Some(300),
-            keys: None,
+            ..Default::default()
         })
         .unwrap();
         let mut after = RECT::default();

@@ -16,8 +16,9 @@
 //! the work itself, as the user (restarting Emacs, opening files,
 //! dialogs), which an application in an AppContainer could not do.
 //!
-//! Or it is [`KEYS`]: the launcher answers with the keys to take while
-//! Emacs is not running (one line of JSON), or [`NONE`].
+//! Or it is [`SETTINGS`], a space and the name of the application's
+//! executable: the launcher answers with the settings it keeps from the
+//! last Emacs (`AppSettings`, one line of JSON).
 
 use std::io::{self, Read, Write};
 use std::time::Duration;
@@ -41,7 +42,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{HSTRING, PWSTR};
 
-use ddskk_bridge_protocol::{MAX_LINE_BYTES, TakenKeys};
+use ddskk_bridge_protocol::{AppSettings, MAX_LINE_BYTES};
 
 use crate::{Client, Error, Result, Transport};
 
@@ -54,8 +55,11 @@ pub const READY: &str = "ready";
 /// Launcher to client: no Emacs (after `probe`).
 pub const NONE: &str = "none";
 
-/// Client to launcher: which keys to take while there is no Emacs?
-pub const KEYS: &str = "keys";
+/// Client to launcher: the settings to use without asking Emacs.
+pub const SETTINGS: &str = "settings";
+/// Longest first line a client may send: a file name can have 255
+/// UTF-16 units, each up to 3 bytes.
+pub const REQUEST_MAX: u64 = 1024;
 /// Client to launcher (menu): save the dictionary, restart Emacs.
 pub const RESTART: &str = "restart";
 /// Client to launcher (menu): open the settings file (init.el) in an
@@ -145,15 +149,15 @@ pub fn command(name: &str, command: &str, deadline: Duration) -> io::Result<()> 
     }
 }
 
-/// The keys to take while Emacs is not running, which the launcher at
-/// `name` keeps from the last one. `Ok(None)`: it has none, or is an older
-/// launcher (it hangs up on a request it does not know).
-pub fn saved_keys(name: &str, deadline: Duration) -> io::Result<Option<TakenKeys>> {
+/// What the launcher at `name` knows for the application `exe` (the name
+/// of its executable), whether or not Emacs is running. `Ok(None)`: an
+/// older launcher (it hangs up on a request it does not know).
+pub fn app_settings(name: &str, exe: &str, deadline: Duration) -> io::Result<Option<AppSettings>> {
     let Some(mut stream) = PipeStream::open(name)? else {
         return Err(io::Error::from(io::ErrorKind::NotFound));
     };
     stream.set_timeout(deadline)?;
-    stream.write_all(format!("{KEYS}\n").as_bytes())?;
+    stream.write_all(format!("{SETTINGS} {exe}\n").as_bytes())?;
     match read_answer(&mut stream, MAX_LINE_BYTES) {
         Ok(answer) => Ok(serde_json::from_str(&answer).ok()),
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(None),

@@ -64,12 +64,16 @@ impl TextService {
         if trace::enabled() {
             trace::record(format_args!("service new {}", trace::now()));
         }
+        let exe = host_exe();
+        let disabled = disabled_by_default(&exe);
+        let mut frontend = Frontend::new(ServerConnector::new(exe));
+        frontend.set_disabled_default(disabled);
         TextService {
             state: ApartmentBound::new(State {
                 thread_mgr: RefCell::new(None),
                 client_id: Cell::new(0),
                 thread_mgr_sink_cookie: Cell::new(TF_INVALID_COOKIE),
-                frontend: RefCell::new(Frontend::new(ServerConnector::new())),
+                frontend: RefCell::new(frontend),
                 composition: Rc::new(RefCell::new(None)),
                 mode_button: ComObject::new(ModeButton::new()),
                 terminated: Cell::new(false),
@@ -87,14 +91,26 @@ impl Drop for TextService {
     }
 }
 
-/// IME keys must not reach Emacs's own windows through the IME: Emacs
+/// The name of this application's executable, without the directory.
+fn host_exe() -> String {
+    let mut buf = vec![0u16; 260];
+    loop {
+        // SAFETY: `None` means the executable of this process.
+        let len = unsafe { GetModuleFileNameW(None, &mut buf) } as usize;
+        // A full buffer means a cut path, whose end is what we need.
+        if len < buf.len() || buf.len() > 0x8000 {
+            let path = String::from_utf16_lossy(&buf[..len.min(buf.len())]);
+            return path.rsplit(['\\', '/']).next().unwrap_or("").to_owned();
+        }
+        buf.resize(buf.len() * 2, 0);
+    }
+}
+
+/// Whether the IME does nothing in `exe` until the launcher knows the
+/// user's `ddskk-bridge-disabled-applications`: its default, Emacs, which
 /// has DDSKK itself.
-fn host_is_emacs() -> bool {
-    let mut buf = [0u16; 260];
-    // SAFETY: `None` means the executable of this process.
-    let len = unsafe { GetModuleFileNameW(None, &mut buf) } as usize;
-    let path = String::from_utf16_lossy(&buf[..len.min(buf.len())]).to_lowercase();
-    let name = path.rsplit(['\\', '/']).next().unwrap_or("");
+fn disabled_by_default(exe: &str) -> bool {
+    let name = exe.to_lowercase();
     name.starts_with("emacs") && name.ends_with(".exe")
 }
 
@@ -136,12 +152,15 @@ impl TextService_Impl {
     /// Show the mode the frontend knows of in the taskbar.
     /// Also applies the frontend settings of a newly connected server.
     fn sync_mode(&self) {
-        let mode = self.state.frontend.borrow().mode();
-        self.state.mode_button.set_mode(mode);
         let settings = self.frontend().take_settings();
         if let Some(settings) = settings {
+            self.state
+                .mode_button
+                .set_labels(settings.mode_labels.clone().unwrap_or_default());
             let _ = panel::configure(&settings);
         }
+        let mode = self.state.frontend.borrow().mode();
+        self.state.mode_button.set_mode(mode);
     }
 
     /// Tell the frontend about a composition the application ended.
@@ -276,7 +295,7 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
             *self.state.thread_mgr.borrow_mut() = Some(thread_mgr);
             {
                 let mut frontend = self.frontend();
-                frontend.set_enabled(!host_is_emacs());
+                frontend.set_enabled(true);
                 frontend.set_focus(focused);
             }
             self.sync_mode();

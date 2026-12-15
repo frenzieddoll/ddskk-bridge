@@ -103,6 +103,9 @@
 (require 'ddskk-bridge-keys
          (expand-file-name "ddskk-bridge-keys"
                            (file-name-directory (or load-file-name buffer-file-name))))
+(require 'ddskk-bridge-frontend
+         (expand-file-name "ddskk-bridge-frontend"
+                           (file-name-directory (or load-file-name buffer-file-name))))
 
 (defun ddskk-bridge--normalize-jisyo (file &rest _)
   "Before DDSKK first reads the personal dictionary FILE, fix its coding.
@@ -236,12 +239,14 @@ If that fails because of the personal settings, start without them."
              (unless (eq (default-value symbol) value)
                (set-default symbol value)))
            (ddskk-bridge-keys-reset)
+           (ddskk-bridge-frontend-reset)
            (setq skk-mode nil)
            (kill-local-variable 'skk-rule-tree)
            (let ((ddskk-bridge--ignore-personal t))
              (apply skk-mode-function args))))
       (advice-remove 'load #'ddskk-bridge--load-personal)))
-  (ddskk-bridge-keys-finish))
+  (ddskk-bridge-keys-finish)
+  (ddskk-bridge-frontend-finish))
 
 (advice-add 'skk-mode :around #'ddskk-bridge--first-skk-mode)
 

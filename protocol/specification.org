@@ -21,7 +21,10 @@ AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続�
   =start= のときだけ起動し、トークンで =hello= を済ませて =ready= を返す。=probe= で Emacs がなければ =none= を返して切断する。
 - =ready= の後は上のとおりの JSON Lines。launcher は要求1行を Emacs へ、応答1行をクライアントへ中継する。
   クライアントは =hello= を送らない。
-- 最初の1行が =keys= なら、launcher は保存してある「受け取るキー」（frontend の keys と同じ JSON）を1行で、なければ =none= を返して切断する。Emacs は起動しない。DLL は Emacs が動いていないときのキーに使う。
+- 最初の1行が =settings <実行ファイル名>= なら、launcher は ={"disabled":false,"frontend":{…}}= を1行で返して切断する。Emacs は起動しない。
+  disabled はそのアプリで IME を使わないか、frontend は open の応答と同じもの。どちらも、最後に動いた Emacs から config で受け取り、
+  %LOCALAPPDATA%\ddskk-bridge\settings.json に保存した値で、まだなければ ={}=。DLL は入力欄に入るとき（1秒に1回まで）に尋ね、
+  frontend は Emacs につながっていないときだけ使う。disabled がなければ、Emacs（emacs*.exe）だけを無効とみなす。
 - 最初の1行は、=start= / =probe= の代わりに IME のメニューのコマンドでもよい（下）。
 - クライアントは SECURITY_IDENTIFICATION で開く（launcher はクライアントになりすませない）。
 - launcher は従来どおり %LOCALAPPDATA%\ddskk-bridge\server.json（ポート・トークン・pid）も書く（テスト・ツール用）。
@@ -40,7 +43,7 @@ launcher はすぐに =done= を返し、その後でユーザー本人として
 | =merge= | ファイル選択ダイアログで辞書を選ばせ、=merge_jisyo= で個人辞書に取り込み、結果をメッセージボックスで出す |
 | =version= | launcher の版と hello の =server=（Emacs・DDSKK の版）をメッセージボックスで出す |
 関連付けのないファイル（拡張子のない =init=、Emacs がないときの =.el=）はメモ帳で開く。
-失敗は launcher のログに書き、メッセージボックスでも出す。=start= / =probe= / =keys= / これら以外の行には何も返さずに切断する。
+失敗は launcher のログに書き、メッセージボックスでも出す。=start= / =probe= / =settings= / これら以外の行には何も返さずに切断する。
 
 *** ログ
 launcher は Emacs を起動するたびに %LOCALAPPDATA%\ddskk-bridge\emacs.log を作り直す（前のものは emacs.log.old）。
@@ -79,7 +82,7 @@ shutdown も token を要る（AppContainer のアプリが Emacs を止める�
 launcher に =restart= を頼む）。応答は ="ok":true= だけで、その約 0.2 秒後に Emacs が終わる。
 
 config も token を要る（利用者のファイルのパスを含むため）。DDSKK がまだなら起動して個人設定を読む。応答は
-="config":{"errors":["~/.ddskk-bridge/user/init.el:4: …"]}=。問題がなければ errors は空。frontend と同じ keys も入り、launcher が保存して Emacs が動いていないときに使う（パイプの要求 keys）。読み込みの途中で
+="config":{"errors":["~/.ddskk-bridge/user/init.el:4: …"]}=。問題がなければ errors は空。open の応答と同じ frontend と、IME を使わないアプリの正規表現 disabled_applications も入り、launcher が保存して Emacs が動いていないときに使う（パイプの要求 settings）。正規表現は ddskk-bridge-disabled-applications を Rust の regex の書き方に直したもの。読み込みの途中で
 エラーが起きたときは、その手前までの設定で動いている。値がおかしくて DDSKK が起動できなかったときは、
 個人設定なしで動いている。
 
@@ -115,6 +118,8 @@ modifiers は ctrl / shift / alt。repeat は将来用。Emacs のイベント�
 frontend は個人設定（~/.ddskk-bridge/user/init.el）の変数から作る。値のない項目は既定値を使う。
 - =panel_font= 候補一覧・辞書登録のフォント名（ddskk-bridge-panel-font）。既定は Windows のメッセージ用フォント
 - =panel_font_percent= 文字の大きさ。Windows のメッセージ用フォントに対する百分率（ddskk-bridge-panel-font-percent）。50〜400、既定 150
+- =panel_colors= 候補一覧・辞書登録の色。foreground・background・key_foreground・key_background（選択キーと登録の見出し）を ="#rrggbb"= で。ない色は Windows の標準色（face ddskk-bridge-panel・ddskk-bridge-panel-key）
+- =mode_labels= タスクバーの表示文字。latin・hiragana・katakana・jisx0208-latin・abbrev のうち変えるものだけを1文字で（ddskk-bridge-mode-labels）
 - =keys= IME が受け取るキー（ddskk-bridge-latin-mode-map などの keymap から作る）。例: ={"start":[{"symbol":"henkan"}],"latin":[{"symbol":"henkan"}],"japanese":[{"symbol":"muhenkan"}],"henkan":[{"symbol":"escape"}]}=。キーの書き方は要求の key と同じ。ない項目は既定値
   - =latin= ASCII で受け取る。既定は C-j と C-l
   - =start= そのうち、Emacs がないときに起動するもの。既定は C-j

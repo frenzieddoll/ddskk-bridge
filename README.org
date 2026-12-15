@@ -22,13 +22,13 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 - 常駐 Emacs が止まっても通常のキー入力は続けられ、次の C-j で起動し直す。
 - setup.exe（Emacs・DDSKK・SKK-JISYO.L を同梱）でのインストール・上書き・アンインストール。
 - 個人辞書は UTF-8・改行 LF。ほかで育てた辞書を取り込める（=--merge-jisyo=）。
-- 自動テスト: Emacs Lisp（ERT 81 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
+- 自動テスト: Emacs Lisp（ERT 86 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
   TSF を通した結合テスト（実機で手動実行）。GitHub Actions で Linux・Windows のテストを回している。
 - 性能（Windows 実機・SKK-JISYO.L）: 1 キーの処理は中央値 0.16 ms・p99 0.83 ms（通信と DDSKK）、
   アプリで入力して画面に出るまでは中央値約 2.5 ms・p99 約 9 ms（CorvusSKK と同程度、=tests\run-tsf-bench.ps1=）、
   常駐 Emacs の使用メモリ約 47 MB、待機中の CPU はほぼ 0。詳細は計画書の「性能目標」。
 
-これから（計画書の Phase 8・9）: キーのほかにも、色やアプリごとの有効・無効などを init.el の S式で設定できるようにすること、DDSKK の機能をさらに使えるようにすること。
+これから（計画書の Phase 8・9）: IME を動かさずに init.el の間違いを調べられるようにすること（--check-config）、DDSKK の機能をさらに使えるようにすること。
 
 * 制約・未対応
 - *対象*: x64 版 Windows 11（作者の環境は Windows 11 Home）。ARM64 版 Windows には対応しない。
@@ -122,6 +122,34 @@ IME がアプリから受け取るキーは、init.el で Emacs の keymap に�
 - 自分で書いた命令（=(interactive)= のある関数）も割り当てられる。
 - 使えるのは Ctrl・Shift との組み合わせ、ファンクションキー、変換・無変換など。Alt・Win との組み合わせ、
   =C-x C-j= のような 2 打鍵以上のキー、ASCII 入力での文字・RET・TAB・BS は使えず、起動後のメッセージで知らせる。
+
+*** 候補一覧・辞書登録の色
+face で指定する。使うのは文字色と背景色だけ。指定しない色は Windows の標準色になる。
+#+begin_src emacs-lisp
+(set-face-attribute 'ddskk-bridge-panel nil :foreground "gray90" :background "gray15")
+(set-face-attribute 'ddskk-bridge-panel-key nil :foreground "SteelBlue") ; 選択キーと、登録の見出し
+#+end_src
+色は Emacs の色名か =#rrggbb= で書く。Windows のダークモードに合わせた自動の切り替えはしない。
+
+*** タスクバーの表示文字
+変えたいモードだけを、1文字で書く。
+#+begin_src emacs-lisp
+(setq ddskk-bridge-mode-labels '((hiragana . "か") (latin . "_")))
+#+end_src
+モードは =latin=（既定は A）・=hiragana=（あ）・=katakana=（ア）・=jisx0208-latin=（Ａ）・=abbrev=（a）。
+
+*** IME を使わないアプリ
+実行ファイル名（フォルダーは除く）に一致する正規表現のリスト。そのアプリでは、すべてのキーをアプリに渡す。
+既定は Emacs だけ（=("\\`emacs.*\\.exe\\'")=）。
+#+begin_src emacs-lisp
+(add-to-list 'ddskk-bridge-disabled-applications "mstsc")
+(add-to-list 'ddskk-bridge-disabled-applications "\\`code\\.exe\\'") ; 完全に一致するものだけ
+#+end_src
+- 部分一致で、大文字・小文字は区別しない。="code"= と書くと、名前に code を含む別のアプリにも効く。
+- *関数は書けない*（=recentf-exclude= とは違う）。Emacs が動いていないときにも、Emacs の代わりに
+  ランチャーが判定するため。同じ理由で、後方参照（=\\1=）・=\\s=・=\\c=・=\\_<= など、
+  Emacs にしかない書き方も使えない。使えない項目は無視し、起動後のメッセージで知らせる。
+- 「Emacs を再起動」の後、数秒たってから、そのアプリの入力欄に入り直すと効く。
 
 Emacs の出力は =%LOCALAPPDATA%\ddskk-bridge\emacs.log= に残る。Emacs を起動するたびに新しく作り直し、
 先頭に起動の時刻・ランチャーの版・起動の理由を書く。続く行は Emacs と DDSKK の版。ひとつ前の Emacs のログは
