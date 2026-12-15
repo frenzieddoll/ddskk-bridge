@@ -244,6 +244,34 @@ after all commits and pass-through keys."
       (should (= 4 (nth 2 (skk-tankan-get-char-data
                            (string-to-char (match-string 1 (plist-get last :preedit))))))))))
 
+(ert-deftest ddskk-engine-messages ()
+  (let ((says (lambda (keys) (plist-get (cadr (ddskk-engine-test--run keys)) :message))))
+    (should-not (funcall says "C-j Kanji SPC"))
+    (should (equal (funcall says "C-j KanjiK SPC") "No okurigana!"))
+    (should-not (funcall says "C-j KanjiK SPC C-g"))
+    ;; ミニバッファで尋ねる命令は取消され、DDSKK のメッセージはない。
+    (cl-letf (((symbol-function 'skk-previous-candidate)
+               (lambda (&rest _) (interactive) (read-string "? "))))
+      (should (equal (funcall says "C-j Kanji SPC x") "Not available in the IME")))
+    ;; 辞書の読み込みと Emacs の警告は、キーへの返事ではない。
+    (cl-letf (((symbol-function 'skk-previous-candidate)
+               (lambda (&rest _)
+                 (interactive)
+                 (display-warning 'test "a warning"))))
+      (should-not (funcall says "C-j Kanji SPC x")))
+    ;; 空のメッセージは消す。改行は空白にする。
+    (let ((ddskk-engine--message nil)
+          (ddskk-engine--catch-messages t))
+      (message "a\nb")
+      (should (equal ddskk-engine--message "a b"))
+      (message "")
+      (should-not ddskk-engine--message)
+      (message "%s" (make-string 500 ?x))
+      (should (<= (length ddskk-engine--message) 200)))
+    ;; キーを動かしていないときのものは拾わない。
+    (message "outside")
+    (should-not ddskk-engine--message)))
+
 (ert-deftest ddskk-engine-completion-continues ()
   ;; 補完の直後の . と , は次・前の補完（`last-command' で決まる）。
   (let ((c (ddskk-engine-test--fresh-context))

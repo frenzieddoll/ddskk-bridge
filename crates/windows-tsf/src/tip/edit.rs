@@ -99,6 +99,18 @@ impl Inner {
                 return panel::show_registration(registration, anchor);
             }
             DocOp::HideRegistration => return panel::hide_registration(),
+            DocOp::ShowMessage(text) => {
+                // SAFETY: see DoEditSession.
+                let anchor = unsafe {
+                    self.composition_rect(ec)
+                        .or_else(|| self.selection_rect(ec))
+                };
+                return panel::show_message(text, anchor);
+            }
+            DocOp::HideMessage => {
+                panel::hide_message();
+                return Ok(());
+            }
             _ => {}
         }
         // The slot is never borrowed across a COM call, so a sink called
@@ -152,7 +164,9 @@ impl Inner {
                 DocOp::ShowCandidates(_)
                 | DocOp::HideCandidates
                 | DocOp::ShowRegistration(_)
-                | DocOp::HideRegistration => unreachable!(),
+                | DocOp::HideRegistration
+                | DocOp::ShowMessage(_)
+                | DocOp::HideMessage => unreachable!(),
             }
         }
         Ok(())
@@ -169,11 +183,20 @@ impl Inner {
         // SAFETY: see DoEditSession.
         unsafe {
             let range = composition.GetRange().ok()?;
-            let view = context.GetActiveView().ok()?;
-            let mut rect = RECT::default();
-            let mut clipped = BOOL::default();
-            view.GetTextExt(ec, &range, &mut rect, &mut clipped).ok()?;
-            (rect != RECT::default()).then_some(rect)
+            range_rect(&context, ec, &range)
+        }
+    }
+
+    /// Where the selection is on the screen, for a message while nothing
+    /// is composed.
+    unsafe fn selection_rect(&self, ec: u32) -> Option<RECT> {
+        // SAFETY: see DoEditSession.
+        unsafe {
+            let insert: ITfInsertAtSelection = self.context.cast().ok()?;
+            let range = insert
+                .InsertTextAtSelection(ec, TF_IAS_QUERYONLY, &[])
+                .ok()?;
+            range_rect(&self.context, ec, &range)
         }
     }
 
@@ -190,6 +213,18 @@ impl Inner {
                 context: self.context.clone(),
             })
         }
+    }
+}
+
+/// The position of `range` on the screen, if the application knows it.
+unsafe fn range_rect(context: &ITfContext, ec: u32, range: &ITfRange) -> Option<RECT> {
+    // SAFETY: see DoEditSession.
+    unsafe {
+        let view = context.GetActiveView().ok()?;
+        let mut rect = RECT::default();
+        let mut clipped = BOOL::default();
+        view.GetTextExt(ec, range, &mut rect, &mut clipped).ok()?;
+        (rect != RECT::default()).then_some(rect)
     }
 }
 

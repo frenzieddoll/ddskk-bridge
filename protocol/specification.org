@@ -112,6 +112,7 @@ modifiers は ctrl / shift / alt。repeat は将来用。Emacs のイベント�
 | mode | latin / hiragana / katakana / jisx0208-latin / abbrev |
 | composing | 未確定（▽▼・ローマ字途中）があるか |
 | effects | 順に適用する変更 |
+| message | このキーについて DDSKK が言ったこと（エコーエリアのメッセージ・エラー）。ないときは省く。次のキー、フォーカス喪失、frontend の message_timeout_ms のどれか早いものまで出す。effects に入れないのは、これを知らない古い DLL でも応答を読めるようにするため |
 | warning | interaction-unsupported 等。エンジンが入力を取消したとき |
 | frontend | open の応答だけ。利用者のフロントエンド設定（下記） |
 
@@ -119,6 +120,7 @@ frontend は個人設定（~/.ddskk-bridge/user/init.el）の変数から作る�
 - =panel_font= 候補一覧・辞書登録のフォント名（ddskk-bridge-panel-font）。既定は Windows のメッセージ用フォント
 - =panel_font_percent= 文字の大きさ。Windows のメッセージ用フォントに対する百分率（ddskk-bridge-panel-font-percent）。50〜400、既定 150
 - =panel_colors= 候補一覧・辞書登録の色。foreground・background・key_foreground・key_background（選択キーと登録の見出し）を ="#rrggbb"= で。ない色は Windows の標準色（face ddskk-bridge-panel・ddskk-bridge-panel-key）
+- =message_timeout_ms= message を出しておくミリ秒（ddskk-bridge-message-timeout）。0 は次のキーまで。既定 5000
 - =mode_labels= タスクバーの表示文字。latin・hiragana・katakana・jisx0208-latin・abbrev のうち変えるものだけを1文字で（ddskk-bridge-mode-labels）
 - =keys= IME が受け取るキー（ddskk-bridge-latin-mode-map などの keymap から作る）。例: ={"start":[{"symbol":"henkan"}],"latin":[{"symbol":"henkan"}],"japanese":[{"symbol":"muhenkan"}],"henkan":[{"symbol":"escape"}]}=。キーの書き方は要求の key と同じ。ない項目は既定値
   - =latin= ASCII で受け取る。既定は C-j と C-l

@@ -7,3 +7,9 @@ C-j a C-l <kill-emacs> xyz	document: "あxyz"  preedit: ""
 C-j a <kill-emacs> b	document: "あ"  preedit: ""
 C-j Kani <kill-emacs> SPC	document: ""  preedit: ""
 C-j a <kill-emacs> b C-j KiNInaru	document: "あ気になる"  preedit: ""
+# DDSKK's message, next to the composition or the caret, until the next key
+# or the focus moves.
+C-j Zu TAB	document: ""  preedit: "▽ず"  message: No completions for "ず"
+C-j Zu TAB a	document: ""  preedit: "▽ずあ"
+C-j $	document: ""  preedit: ""  message: Cursor is at the end of the buffer
+C-j $ C-l x	document: "x"  preedit: ""

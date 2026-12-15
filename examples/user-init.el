@@ -22,6 +22,11 @@
 ;; (set-face-attribute 'ddskk-bridge-panel nil :foreground "gray90" :background "gray15")
 ;; (set-face-attribute 'ddskk-bridge-panel-key nil :foreground "SteelBlue")
 
+;; DDSKK のメッセージを出しておく秒数（既定は 5。nil なら次のキーまで）。
+;; (setq ddskk-bridge-message-timeout 10)
+;; メッセージを日本語にする（DDSKK の変数。既定は英語）。
+;; (setq skk-japanese-message-and-error t)
+
 ;; タスクバーの表示文字（変えたいモードだけ、1文字で）。
 ;; モードは latin・hiragana・katakana・jisx0208-latin・abbrev。
 ;; (setq ddskk-bridge-mode-labels '((hiragana . "か") (latin . "_")))

@@ -227,6 +227,13 @@ pub enum Effect {
     ShowRegistration(Registration),
     /// Close the dictionary registration.
     HideRegistration,
+    /// Show DDSKK's message until the next key. The server does not send
+    /// this: it is made from [`Response::message`].
+    ShowMessage {
+        text: String,
+    },
+    /// Remove the message; made by the frontend, never sent.
+    HideMessage,
 }
 
 /// DDSKK's dictionary registration, shown in place of its minibuffer:
@@ -282,6 +289,10 @@ pub struct Response {
     pub composing: Option<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
+    /// What DDSKK said about the key (its echo area). Not an effect, so
+    /// that a DLL from before it was added can still read the reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
     /// Set when the engine cancelled input it cannot handle yet, e.g.
     /// `interaction-unsupported`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -353,6 +364,10 @@ pub struct FrontendSettings {
     /// The faces `ddskk-bridge-panel` and `ddskk-bridge-panel-key`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel_colors: Option<PanelColors>,
+    /// How long a message stays without a key (default 5000; 0: until the
+    /// next key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_timeout_ms: Option<u32>,
     /// Characters for the taskbar (`ddskk-bridge-mode-labels`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode_labels: Option<ModeLabels>,

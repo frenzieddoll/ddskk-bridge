@@ -4,7 +4,9 @@
 //! * the dictionary registration being typed, `[辞書登録] かんじ: 感じ|`,
 //!   on the first line, with a caret;
 //! * the candidate list, one candidate per line (`A:寛治`) and the number
-//!   left (`[残り 1+]`), like DDSKK's tooltip.
+//!   left (`[残り 1+]`), like DDSKK's tooltip;
+//! * DDSKK's message, on the last line, until the next key or for some
+//!   seconds (`ddskk-bridge-message-timeout`).
 //!
 //! Everything stays on the keyboard, as in DDSKK. One window per thread,
 //! created on first use. It never takes the focus, so the application
@@ -12,7 +14,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use ddskk_bridge_protocol::{CandidateList, FrontendSettings, PanelColors, Registration};
+use ddskk_bridge_protocol::{CandidateList, Effect, FrontendSettings, PanelColors, Registration};
 use windows::Win32::Foundation::{
     COLORREF, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT,
     RECT, WPARAM,
@@ -26,15 +28,15 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_DROPSHADOW, CreateWindowExW, DefWindowProcW, DestroyWindow, GUITHREADINFO, GetCursorPos,
-    GetGUIThreadInfo, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, NONCLIENTMETRICSW,
-    RegisterClassExW, SPI_GETNONCLIENTMETRICS, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowPos, ShowWindow, SystemParametersInfoW,
-    UnregisterClassW, WM_MOUSEACTIVATE, WM_PAINT, WNDCLASSEXW, WS_BORDER, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetGUIThreadInfo, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE,
+    NONCLIENTMETRICSW, RegisterClassExW, SPI_GETNONCLIENTMETRICS, SW_HIDE, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowPos, ShowWindow,
+    SystemParametersInfoW, UnregisterClassW, WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WNDCLASSEXW,
+    WS_BORDER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows_core::{Error, PCWSTR, Result, w};
 
-use super::module;
+use super::{module, trace};
 
 const CLASS: PCWSTR = w!("DdskkBridgePanel");
 
@@ -47,6 +49,12 @@ const PADDING: i32 = 4;
 const DEFAULT_FONT_PERCENT: u32 = 150;
 /// Limits for the user's size, in percent.
 const FONT_PERCENT_RANGE: std::ops::RangeInclusive<u32> = 50..=400;
+
+/// How long a message stays without a key, in milliseconds, unless the
+/// user changes it (`ddskk-bridge-message-timeout`).
+const DEFAULT_MESSAGE_TIMEOUT: u32 = 5000;
+/// The timer that removes the message.
+const MESSAGE_TIMER: usize = 1;
 
 /// The user's font settings, from the server.
 struct FontConfig {
@@ -117,6 +125,7 @@ struct Window {
     font: HFONT,
     registration: Option<Registration>,
     list: Option<CandidateList>,
+    message: Option<String>,
     /// Where the window was last placed, for updates that do not know.
     anchor: Option<RECT>,
     lines: Vec<Line>,
@@ -127,6 +136,8 @@ struct Window {
 thread_local! {
     static WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
     static FONT: RefCell<Option<FontConfig>> = const { RefCell::new(None) };
+    /// 0: until the next key.
+    static MESSAGE_TIMEOUT: Cell<u32> = const { Cell::new(DEFAULT_MESSAGE_TIMEOUT) };
     static COLORS: Cell<Colors> = const { Cell::new(Colors {
         foreground: None,
         background: None,
@@ -138,6 +149,11 @@ thread_local! {
 /// Use the user's font and colors; the window, if any, changes too.
 pub fn configure(settings: &FrontendSettings) -> Result<()> {
     FONT.with(|cell| *cell.borrow_mut() = Some(FontConfig::new(settings)));
+    MESSAGE_TIMEOUT.set(
+        settings
+            .message_timeout_ms
+            .unwrap_or(DEFAULT_MESSAGE_TIMEOUT),
+    );
     COLORS.set(Colors::new(
         &settings.panel_colors.clone().unwrap_or_default(),
     ));
@@ -201,7 +217,11 @@ fn utf16(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
-fn lines(registration: Option<&Registration>, list: Option<&CandidateList>) -> Vec<Line> {
+fn lines(
+    registration: Option<&Registration>,
+    list: Option<&CandidateList>,
+    message: Option<&str>,
+) -> Vec<Line> {
     let mut lines = Vec::new();
     if let Some(r) = registration {
         let text = utf16(&r.text);
@@ -226,6 +246,14 @@ fn lines(registration: Option<&Registration>, list: Option<&CandidateList>) -> V
                 if list.more { "+" } else { "" }
             )),
             text: Vec::new(),
+            aligned: false,
+            caret: None,
+        });
+    }
+    if let Some(message) = message {
+        lines.push(Line {
+            key: Vec::new(),
+            text: utf16(message),
             aligned: false,
             caret: None,
         });
@@ -255,6 +283,47 @@ pub fn hide_registration() -> Result<()> {
     update(None, |w| w.registration = None)
 }
 
+/// Show DDSKK's message; see [`show_candidates`].
+pub fn show_message(text: &str, anchor: Option<RECT>) -> Result<()> {
+    update(Some(anchor), |w| w.message = Some(text.to_owned()))?;
+    let timeout = MESSAGE_TIMEOUT.get();
+    if let Some(hwnd) = WINDOW.with(|c| c.borrow().as_ref().map(|w| w.hwnd)) {
+        // SAFETY: `hwnd` is our window. Setting the timer again restarts
+        // it. If it fails, the next key removes the message.
+        unsafe {
+            if timeout > 0 {
+                SetTimer(Some(hwnd), MESSAGE_TIMER, timeout, None);
+            } else {
+                let _ = KillTimer(Some(hwnd), MESSAGE_TIMER);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Remove the message, if one is shown.
+pub fn hide_message() {
+    let hwnd = WINDOW.with(|c| {
+        let slot = c.borrow();
+        slot.as_ref()
+            .filter(|w| w.message.is_some())
+            .map(|w| w.hwnd)
+    });
+    let Some(hwnd) = hwnd else {
+        return;
+    };
+    // SAFETY: `hwnd` is our window; without a timer this only fails.
+    unsafe {
+        let _ = KillTimer(Some(hwnd), MESSAGE_TIMER);
+    }
+    let _ = update(None, |w| w.message = None);
+    if trace::enabled()
+        && let Ok(json) = serde_json::to_string(&Effect::HideMessage)
+    {
+        trace::record(format_args!("op {} {json}", trace::now()));
+    }
+}
+
 /// Change what the window shows and place it again: below `anchor` if
 /// given (`Some(None)`: the application did not say where), otherwise
 /// where it was.
@@ -274,7 +343,11 @@ fn update(anchor: Option<Option<RECT>>, change: impl FnOnce(&mut Window)) -> Res
         if let Some(anchor) = anchor {
             window.anchor = anchor;
         }
-        window.lines = lines(window.registration.as_ref(), window.list.as_ref());
+        window.lines = lines(
+            window.registration.as_ref(),
+            window.list.as_ref(),
+            window.message.as_deref(),
+        );
         if window.lines.is_empty() {
             return Ok(Some((window.hwnd, None)));
         }
@@ -311,7 +384,7 @@ fn update(anchor: Option<Option<RECT>>, change: impl FnOnce(&mut Window)) -> Res
     Ok(())
 }
 
-/// Close the registration and the candidate list.
+/// Close the registration and the candidate list. A message stays.
 pub fn hide() {
     let _ = update(None, |w| {
         w.registration = None;
@@ -382,6 +455,7 @@ unsafe fn create() -> Result<Window> {
             font,
             registration: None,
             list: None,
+            message: None,
             anchor: None,
             lines: Vec::new(),
             line_height: 0,
@@ -597,6 +671,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             });
             LRESULT(0)
         }
+        WM_TIMER if wparam.0 == MESSAGE_TIMER => {
+            // A panic must not cross into the application.
+            let _ = std::panic::catch_unwind(hide_message);
+            LRESULT(0)
+        }
         // Clicks must not take the focus from the application.
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         // SAFETY: default handling with the arguments we were given.
@@ -616,7 +695,7 @@ mod tests {
             rest: 1,
             more: true,
         };
-        let lines = lines(None, Some(&list));
+        let lines = lines(None, Some(&list), None);
         assert_eq!(lines.len(), 3);
         assert_eq!(String::from_utf16_lossy(&lines[0].key), "A:");
         assert_eq!(String::from_utf16_lossy(&lines[1].text), "莞爾");
@@ -638,8 +717,10 @@ mod tests {
             rest: 0,
             more: false,
         };
-        let lines = lines(Some(&registration), Some(&list));
-        assert_eq!(lines.len(), 3);
+        let lines = lines(Some(&registration), Some(&list), Some("Too big number!"));
+        assert_eq!(lines.len(), 4);
+        assert_eq!(String::from_utf16_lossy(&lines[3].text), "Too big number!");
+        assert!(lines[3].key.is_empty() && !lines[3].aligned);
         assert_eq!(String::from_utf16_lossy(&lines[0].key), "[辞書登録] ほげ: ");
         assert_eq!(lines[0].caret, Some(3));
         assert!(!lines[0].aligned);
@@ -675,7 +756,9 @@ mod tests {
 
     #[test]
     fn window_is_shown_hidden_and_destroyed() {
-        use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindowVisible};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, GetWindowRect, IsWindowVisible, MSG, PM_REMOVE, PeekMessageW,
+        };
         let list = CandidateList {
             keys: vec!["A".into()],
             items: vec!["漢字".into()],
@@ -724,6 +807,33 @@ mod tests {
         hide();
         // SAFETY: as above.
         assert!(!unsafe { IsWindowVisible(hwnd) }.as_bool());
+        // A message: until the next key...
+        show_message("Too big number!", Some(anchor)).unwrap();
+        // SAFETY: as above.
+        assert!(unsafe { IsWindowVisible(hwnd) }.as_bool());
+        hide_message();
+        // SAFETY: as above.
+        assert!(!unsafe { IsWindowVisible(hwnd) }.as_bool());
+        // ...or until its time is over.
+        configure(&FrontendSettings {
+            message_timeout_ms: Some(50),
+            ..Default::default()
+        })
+        .unwrap();
+        show_message("Too big number!", Some(anchor)).unwrap();
+        let start = std::time::Instant::now();
+        let mut msg = MSG::default();
+        // SAFETY: a message loop for our window on this thread.
+        while unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            assert!(start.elapsed().as_secs() < 5, "the message stays");
+            unsafe {
+                if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&msg);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(start.elapsed().as_millis() >= 40);
         destroy();
         assert!(WINDOW.with(|c| c.borrow().is_none()));
     }

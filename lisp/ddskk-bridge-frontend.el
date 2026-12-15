@@ -4,11 +4,12 @@
 
 ;;; Commentary:
 
-;; 候補一覧の色、タスクバーの表示文字、IME を使わないアプリ。個人設定
+;; 候補一覧の色、メッセージを出す時間、タスクバーの表示文字、IME を使わないアプリ。個人設定
 ;; （~/.ddskk-bridge/user/init.el）で変える:
 ;;
 ;;   (set-face-attribute 'ddskk-bridge-panel nil
 ;;                       :foreground "gray90" :background "gray15")
+;;   (setq ddskk-bridge-message-timeout 10)
 ;;   (setq ddskk-bridge-mode-labels '((hiragana . "か") (latin . "_")))
 ;;   (add-to-list 'ddskk-bridge-disabled-applications "mstsc")
 ;;
@@ -34,6 +35,13 @@ colors of Windows."
 (defface ddskk-bridge-panel-key '((t))
   "The selection keys of the candidate list, and the registration's prompt.
 Used like `ddskk-bridge-panel'."
+  :group 'ddskk-bridge)
+
+(defcustom ddskk-bridge-message-timeout 5
+  "Seconds to show a message of DDSKK, or nil for until the next key.
+The next key and leaving the application always remove it.  In Emacs it
+stays in the echo area, but the IME shows it over the application."
+  :type '(choice (number :tag "Seconds") (const :tag "Until the next key" nil))
   :group 'ddskk-bridge)
 
 (defcustom ddskk-bridge-mode-labels nil
@@ -93,6 +101,19 @@ Emacs has (back references, \\\\s, \\\\c, \\\\_<) are not available."
                 (key_background ddskk-bridge-panel-key :background))
            for color = (ddskk-bridge-frontend--color face attribute)
            when color collect (cons name color)))
+
+;;;; Messages
+
+(defun ddskk-bridge-frontend--message-timeout ()
+  "Return `ddskk-bridge-message-timeout' in milliseconds; 0 is no limit."
+  (let ((value ddskk-bridge-message-timeout))
+    (cond
+     ((null value) 0)
+     ((and (numberp value) (<= 0.1 value 3600)) (round (* 1000 value)))
+     (t (ddskk-bridge--config-error
+         "ddskk-bridge-message-timeout: %S は使えません。0.1〜3600 の秒数か nil にしてください。5 秒にします。"
+         value)
+        5000))))
 
 ;;;; Labels
 
@@ -235,10 +256,12 @@ Signal an error if it is invalid or cannot be translated."
 (defun ddskk-bridge-frontend-finish ()
   "Check the settings, after the personal settings were read."
   (let ((colors (ddskk-bridge-frontend--colors))
-        (labels (ddskk-bridge-frontend--labels)))
+        (labels (ddskk-bridge-frontend--labels))
+        (timeout (ddskk-bridge-frontend--message-timeout)))
     (setq ddskk-bridge-frontend-values
           (append (and colors `((panel_colors . ,colors)))
-                  (and labels `((mode_labels . ,labels))))
+                  (and labels `((mode_labels . ,labels)))
+                  (and (/= timeout 5000) `((message_timeout_ms . ,timeout))))
           ddskk-bridge-disabled-patterns (ddskk-bridge-frontend--patterns))))
 
 (provide 'ddskk-bridge-frontend)
