@@ -718,10 +718,19 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
   - インストーラーの選択肢にも、許可する変数にもしない。公式に用意された安全な機能に見えるため。個人設定は何でも書ける Lisp なので、自分で外す人や、ほかのプログラムを起動しての通信は止められない。
   - 採らなかった案: Emacs を自前でコンパイルする（Emacs の更新ごとの手間が大きく、別のプログラムの起動は防げない）。Windows ファイアウォールの規則（PC の設定を変えるわりに、増える守りが小さい）。
   - 残る危険: 利用者が入れた辞書の S式は実行される。日付などの候補に要る DDSKK の機能なので残し、README で注意する。
-- 追加の辞書: skk-get の対象の 19 個を setup.exe に入れ、インストール時に選んだものだけを dict\ に展開する（Inno Setup の [Components]。既定は SKK-JISYO.L だけ）。全部でも展開後 18.2MB で、圧縮後の増加は約 3MB の見込み（xz で計測。全体 4.4MB のうち 1.4MB は同梱済みの SKK-JISYO.L）。後から足すときは setup.exe をもう一度実行する。
-  - 入手元は SKK-JISYO.L と同じ skk-dev/dict の固定コミットにし、ハッシュを確かめる。ライセンスは GPL が多いが、edict は CC BY-SA 3.0、郵便番号と okinawa・itaiji はパブリックドメイン、pubdic+ は独自の許諾。SOURCES.txt に辞書ごとに書く。
-  - 手で用意した辞書は ~/.ddskk-bridge/jisyo に置く。どちらの場所の辞書も、展開しただけでは使わず、init.el で選ぶ。パスと文字コード（ファイルの先頭の coding）を調べて skk-extra-jisyo-file-list に足す関数を用意する。例（案）: (ddskk-bridge-add-jisyo "SKK-JISYO.jinmei" "SKK-JISYO.geo")。見つからない辞書は警告にして、入力は続けられるようにする。
-  - 日付などの S式の候補（SKK-JISYO.lisp）は SKK-JISYO.L より先に引きたいので、順番を指定できるようにする（README にある skk-search-prog-list の書き換えの代わり）。
+- 辞書（2026-12-16 に調査・設計。置き場と最初の init.el の方針は決定、細部は確認待ち）:
+  - 置き場: 同梱する辞書はすべてプログラム側の dict\ に置く。書き換えに管理者権限が要り（DDSKK は辞書の S式を実行する）、更新・削除も確実にできる。利用者が用意した辞書は ~/.ddskk-bridge/jisyo に手で置く。
+  - 基本の辞書: L・ML・M・S から 1 つをインストーラーで選ぶ（既定は L）。dict\ にあるものを skk-large-jisyo にする。
+  - 追加の辞書: skk-get の対象のうち L を除く 18 個（JIS2・JIS2004・JIS3_4・assoc・edict・fullname・geo・itaiji・jinmei・law・lisp・mazegaki・okinawa・propernoun・pubdic+・station・zipcode・office.zipcode）から選ぶ（既定はオフ）。mazegaki は「しかい者」のような漢字まじりの見出しで、固定した DDSKK にない skk-mazegaki 用なので、外す案。
+  - 入手元は SKK-JISYO.L と同じ skk-dev/dict の固定コミット（0a164e6b）で、ハッシュを確かめる。
+  - ライセンス: すべて再配布できる。GPL-2.0-or-later のほか、edict は CC BY-SA 3.0（著作権の表示と出典が要る）、itaiji・okinawa・郵便番号の 2 つはパブリックドメイン、pubdic+ は独自の許諾（どんな利用も可）。SOURCES.txt に辞書ごとに書く。
+  - 辞書の中の S式: あるのは L（6）・assoc（192）の concat（/ や ; を書くためで、文字列だけ）と、lisp（144。日付・時刻・単位の換算、フォルダー名・利用者名・メールアドレスの表示）。危険なものはない。
+  - 大きさ: setup.exe は約 3.2MB 増える見込み（xz で計測。S・M・ML を含む）。
+  - 速さとメモリ（Windows、同梱の Emacs で実測）: どの辞書も 2 分探索で引ける（1 辞書あたり最大約 3000 語を試し、引けない語はなかった）。読み込みは郵便番号 0.17 秒、地名 0.10 秒、ほかは 0.08 秒以下で、追加の辞書すべてで約 0.7 秒。メモリは全部で約 33MB 増（うち L が約 6MB）。DDSKK は初めて要るときに読むので、待つのは基本の辞書の候補がなくなった最初の一度だけ。
+  - 使う関数: (ddskk-bridge-add-jisyo "SKK-JISYO.geo") が、~/.ddskk-bridge/jisyo、dict\ の順に探し（パスでも書ける）、ファイルの先頭の coding を調べて、DDSKK の skk-extra-jisyo-file-list に足す。候補は書いた順で、基本の辞書の後。itaiji は skk-itaiji-jisyo に入れる。見つからない辞書は起動時に知らせて、入力は続けられる。
+  - lisp だけは基本の辞書より先に引きたい（L にも「きょう」などがあるため）ので、(ddskk-bridge-add-jisyo "SKK-JISYO.lisp" 'first) と書く。README にある skk-search-prog-list の書き換えの代わり。
+  - 最初の init.el: ランチャーが、init.el・init・個人辞書のどれもないときに、Emacs を起動する前に作る（インストーラーは管理者として動き、別の人のフォルダーに作るおそれがあるため）。中身は dict\ にある追加の辞書の行だけ。なければ説明のコメントだけ。後から辞書を足しても書き換えない。メニューの「設定ファイルを開く」で init.el がないときも同じものを作る（今は作者の設定例を写している）。
+  - インストーラーで選択を変えて入れ直すと、外した辞書は消える。
 - 学習・統計（skk-study・skk-keep-record）: 2026-12-13 に「終了時にしか保存されないので使わない」と決めたが、今は「Emacs を再起動」が正常終了するので、個人辞書と同じく定期的に保存すれば残せる見込み。skk-study は使えるようにする（2026-12-15決定）。使うかどうかは DDSKK と同じく、個人設定で (require 'skk-study) して決める。
 
 *** 作業（上から順に）
