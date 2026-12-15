@@ -2,7 +2,7 @@
 //! the way an application sees it.
 //!
 //! ```text
-//! ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]
+//! ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS] [--reset KEYS]
 //! ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [--ime ddskk|corvus|msime] [--keep-ime] [KEYS...]
 //! ddskk-bridge-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]
 //! ```
@@ -16,7 +16,9 @@
 //!   tests/fixtures/e2e-cases.txt) into an emptied control and compares
 //!   `document: "…"  preedit: "…"[  registration: …][  list: …]` with
 //!   EXPECTED, the same line as `ddskk-cli` prints. The document is the
-//!   control's text; the rest is what the DLL showed.
+//!   control's text; the rest is what the DLL showed. `--reset` gives the
+//!   keys typed before each case to return to ASCII input, for settings
+//!   that change them.
 //! - `bench` types KEYS (default: the sequence of `ddskk-cli --bench`)
 //!   repeatedly and reports latencies. With `--ime corvus` it types
 //!   through CorvusSKK instead, for comparison: its mode keys are read
@@ -95,7 +97,7 @@ fn main() -> std::process::ExitCode {
                 eprintln!("ddskk-bridge-tsf-harness: {message}");
             }
             eprintln!(
-                "usage: ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS]\n       \
+                "usage: ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS] [--reset KEYS]\n       \
                  ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [--ime ddskk|corvus|msime] [--keep-ime] [KEYS...]\n       \
                  ddskk-bridge-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]"
             );

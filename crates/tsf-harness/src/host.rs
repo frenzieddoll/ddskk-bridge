@@ -25,8 +25,8 @@ use windows::Win32::UI::Input::Ime::{ImmGetContext, ImmReleaseContext, ImmSetOpe
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
     KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, SetFocus, VIRTUAL_KEY, VK_BACK,
-    VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT,
-    VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    VK_CONTROL, VK_CONVERT, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LEFT,
+    VK_NONCONVERT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::TextServices::{
@@ -177,13 +177,19 @@ fn stroke(label: String, modifier: Option<u16>, vk: u16) -> Stroke {
     Stroke { label, inputs, vk }
 }
 
-/// Keys as `ddskk-cli` takes them: `C-j`, `SPC`, `RET`, `<left>`, ...,
-/// or characters typed one by one (US layout). `<vkDD>`, `C-<vkDD>` and
-/// `S-<vkDD>` send a virtual key by its hexadecimal code.
+/// Keys as `ddskk-cli` takes them: `C-j`, `C-;`, `SPC`, `S-SPC`, `RET`,
+/// `<left>`, `<henkan>`, `<f13>`, ..., or characters typed one by one (US
+/// layout). `<vkDD>`, `C-<vkDD>` and `S-<vkDD>` send a virtual key by its
+/// hexadecimal code.
 pub fn parse_keys(keys: &str) -> Result<Vec<Stroke>, String> {
     let mut strokes = Vec::new();
     for token in keys.split_whitespace() {
-        let named = match token {
+        if let Some(stroke) = vk_token(token)? {
+            strokes.push(stroke);
+            continue;
+        }
+        let (modifier, base) = split_modifier(token);
+        let named = match base {
             "SPC" => Some(VK_SPACE),
             "RET" => Some(VK_RETURN),
             "TAB" | "<tab>" => Some(VK_TAB),
@@ -196,25 +202,24 @@ pub fn parse_keys(keys: &str) -> Result<Vec<Stroke>, String> {
             "<delete>" => Some(VK_DELETE),
             "<escape>" => Some(VK_ESCAPE),
             "<backspace>" | "DEL" => Some(VK_BACK),
-            _ => None,
+            "<henkan>" => Some(VK_CONVERT),
+            "<muhenkan>" => Some(VK_NONCONVERT),
+            _ => function_key(base),
         };
         if let Some(vk) = named {
-            strokes.push(stroke(token.into(), None, vk.0));
+            strokes.push(stroke(token.into(), modifier, vk.0));
             continue;
         }
-        if let Some(stroke) = vk_token(token)? {
-            strokes.push(stroke);
+        if modifier == Some(VK_CONTROL.0) {
+            let vk = match base.as_bytes() {
+                [c] if c.is_ascii_alphabetic() => u16::from(c.to_ascii_uppercase()),
+                b";" => 0xBA,
+                _ => return Err(format!("unsupported key {token}")),
+            };
+            strokes.push(stroke(token.into(), modifier, vk));
             continue;
         }
-        if token.len() == 3 && token.starts_with("C-") {
-            let c = token.as_bytes()[2].to_ascii_uppercase();
-            if !c.is_ascii_uppercase() {
-                return Err(format!("unsupported key {token}"));
-            }
-            strokes.push(stroke(token.into(), Some(VK_CONTROL.0), u16::from(c)));
-            continue;
-        }
-        if token.starts_with('<') {
+        if modifier.is_some() || token.starts_with('<') {
             return Err(format!("unsupported key {token}"));
         }
         for c in token.chars() {
@@ -233,13 +238,24 @@ pub fn parse_keys(keys: &str) -> Result<Vec<Stroke>, String> {
     Ok(strokes)
 }
 
+/// The modifier key of `C-...` or `S-...`, and the rest.
+fn split_modifier(token: &str) -> (Option<u16>, &str) {
+    match token.split_at_checked(2) {
+        Some(("C-", rest)) if !rest.is_empty() => (Some(VK_CONTROL.0), rest),
+        Some(("S-", rest)) if !rest.is_empty() => (Some(VK_SHIFT.0), rest),
+        _ => (None, token),
+    }
+}
+
+/// `<f1>` to `<f24>`.
+fn function_key(token: &str) -> Option<VIRTUAL_KEY> {
+    let n: u16 = token.strip_prefix("<f")?.strip_suffix('>')?.parse().ok()?;
+    (1..=24).contains(&n).then(|| VIRTUAL_KEY(VK_F1.0 + n - 1))
+}
+
 /// `<vkDD>`, `C-<vkDD>` or `S-<vkDD>`, or `None` for another token.
 fn vk_token(token: &str) -> Result<Option<Stroke>, String> {
-    let (modifier, rest) = match token.split_at_checked(2) {
-        Some(("C-", rest)) => (Some(VK_CONTROL.0), rest),
-        Some(("S-", rest)) => (Some(VK_SHIFT.0), rest),
-        _ => (None, token),
-    };
+    let (modifier, rest) = split_modifier(token);
     let Some(hex) = rest.strip_prefix("<vk").and_then(|r| r.strip_suffix('>')) else {
         return Ok(None);
     };
@@ -578,6 +594,11 @@ extern "system" fn control_proc(
 ) -> LRESULT {
     // SAFETY: forwards the message to the control's own procedure.
     let call = || unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    // C-j given to the application: EDIT would start a new line. The
+    // cases expect what `ddskk-cli` shows, where such a key does nothing.
+    if msg == WM_CHAR && wparam.0 == 0x0A {
+        return LRESULT(0);
+    }
     // EDIT draws typed text while handling WM_CHAR, not in WM_PAINT.
     if matches!(
         msg,

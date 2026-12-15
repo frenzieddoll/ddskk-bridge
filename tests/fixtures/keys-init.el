@@ -1,6 +1,6 @@
 ;;; -*- lexical-binding: t; -*-
 ;; テスト用の個人設定: IME が受け取るキーを既定から変える
-;; （keys-cases.txt・keys-routing-sequences.txt で使う）。
+;; （keys-cases.txt・keys-tsf-cases.txt・keys-routing-sequences.txt で使う）。
 
 (keymap-unset ddskk-bridge-latin-mode-map "C-j" t)
 (keymap-unset ddskk-bridge-latin-mode-map "C-l" t)
