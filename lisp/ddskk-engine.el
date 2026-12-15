@@ -18,8 +18,9 @@
 ;; `skk-prefix'（オーバーレイ表示）にある。各キーの処理後に確定済み部分を
 ;; 取り出してバッファから削除する。
 ;;
-;; 候補一覧（`read-event'）や辞書登録（ミニバッファ）などの対話には
-;; まだ対応しない。対話に入ったら取消し、`interaction-unsupported' を返す。
+;; DDSKK がキーを待つ対話のうち、候補一覧（`read-event'）、辞書登録
+;; （ミニバッファ）、確認（`yes-or-no-p'）は、待つ部分をエンジンが引き継ぐ。
+;; ほかの対話に入ったら取消し、`interaction-unsupported' を返す。
 ;;
 ;; 入力モードは全体で 1 つ（`ddskk-engine-mode'）。フォーカスを得た
 ;; コンテキストに適用し、フォーカスを失ったコンテキストの未確定は取消す。
@@ -58,6 +59,48 @@ DDSKK advises or remaps these to commit or cancel the conversion.")
 
 (define-error 'ddskk-engine-register
               "DDSKK started a dictionary registration")
+
+;;;; Candidate list, registration and question levels: what is going on
+;;
+;; 使い方は、それぞれの節（Candidate list、Dictionary registration）にある。
+
+(defvar-local ddskk-engine--list nil
+  "The candidate list being shown: (BASE . PAGE), or nil.
+BASE is the index in `skk-henkan-list' of the first listed candidate.")
+
+(defvar ddskk-engine--registrations nil
+  "Registration and question levels, innermost first.
+Each is a plist: :buffer where the answer is typed, :requester the
+buffer whose command asked for it, and either :key, the reading being
+registered (with :forced if candidates were left), or :question, the
+prompt of DDSKK's `yes-or-no-p' with :event, the key whose command
+asked it.")
+
+(defvar ddskk-engine--in-registration nil
+  "Non-nil while DDSKK's `skk-henkan-in-minibuff' runs.")
+
+(defvar ddskk-engine--registered-word nil
+  "The word to return from DDSKK's registration minibuffer, or nil.")
+
+(defvar ddskk-engine--registration-counter 0
+  "Number of the last registration or question buffer.")
+
+(defvar ddskk-engine--answer nil
+  "`yes' or `no': the answer to give DDSKK's `yes-or-no-p', or nil.")
+
+(defvar ddskk-engine--key-event nil
+  "The key being executed by the engine, or nil.")
+
+(defmacro ddskk-engine--in-buffer (buffer &rest body)
+  "Run BODY in BUFFER shown in the selected window.
+`execute-kbd-macro' runs commands in the selected window's buffer."
+  (declare (indent 1))
+  (let ((buf (make-symbol "buf")))
+    `(let ((,buf ,buffer))
+       (unless (eq (window-buffer (selected-window)) ,buf)
+         (set-window-buffer (selected-window) ,buf))
+       (with-current-buffer ,buf
+         ,@body))))
 
 ;;;; Running a key
 ;;
@@ -328,10 +371,6 @@ Call ORIG with ARGS outside the engine."
 ;; 一覧の間はバッファに ▼ だけが残り（DDSKK と同じ）、キーは
 ;; `ddskk-engine--list-key' が処理する。
 
-(defvar-local ddskk-engine--list nil
-  "The candidate list being shown: (BASE . PAGE), or nil.
-BASE is the index in `skk-henkan-list' of the first listed candidate.")
-
 (defvar-local ddskk-engine--list-shown nil
   "Non-nil if the last result of this session showed a candidate list.")
 
@@ -534,25 +573,6 @@ Return nil, or an error kind for the result."
 ;; バッファで `skk-henkan' をもう一度呼び、今度はミニバッファの代わりに
 ;; 登録した語を返す。空の登録の扱い、辞書の更新、確定は DDSKK 自身が行う。
 
-(defvar ddskk-engine--in-registration nil
-  "Non-nil while DDSKK's `skk-henkan-in-minibuff' runs.")
-
-(defvar ddskk-engine--registered-word nil
-  "The word to return from DDSKK's registration minibuffer, or nil.")
-
-(defvar ddskk-engine--registrations nil
-  "Registration and question levels, innermost first.
-Each is a plist: :buffer where the answer is typed, :requester the
-buffer whose command asked for it, and either :key, the reading being
-registered (with :forced if candidates were left), or :question, the prompt of DDSKK's `yes-or-no-p' with
-:event, the key whose command asked it.")
-
-(defvar ddskk-engine--answer nil
-  "`yes' or `no': the answer to give DDSKK's `yes-or-no-p', or nil.")
-
-(defvar ddskk-engine--key-event nil
-  "The key being executed by the engine, or nil.")
-
 (defun ddskk-engine--push-question (prompt event)
   "Start a question level for DDSKK's `yes-or-no-p' PROMPT asked by EVENT.
 The answer is typed as plain text (yes or no), as in Emacs."
@@ -597,8 +617,6 @@ The asking key runs again in the requesting buffer and gets ANSWER."
     (insert event)))
   nil)
 
-(defvar ddskk-engine--registration-counter 0)
-
 (defun ddskk-engine--push-registration (prompt)
   "Start a registration level for DDSKK's minibuffer PROMPT."
   (let ((buf (generate-new-buffer
@@ -641,17 +659,6 @@ The asking key runs again in the requesting buffer and gets ANSWER."
                         (concat (plist-get level :question) "(yes or no) "))
               :text (concat before (buffer-substring-no-properties (point) (point-max)))
               :cursor (ddskk-engine--utf16-length before))))))
-
-(defmacro ddskk-engine--in-buffer (buffer &rest body)
-  "Run BODY in BUFFER shown in the selected window.
-`execute-kbd-macro' runs commands in the selected window's buffer."
-  (declare (indent 1))
-  (let ((buf (make-symbol "buf")))
-    `(let ((,buf ,buffer))
-       (unless (eq (window-buffer (selected-window)) ,buf)
-         (set-window-buffer (selected-window) ,buf))
-       (with-current-buffer ,buf
-         ,@body))))
 
 (defun ddskk-engine--registration-key (event)
   "Handle EVENT in the innermost registration level.
@@ -955,13 +962,8 @@ candidate and the time to wait for it (see `ddskk-engine--annotation').  During 
 (defmacro ddskk-engine--with-session (context-id &rest body)
   "Run BODY in the session buffer of CONTEXT-ID shown in the selected window."
   (declare (indent 1))
-  (let ((buf (make-symbol "buf")))
-    `(let ((,buf (ddskk-engine--buffer ,context-id)))
-       ;; `execute-kbd-macro' は選択ウィンドウのバッファでコマンドを実行する。
-       (unless (eq (window-buffer (selected-window)) ,buf)
-         (set-window-buffer (selected-window) ,buf))
-       (with-current-buffer ,buf
-         ,@body))))
+  `(ddskk-engine--in-buffer (ddskk-engine--buffer ,context-id)
+     ,@body))
 
 (defun ddskk-engine-open (context-id)
   "Create a session for CONTEXT-ID and return its key result plist."

@@ -12,8 +12,8 @@
 ;; 個人の設定（ローマ字規則、変換の挙動、辞書の追加など）は DDSKK 標準の
 ;; `skk-init-file'、つまり ~/.ddskk-bridge/user/init.el（拡張子なしの init も可）に、通常の DDSKK と同じ
 ;; 書き方で書く。DDSKK が最初の skk-mode 起動時（ローマ字規則を組み立てる前）
-;; に読み込む。書き換えたら常駐 Emacs を再起動する（ランチャーを再起動するか、
-;; タスクマネージャーで emacs.exe を終了して C-j）。設定画面は設けない。
+;; に読み込む。書き換えたら常駐 Emacs を再起動する（タスクバーの入力モード表示を
+;; 右クリックし、「Emacs を再起動」）。設定画面は設けない。
 ;; 例: examples/user-init.el
 ;;
 ;; 通常の Emacs との違い:
@@ -282,12 +282,10 @@ If that fails because of the personal settings, start without them."
 
 ;; 未確定がないときに IME が受け取るキーと、その割り当ては
 ;; ddskk-bridge-keys.el の keymap にある。ここは変換中（▽・▼）の C-j・C-l の
-;; ため（C-g は DDSKK 標準）。
+;; ため（C-g は DDSKK 標準）。変換中の C-j は普通は上のローマ字規則で効くが、
+;; 個人設定で `skk-kakutei-key' を変えると規則が別のキーに移り、ここが要る。
 (global-set-key (kbd "C-j") #'ddskk-bridge-hiragana-set)
 (global-set-key (kbd "C-l") #'skk-latin-mode)
-;; 辞書登録をミニバッファで行うとき用。
-(define-key minibuffer-local-map (kbd "C-j") #'skk-kakutei)
-(define-key minibuffer-local-map (kbd "C-l") #'skk-latin-mode)
 
 (provide 'ddskk-bridge-init)
 ;;; ddskk-bridge-init.el ends here

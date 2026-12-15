@@ -17,9 +17,9 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::HKL;
 use windows::Win32::UI::TextServices::{
-    CLSID_TF_CategoryMgr, CLSID_TF_InputProcessorProfiles, GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
-    GUID_TFCAT_TIP_KEYBOARD, GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT, GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
-    ITfCategoryMgr, ITfInputProcessorProfileMgr,
+    CLSID_TF_CategoryMgr, CLSID_TF_InputProcessorProfiles, GUID_TFCAT_TIP_KEYBOARD,
+    GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT, GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT, ITfCategoryMgr,
+    ITfInputProcessorProfileMgr,
 };
 use windows_core::{GUID, HSTRING, PCWSTR, Result};
 
@@ -31,13 +31,6 @@ const CATEGORIES: [GUID; 3] = [
     // Usable in Store apps and shown in the system tray (Windows 8+).
     GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT,
     GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
-];
-
-/// Categories earlier versions registered. Removed on every
-/// (un)registration so that an update does not leave them behind.
-const RETIRED_CATEGORIES: [GUID; 1] = [
-    // The composition underline, dropped to look like DDSKK in Emacs.
-    GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
 ];
 
 pub fn register() -> Result<()> {
@@ -65,11 +58,6 @@ pub fn register() -> Result<()> {
         for category in &CATEGORIES {
             categories.RegisterCategory(&CLSID_TEXT_SERVICE, category, &CLSID_TEXT_SERVICE)?;
         }
-        for category in &RETIRED_CATEGORIES {
-            // Usually not registered; nothing to report.
-            let _ =
-                categories.UnregisterCategory(&CLSID_TEXT_SERVICE, category, &CLSID_TEXT_SERVICE);
-        }
     }
     Ok(())
 }
@@ -91,7 +79,7 @@ pub fn unregister() -> Result<()> {
             CLSCTX_INPROC_SERVER,
         ) {
             Ok(categories) => {
-                for category in CATEGORIES.iter().chain(&RETIRED_CATEGORIES) {
+                for category in &CATEGORIES {
                     // Missing categories are fine (already removed).
                     let _ = categories.UnregisterCategory(
                         &CLSID_TEXT_SERVICE,
