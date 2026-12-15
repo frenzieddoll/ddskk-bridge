@@ -222,7 +222,7 @@ init.el のうち isearch 用フック、find-file-hook による latin モー�
 - 個人の設定（上表のローマ字規則・動作・変換タイミング・入力の正規化・skk-initial-search-jisyo）は DDSKK 標準の skk-init-file、つまり ~/.ddskk-bridge/user/init.el に書く（DDSKK は load で読むので、拡張子なしの init も可）。DDSKK が最初の skk-mode 起動時、ローマ字規則を組み立てる前に読み込む。作者の設定を examples/user-init.el に置き、テスト用 HOME もこれを使う。
 - 設定変更のフロントエンド（設定画面）は持たない。設定は init（と必要なら ddskk-bridge-init.el）を編集し、常駐Emacsを再起動して反映する。
 - IME側（フロントエンド）の設定も個人設定に書く。ddskk-bridge- で始まる変数を setq し、サーバーが open の応答（frontend）で各アプリのIMEに渡す（ファイルに書き出す案もあったが、アプリごとの読み直しの管理やアクセス権が要らない応答方式を採用）。最初はパネルのフォント名（ddskk-bridge-panel-font）と大きさ（ddskk-bridge-panel-font-percent）だけ。Emacsの起動前に必要な設定（起動キー等）が要るようになったら、最後に受け取った値を保存する仕組みを足す。
-- record（統計）は Emacs 終了時（kill-emacs-hook）にだけ書かれるので、強制終了される常駐Emacsでは書かれない。study（skk-study）は使っていない。候補の順番の学習は個人辞書そのものに入り、更新の3秒後に保存される。record・study は作らない方針（2026-12-13決定、skk-keep-record nil。study は Phase 9 で見直す）。
+- record（統計）は Emacs 終了時（kill-emacs-hook）にだけ書かれるので、強制終了される常駐Emacsでは書かれない。study（skk-study）は使っていない。候補の順番の学習は個人辞書そのものに入り、更新の3秒後に保存される。record・study は作らない方針（2026-12-13決定、skk-keep-record nil。study は Phase 9 で使えるようにする）。
 
 *** 個人辞書の文字コードと取り込み（2026-12-13）
 - 個人辞書は UTF-8・改行 LF（utf-8-unix）に固定する。Linux の DDSKK や diff・sort とそのまま行き来できる形にするため。個人辞書を通常の DDSKK と共有はしないが、育てた辞書をコピー・マージして使えるようにする（利用者の要望）。
@@ -598,21 +598,27 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 変換中（▽・▼）は修飾キー以外をすべて DDSKK に送っているので、確定（skk-kakutei-key）、変換開始（skk-start-henkan-char）、補完、前候補などは今でも DDSKK の変数で変えられる（skk-kakutei-key を C-o にすると、C-o で確定することを CLI で確認）。ただし未確定がないときの C-o はアプリに渡る。足りないのは「未確定がないとき、どのキーを IME が受け取るか」。
 
 *** 設計案: キー
-状態ごとに「キー → 命令」を1か所で決め、Emacs のキーの割り当てと、IME が受け取るキーの一覧の両方をそこから作る。2つを別々に設定させると、IME が受け取ったのに何も起きないキーができるため。
+Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key でもよい）で割り当てる（2026-12-15決定。状態をシンボルで渡す独自の関数にはしない）。Bridge が持つ keymap は「IME が受け取るキー」を表し、ここにあるキーだけをアプリから受け取る。
+| keymap（名前は案） | いつ効くか | 対応する DDSKK の keymap | 既定 |
+|--------------------+------------+--------------------------+------|
+| ddskk-bridge-latin-mode-map | ASCII | skk-latin-mode-map | C-j、C-l |
+| ddskk-bridge-j-mode-map | 日本語で、未確定なし | skk-j-mode-map | C-j、C-l |
+| ddskk-bridge-henkan-map | 変換中（▽・▼） | skk-j-mode-map など | ESC（取消） |
 #+begin_src emacs-lisp
 ;; 案。まだ実在しない。
-;; 状態: latin（ASCII）／ japanese（日本語・未確定なし）／ composing（▽・▼）
-(ddskk-bridge-define-key 'latin     "<henkan>"   #'ddskk-bridge-hiragana-set)
-(ddskk-bridge-define-key 'japanese  "<muhenkan>" #'skk-latin-mode)
-(ddskk-bridge-define-key 'japanese  "C-q"        #'skk-toggle-characters)
-(ddskk-bridge-define-key 'latin     "C-l" nil)   ; nil: 受け取らず、アプリに渡す
-(ddskk-bridge-define-key 'composing "<escape>"   #'keyboard-quit)
+(keymap-set ddskk-bridge-latin-mode-map "<henkan>"   #'ddskk-bridge-hiragana-set)
+(keymap-set ddskk-bridge-j-mode-map     "<muhenkan>" #'skk-latin-mode)
+(keymap-unset ddskk-bridge-latin-mode-map "C-l" t)   ; 受け取らず、アプリに渡す
+;; 自分で書いた命令も割り当てられる
+(keymap-set ddskk-bridge-j-mode-map "C-o" #'my/some-command)
 #+end_src
-- キーの書き方は Emacs の kbd と同じ。命令は DDSKK の命令か、自分で defun したもの。
-- 既定値は今の動作（latin・japanese の C-j と C-l、composing の ESC）を同じ関数で定義する。特別扱いを残さない。
-- latin で日本語入力へ移る命令を割り当てたキーが、Emacs がないときの起動キーを兼ねる。起動キーを別の設定にはしない。
-- composing のキーは DDSKK の変数（skk-kakutei-key 等）が基本。この関数は、DDSKK の変数では変えられないもの（ESC など）のために使う。
-- 拒むもの: latin での印字可能文字（ASCII の文字が打てなくなる）、修飾キー単独、Win キーとの組み合わせ、Alt+Tab。理由を警告に出し、その1行だけを無視する。
+- DDSKK の keymap をそのまま「受け取るキー」にしない理由: skk-j-mode-map には C-x・C-p・C-/・TAB・DEL・ESC も入っている。そこから決めると、未確定がないときに C-x（切り取り）や TAB をアプリから奪ってしまう。
+- 変換中は今もすべてのキーを DDSKK に送っているので、skk-j-mode-map への keymap-set や skk-kakutei-key などの DDSKK の変数が、普通の Emacs と同じ書き方で効く。ddskk-bridge-henkan-map は、それでは変えられないもの（ESC など）のため。
+- 実現方法: 3つの keymap を emulation-mode-map-alists に置き、状態の変数で切り替える。DDSKK の keymap より前に効くこと、keymap-set した <henkan> で日本語入力に移れること、ほかの状態の keymap が混ざらないことは試作で確かめた（2026-12-15）。IME が受け取るキーの一覧は、この keymap を走査して作る。割り当てと一覧が食い違わない。
+- 日本語での印字可能文字と SPC は、今どおり常に DDSKK に送る（keymap に書かない）。
+- ddskk-bridge-latin-mode-map で ddskk-bridge-hiragana-set に割り当てたキーが、Emacs がないときの起動キーを兼ねる。起動キーを別の設定にはしない。
+- 今の engine は、変換中に名前が skk-・ddskk- で始まる命令しか受け付けない（ddskk-engine--skk-command-p）。自分で書いた命令も動くように直す。
+- 受け取らないもの: ASCII での印字可能文字（文字が打てなくなる）、修飾キー単独、Win キーとの組み合わせ、Alt+Tab、C-x C-j のような2打鍵以上のキー。keymap にあっても無視し、理由を警告に出す。
 - 使えるキーを増やす: 今の DLL は Shift+Space、Ctrl+記号、ファンクションキーを区別して送らず、変換・無変換・かな・半角/全角は修飾キーと同じ扱いで必ずアプリに渡している。キーの正規化（keys.rs、KeyClass、プロトコルの symbol、ddskk-server--key-event）を広げる。JIS 配列のキーは実機で確かめる必要がある。
 
 *** 設計案: 設定の渡し方
@@ -639,7 +645,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 
 *** 作業
 - [ ] 個人設定のエラーで止まらないようにし、エラーを見せる（キーを設定できるようにする前に必要）。
-- [ ] ddskk-bridge-define-key と既定のキーを Emacs 側で実装し、engine の固定のキーをなくす（ERT、CLI）。
+- [ ] 3つの keymap と既定のキーを Emacs 側で実装し、engine の固定のキーと命令名の制限をなくす（ERT、CLI）。
 - [ ] frontend に受け取るキーを足し、routing の固定のキーをなくす（--check-routing を変更後の設定でも通す）。
 - [ ] launcher が frontend を保存し、起動前のキーにも使う。
 - [ ] キーの正規化を広げる（Shift+Space、Ctrl+記号、ファンクションキー、変換・無変換など）。
@@ -663,14 +669,18 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 | 未確定の装飾 | 動的補完（skk-dcomp）の補完部分を薄く出す、▼の候補の強調、下線 | 中 |
 | 受け取るキーの設定（Phase 8） | ■からの半角カナ（C-q）、補完しながら変換（M-SPC の代わりのキー） | Phase 8 |
 | アプリの文書を読む・書き換える | 直前の確定の取り消し（skk-undo-kakutei）、再変換、異体字への変換、選択範囲のかな・カナ変換 | 大 |
-| Emacs からの HTTPS | skk-get、Web を使う候補・注釈（skk-search-web など） | 中 |
+| 追加の辞書を setup.exe に入れる | skk-get で取れる辞書（人名・地名・郵便番号など）を通信なしで使う | 小 |
 
 *** 設計の見通し
 - 注釈: show_candidates に項目ごとの注釈を足す。▼で1つずつ見せているときは別の effect が要る。表示するかは DDSKK の skk-show-annotation に従う。候補の文字とは分けて送り、確定文字列に混ざらないようにする。
 - ミニバッファ: 今の登録・確認は「中断して、答えを持って同じキーを再実行する」方式。途中で副作用のある命令では再実行が安全でない。Emacs の中で待ちながら次の要求を処理する方式（入れ子のループ）と比べる試作を先に行う。確かめる点は、待っている間の別アプリの入力・フォーカス喪失・切断、入れ子の順序。
 - アプリの文書: 対応は TSF を通した読み書きで、アプリによってできないことがある。まず、直前に確定した文字列だけを戻す skk-undo-kakutei を試し、その結果で再変換に進むか決める。
-- HTTPS: 同梱の Emacs は GnuTLS の DLL を含まず、https の取得に失敗する（2026-12-15 に実機で確認）。url などの Lisp は同梱したが、https の相手には使えない。案は (1) GnuTLS と依存する DLL を同梱する（大きさが増え、ソースの添付も増える）、(2) 辞書の取得だけ launcher から curl.exe で行う。(2) を先に行い、Web を使う候補は (1) の大きさを測ってから決める。通信中はすべてのアプリのキー入力が待たされるので、時間の上限も要る。
-- 学習・統計（skk-study・skk-keep-record）: 2026-12-13 に「終了時にしか保存されないので使わない」と決めたが、今は「Emacs を再起動」が正常終了するので、個人辞書と同じく定期的に保存すれば残せる見込み。目的に合わせて skk-study だけ見直す。
+- 通信はしない（2026-12-15決定）: Emacs にも setup.exe・launcher にも HTTPS を入れない。安全のためで、Web を使う候補・注釈は対象外とする。同梱の Emacs は GnuTLS の DLL を含まないので https は今も使えないが、skk-search-web は平文の http で読みを外部に送る作りなので、同梱した url・net・mail・gnus/mm-util の Lisp（約 4.2MB）を外す。
+- 追加の辞書: skk-get の対象の 19 個を setup.exe に入れ、インストール時に選んだものだけを dict\ に展開する（Inno Setup の [Components]。既定は SKK-JISYO.L だけ）。全部でも展開後 18.2MB で、圧縮後の増加は約 3MB の見込み（xz で計測。全体 4.4MB のうち 1.4MB は同梱済みの SKK-JISYO.L）。後から足すときは setup.exe をもう一度実行する。
+  - 入手元は SKK-JISYO.L と同じ skk-dev/dict の固定コミットにし、ハッシュを確かめる。ライセンスは GPL が多いが、edict は CC BY-SA 3.0、郵便番号と okinawa・itaiji はパブリックドメイン、pubdic+ は独自の許諾。SOURCES.txt に辞書ごとに書く。
+  - 手で用意した辞書は ~/.ddskk-bridge/dict に置く。どちらの場所の辞書も、展開しただけでは使わず、init.el で選ぶ。パスと文字コード（ファイルの先頭の coding）を調べて skk-extra-jisyo-file-list に足す関数を用意する。例（案）: (ddskk-bridge-add-jisyo "SKK-JISYO.jinmei" "SKK-JISYO.geo")。見つからない辞書は警告にして、入力は続けられるようにする。
+  - 日付などの S式の候補（SKK-JISYO.lisp）は SKK-JISYO.L より先に引きたいので、順番を指定できるようにする（README にある skk-search-prog-list の書き換えの代わり）。
+- 学習・統計（skk-study・skk-keep-record）: 2026-12-13 に「終了時にしか保存されないので使わない」と決めたが、今は「Emacs を再起動」が正常終了するので、個人辞書と同じく定期的に保存すれば残せる見込み。skk-study は使えるようにする（2026-12-15決定）。使うかどうかは DDSKK と同じく、個人設定で (require 'skk-study) して決める。
 
 *** 作業（上から順に）
 - [ ] 機能確認で「未確認」だった項目を確かめる（強制的な辞書登録、部首検索、skk-number-style、確定辞書、skk-study、CDB 辞書、skkserv、候補の装飾、かな入力など）。「未確定」の skk-auto-okuri-process・skk-jisyo-fix-order は Emacs の DDSKK と比べて、Bridge の不具合かどうかを決める。
@@ -678,13 +688,14 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 - [ ] メッセージの表示（Phase 8 の設定のエラー表示と同じ経路）。
 - [ ] 注釈の表示。
 - [ ] 未確定の装飾と動的補完。
-- [ ] 辞書の取得（skk-get 相当）。
+- [ ] 通信用の Lisp（url・net・mail・gnus/mm-util）を同梱から外す。
+- [ ] 追加の辞書を setup.exe に入れ、選んだものだけ展開する。init.el から使う関数と ~/.ddskk-bridge/dict。
 - [ ] ミニバッファの試作と、文字コード入力・部首検索。
 - [ ] skk-study の保存。
 - [ ] skk-undo-kakutei の試作、その後に再変換の判断。
 終了条件: 機能確認の各項目が「使える」か「IME では使えない理由が書いてある」のどちらかになり、使えるものはテストで守られている。
 
-対象外: Emacs のバッファや画面そのものを扱う機能（isearch、VIP、picture-mode、オートフィル、モードライン、カーソル色）と、固定した DDSKK に含まれないもの（skk-tutcode、skk-mazegaki）。
+対象外: 通信を使う機能（skk-get、skk-search-web、Wikipedia などの注釈）、Emacs のバッファや画面そのものを扱う機能（isearch、VIP、picture-mode、オートフィル、モードライン、カーソル色）と、固定した DDSKK に含まれないもの（skk-tutcode、skk-mazegaki）。
 
 * 受け入れテスト
 基準は固定したDDSKKバージョン・辞書と、init.elのleaf ddskkから切り出したサーバー用設定で、実際にEmacsから得られる結果とする。予想したSKK挙動を正解としてハードコードしない。Golden fixturesにはテスト用辞書を利用する。
@@ -745,7 +756,8 @@ ADR（Architecture Decision Record）として以下を残す。
 - ADR-009: 入力モードは全体で1つ。IME選択直後・Emacs起動直後はASCII。
 - ADR-010: 専用Emacsは最初にIMEが使われたときに起動する。
 - ADR-011: ライセンスはGPL（GPL-3.0-or-later）。
-- ADR-012: 設定は個人設定（init.el）の S式だけで行い、設定画面（GUI）は作らない。IME 側の設定も DDSKK と同じファイルに書き、サーバーが IME に渡す。
+- ADR-012: 設定は個人設定（init.el）の S式だけで行い、設定画面（GUI）は作らない。IME 側の設定も DDSKK と同じファイルに書き、サーバーが IME に渡す。キーは Emacs の keymap で割り当てる。
+- ADR-013: 外部と通信しない。Emacs・setup.exe・launcher に HTTPS の取得を入れず、辞書は setup.exe に同梱するか利用者が手で置く（2026-12-15）。
 
 * 最初の作業単位
 :PROPERTIES:
@@ -782,7 +794,7 @@ TSFへの接続前にこの経路を完成させる。これにより、難し�
 - 同梱 Emacs を pdmp にするか（起動と最初の変換が速くなる。パスの焼き込み等の注意点は Phase 7）。
 - setup.exe へのコード署名。
 - 管理者として実行したアプリ、Windows 10、JIS 配列での動作（未確認）。
-- Phase 8: 設定の渡し方（launcher が保存する案）と、キーの設定の形。
-- Phase 9: ミニバッファの方式、HTTPS（GnuTLS を同梱するか）、アプリの文書の書き換えがどこまで効くか。
+- Phase 8: 設定の渡し方（launcher が保存する案）。
+- Phase 9: ミニバッファの方式、アプリの文書の書き換えがどこまで効くか。
 - 性能（別に調べる）: 待機中の GC、アプリを切り替えるときの遅延、アプリ内の IPC が CLI より遅い理由。
 - 何も入力していないときの Emacs 風キー（koyubi 方式）（要望が出たら。Phase 8 の「保留」）。
