@@ -232,6 +232,7 @@ powershell -ExecutionPolicy Bypass -File tests\run-merge-test.ps1 $HOME\.ddskk-b
 TSF を通した結合テスト（Windows 実機）。テスト用のウィンドウが、インストール済みの DDSKK Bridge で
 tests/fixtures/e2e-cases.txt（CLI のテストと共通）のキーを自分に打ち込み、EDIT と RichEdit の
 両方で結果を確かめる。パスワード欄で IME がキーを受け取らないこと、Emacs が止まったときの動作も確かめる。
+-Settings keys（既定の all に含む）は、個人設定で IME のキーを変えた状態（tests/fixtures/keys-init.el）でも同じように確かめる。
 -Control lifetime（既定の all に含む）は COM の寿命のテストで、別の日本語 IME（Microsoft IME が要る）との
 切替を繰り返し、入力中・候補一覧・辞書登録の途中でアプリを終わらせて、何も残らないことを確かめる。
 -AppContainer を付けるとテスト用のウィンドウをサンドボックス（AppContainer）の中で動かし、
@@ -240,7 +241,7 @@ tests/fixtures/e2e-cases.txt（CLI のテストと共通）のキーを自分に
 -Install はビルドして installer\install.ps1 で入れ直す（UAC の確認が出る）ので、setup.exe で入れた環境では使わない。
 実行中の数分はキーボードとマウスに触れないこと（キーはフォーカスのあるウィンドウに届く）。
 #+begin_src powershell
-powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-bridge\ddskk [-Control edit|richedit|password|lifetime|all] [-AppContainer] [-Arch x86] [-Emacs PATH] [-Install]
+powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-bridge\ddskk [-Control edit|richedit|password|lifetime|all] [-Settings default|keys|all] [-AppContainer] [-Arch x86] [-Emacs PATH] [-Install]
 powershell -ExecutionPolicy Bypass -File tests\run-tsf-bench.ps1 $HOME\.ddskk-bridge\ddskk $HOME\.ddskk-bridge\SKK-JISYO.L   # 遅延の計測
 #+end_src
 

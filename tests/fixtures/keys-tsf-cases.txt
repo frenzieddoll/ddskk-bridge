@@ -1,0 +1,6 @@
+# keys-init.el の設定で、TSF のテストだけが流せるケース
+# （tests\run-tsf-test.ps1。keys-cases.txt の後。形式は e2e-tsf-cases.txt と同じ）。
+# Emacs が止まった後も、変えたキーで起動し直し、元のキー（C-j）では起動しない。
+# 止まったことに最初に気づくキーは失われるので、2つ目のケースは C-; を2回打つ（既定の C-j でも同じ）。
+<henkan> a <kill-emacs> b <henkan> KiNInaru	document: "あ気になる"  preedit: ""
+<henkan> a <muhenkan> <kill-emacs> C-j ka C-; C-; ka	document: "あkaか"  preedit: ""

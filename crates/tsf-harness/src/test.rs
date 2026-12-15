@@ -11,7 +11,7 @@ use crate::host::{self, Control, Step};
 /// works as C-g while the IME has state and goes to the application
 /// otherwise. Not C-g itself: AutoHotkey setups that turn C-g into ESC
 /// may send it with the injected Ctrl still down, which is Ctrl+Esc (the
-/// Start menu).
+/// Start menu). `--reset` gives others, for settings with other keys.
 const RESET_KEYS: &str = "<escape> <escape> <escape> <escape> C-l";
 /// Time for the last key of a case to be handled before looking.
 const SETTLE: Duration = Duration::from_millis(300);
@@ -20,11 +20,13 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     let mut files = Vec::new();
     let mut control = Control::Edit;
     let mut gap = Duration::from_millis(30);
+    let mut reset_keys = RESET_KEYS.to_string();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
         match arg.as_str() {
             "--control" => control = Control::parse(&value("--control")?)?,
             "--gap" => gap = parse_gap(&value("--gap")?)?,
+            "--reset" => reset_keys = value("--reset")?,
             _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
             _ => files.push(arg),
         }
@@ -42,7 +44,7 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
 
     let mut steps = Vec::new();
     for (i, case) in cases.iter().enumerate() {
-        for stroke in host::parse_keys(RESET_KEYS)? {
+        for stroke in host::parse_keys(&reset_keys)? {
             steps.push(Step::Key(stroke, gap));
         }
         steps.push(Step::Pause(SETTLE));
