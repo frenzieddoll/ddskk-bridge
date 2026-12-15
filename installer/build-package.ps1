@@ -4,7 +4,7 @@
 #
 # Usage (from the repository, as the normal user; needs git, the MSVC
 # build tools and Inno Setup 6):
-#   powershell -ExecutionPolicy Bypass -File installer\build-package.ps1 [-Iscc PATH] [-NoSetup]
+#   powershell -ExecutionPolicy Bypass -File installer\build-package.ps1 [-Iscc PATH] [-NoSetup] [-Sources]
 #
 # Output: target\package\stage (the installed tree) and
 # target\package\ddskk-bridge-VERSION-setup.exe. Downloads are kept in
@@ -12,12 +12,17 @@
 # -NoSetup stops after the tree (no Inno Setup needed); tests can then
 # run against it, e.g.
 #   tests\run-cli-test.ps1 target\package\stage\ddskk -Emacs target\package\stage\emacs\bin\emacs.exe
+# -Sources also puts the source archives of Emacs and its two DLLs (about
+# 110 MB) in target\package\sources. They are attached to each release
+# next to setup.exe (GPLv3 section 6d), so that the source stays available
+# as long as the binaries do, whatever happens to other servers.
 #
 # Keep this file ASCII: Windows PowerShell 5.1 reads BOM-less UTF-8 as the
 # ANSI code page.
 param(
     [string]$Iscc = '',
-    [switch]$NoSetup
+    [switch]$NoSetup,
+    [switch]$Sources
 )
 # Cmdlets stop on errors; native tools are judged by their exit code
 # (Invoke-Native), not by what they write to stderr (with 'Stop',
@@ -37,6 +42,25 @@ $DdskkCommit = 'e8bf68b27021c29781dbfa6a8ef7b770565bdb5b'
 $DictCommit = '0a164e6b990c5eb5b59eb7d8789f08865dc2f644'
 $JisyoUrl = "https://raw.githubusercontent.com/skk-dev/dict/$DictCommit/SKK-JISYO.L"
 $JisyoSha256 = 'c791f578d1b4040fce282db29bc22b2cc7ea46f83e269fab2e0fa779e2967e40'
+
+# The source of what is bundled from the Emacs zip: Emacs itself and the
+# MSYS2 packages its libgmp-10.dll and libwinpthread-1.dll come from.
+# These must be the sources of the very same builds: when the Emacs zip
+# changes, find the MSYS2 packages whose DLLs have the same hashes as the
+# ones in the zip. GNU ships the same archives in
+# emacs-31-deps-mingw-w64-src.zip (346 MB, so they are taken one by one).
+$SourceArchives = @(
+    @{ Name = "emacs-$EmacsVersion.tar.xz"
+       Sha256 = '1da5790d9580c81932b5bf700633114468da7b3412d69faa767daebf974f4586'
+       Urls = @("https://ftpmirror.gnu.org/emacs/emacs-$EmacsVersion.tar.xz",
+                "https://ftp.gnu.org/gnu/emacs/emacs-$EmacsVersion.tar.xz") },
+    @{ Name = 'mingw-w64-gmp-6.3.0-2.src.tar.zst'
+       Sha256 = 'f288f944fd9609db220bcf6a8dd0703a5674eeb906ef35eb8485bb8192135994'
+       Urls = @('https://repo.msys2.org/mingw/sources/mingw-w64-gmp-6.3.0-2.src.tar.zst') },
+    @{ Name = 'mingw-w64-winpthreads-14.0.0.r59.g93753750c-1.src.tar.zst'
+       Sha256 = '4ae09eacf72a2f8e869f1fb5f64ca4fd06bdf4a5d1f9ad23acc745c9f8b874e7'
+       Urls = @('https://repo.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r59.g93753750c-1.src.tar.zst') }
+)
 
 # What of Emacs ddskk-bridge needs (everything else is left out): emacs.exe
 # without its debug information and the two DLLs it cannot start
@@ -140,6 +164,18 @@ if ($LASTEXITCODE -ne 0) {
     Invoke-Native 'git fetch (DDSKK)'
 }
 
+if ($Sources) {
+    # Fresh, so that a release never gets archives of an older Emacs.
+    $sourcesDir = Join-Path $Package 'sources'
+    if (Test-Path -LiteralPath $sourcesDir) { Remove-Item -LiteralPath $sourcesDir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $sourcesDir | Out-Null
+    foreach ($a in $SourceArchives) {
+        $path = Join-Path $Cache $a.Name
+        Get-Checked $a.Urls $a.Sha256 $path
+        Copy-Item -LiteralPath $path -Destination $sourcesDir
+    }
+}
+
 # --- ddskk-bridge ---
 $dlls = Join-Path $Stage 'bin'
 New-Item -ItemType Directory -Force -Path $dlls | Out-Null
@@ -240,23 +276,27 @@ foreach ($p in $full.packages | Sort-Object name, version) {
         Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $licenses "crate-$($p.name)-$($p.version)-$($f.Name).txt")
     }
 }
-$sources = @"
+$sourcesText = @"
 ddskk-bridge $Version
 https://github.com/frenzieddoll/ddskk-bridge (GPL-3.0-or-later)
 
 This package contains the following free software. Each is
 distributed under its own license (see the files in this folder).
 Where the license asks for it (GPL), the complete corresponding
-source code is available at the places below.
+source code is available at the places below. The source archives of
+GNU Emacs and the bundled libraries are attached to the same release
+as setup.exe:
+  https://github.com/frenzieddoll/ddskk-bridge/releases/tag/v$Version
 
 GNU Emacs $EmacsVersion (GPL-3.0-or-later), from the official Windows build
   $EmacsUrl
   SHA-256 $EmacsSha256
   Only part of it is included (emacs\); nothing was changed except that
   the debug information was removed from emacs.exe.
-  Source: https://ftp.gnu.org/gnu/emacs/emacs-$EmacsVersion.tar.xz
-  Sources of the bundled libraries (libgmp, libwinpthread):
-  https://ftp.gnu.org/gnu/emacs/windows/emacs-31/
+  Source, and the sources of the bundled libraries (libgmp-10.dll and
+  libwinpthread-1.dll, built by the MSYS2 project), with the places they
+  were taken from:
+$(($SourceArchives | ForEach-Object { "  $($_.Name)`r`n    $($_.Urls[-1])`r`n    SHA-256 $($_.Sha256)" }) -join "`r`n")
 
 DDSKK (GPL-2.0-or-later), commit $DdskkCommit
   $DdskkRepo
@@ -270,7 +310,7 @@ SKK-JISYO.L (GPL-2.0-or-later), skk-dev/dict commit $DictCommit
 Rust crates compiled into ddskk-bridge-server.exe and the TSF DLLs:
 $(($crates | ForEach-Object { "  $_" }) -join "`r`n")
 "@
-Set-Content -LiteralPath (Join-Path $licenses 'SOURCES.txt') -Value $sources -Encoding ASCII
+Set-Content -LiteralPath (Join-Path $licenses 'SOURCES.txt') -Value $sourcesText -Encoding ASCII
 
 $size = (Get-ChildItem -LiteralPath $Stage -Recurse -File | Measure-Object Length -Sum).Sum
 Write-Host ("Staged ddskk-bridge {0} in {1} ({2:N1} MB)" -f $Version, $Stage, ($size / 1MB))
