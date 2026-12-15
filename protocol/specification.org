@@ -113,6 +113,7 @@ modifiers は ctrl / shift / alt。repeat は将来用。Emacs のイベント�
 | composing | 未確定（▽▼・ローマ字途中）があるか |
 | effects | 順に適用する変更 |
 | message | このキーについて DDSKK が言ったこと（エコーエリアのメッセージ・エラー）。ないときは省く。次のキー、フォーカス喪失、frontend の message_timeout_ms のどれか早いものまで出す。effects に入れないのは、これを知らない古い DLL でも応答を読めるようにするため |
+| annotation | ▼で出している候補の注釈 ={"text":"山勘","delay_ms":1000}=。delay_ms たってから、次のキーまで出す（message_timeout_ms は効かない）。その前に次のキーが来たら出さない。message があればそちらを出す。個人設定の skk-show-annotation が nil（既定）なら省く |
 | warning | interaction-unsupported 等。エンジンが入力を取消したとき |
 | frontend | open の応答だけ。利用者のフロントエンド設定（下記） |
 
@@ -132,7 +133,7 @@ effects:
 - ={"type":"commit","text":"漢字"}= 文書に挿入する
 - ={"type":"set_preedit","text":"▽か","cursor":2}= 未確定文字列を置き換える。cursor は UTF-16 code unit
 - ={"type":"clear_preedit"}=
-- ={"type":"show_candidates","keys":["A","S"],"items":["寛治","莞爾"],"rest":1,"more":true}= 候補一覧（1ページ分）を出す、または差し替える。items[i] は keys[i] で選ぶ。rest はこのページより後に見つかっている候補の数、more はさらに探せば増えうるか
+- ={"type":"show_candidates","keys":["A","S"],"items":["寛治","莞爾"],"rest":1,"more":true}= 候補一覧（1ページ分）を出す、または差し替える。items[i] は keys[i] で選ぶ。items は表示用の文字で、skk-show-annotation に従って注釈が付く（=巻;まき=）。rest はこのページより後に見つかっている候補の数、more はさらに探せば増えうるか
 - ={"type":"hide_candidates"}= 候補一覧を閉じる（前の応答で出ていた一覧がなくなったとき）
 - ={"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3}= DDSKKの辞書登録（ミニバッファの代わり）を出す、または更新する。cursor は text の中の UTF-16 code unit。入れ子の登録では prompt が =[[辞書登録]]= になり、一番内側だけを出す。DDSKKの yes-or-no-p による確認（▼でXの辞書から削除）も同じ effect で、prompt は =Really purge "かんじ /漢字/ "? (yes or no) = のようになり、text は英字のまま入力する
 - ={"type":"hide_registration"}= 辞書登録を閉じる

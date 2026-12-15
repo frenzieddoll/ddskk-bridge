@@ -242,10 +242,30 @@ init: (setq skk-japanese-message-and-error t)
 C-j Zu TAB	document: ""  preedit: "▽ず"  message: "ず" で補完すべき見出し語はありません
 C-j \	document: ""  preedit: ""  message: この操作は IME では使えません
 
-[注釈と案内の設定で変換が止まらない]
-init: (setq skk-show-annotation t skk-verbose t)
+[案内の設定で変換が止まらない]
+init: (setq skk-verbose t)
+C-j Kanji SPC	document: ""  preedit: "▼漢字"
+
+[注釈]
+init: (setq skk-show-annotation t)
 jisyo: ;; okuri-ari entries.
 jisyo: ;; okuri-nasi entries.
-jisyo: てすと /試験;注釈/試行/
-C-j Tesuto SPC	document: ""  preedit: "▼試験"
-C-j Tesuto SPC SPC RET	document: "試行\n"  preedit: ""
+jisyo: てすと /試験;*注釈/試行/(concat "A" "B");(concat "C" "D")/四/五;いつつ/六/
+C-j Tesuto SPC	document: ""  preedit: "▼試験"  message: 注釈
+C-j Tesuto SPC SPC	document: ""  preedit: "▼試行"
+C-j Tesuto SPC SPC x	document: ""  preedit: "▼試験"  message: 注釈
+C-j Tesuto SPC SPC SPC	document: ""  preedit: "▼AB"  message: CD
+C-j Tesuto SPC RET	document: "試験\n"  preedit: ""
+C-j Tesuto SPC SPC SPC SPC SPC	document: ""  preedit: "▼"  list: A:五;いつつ S:六 [rest 0]
+C-j Tesuto SPC SPC SPC SPC SPC ^	document: ""  preedit: "▼"  list: A:五; S:六 [rest 0]
+C-j Tesuto SPC SPC SPC SPC SPC ^ ^ a	document: "五"  preedit: ""
+C-j Hoge SPC Tesuto SPC	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: ▼試験|  message: 注釈
+
+[候補一覧と辞書登録では注釈を出さない]
+init: (setq skk-show-annotation '(not list minibuf))
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: てすと /一;壱/二;弐/三/四/五;いつつ/
+C-j Tesuto SPC	document: ""  preedit: "▼一"  message: 壱
+C-j Tesuto SPC SPC SPC SPC SPC	document: ""  preedit: "▼"  list: A:五; [rest 0]
+C-j Hoge SPC Tesuto SPC	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: ▼一|

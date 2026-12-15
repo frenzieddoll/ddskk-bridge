@@ -27,6 +27,10 @@
 ;; メッセージを日本語にする（DDSKK の変数。既定は英語）。
 ;; (setq skk-japanese-message-and-error t)
 
+;; 候補の注釈を出す（DDSKK の変数。既定は出さない）と、出るまでの秒数。
+;; (setq skk-show-annotation t)
+;; (setq skk-annotation-delay 0.5)
+
 ;; タスクバーの表示文字（変えたいモードだけ、1文字で）。
 ;; モードは latin・hiragana・katakana・jisx0208-latin・abbrev。
 ;; (setq ddskk-bridge-mode-labels '((hiragana . "か") (latin . "_")))

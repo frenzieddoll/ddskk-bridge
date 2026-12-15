@@ -2,3 +2,5 @@
 <henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	document: "かka漢字"  preedit: ""
 C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	document: "カabc"  preedit: ""
 C-j ka	document: "ka"  preedit: ""
+<henkan> Kann SPC	document: ""  preedit: "▼缶"  message: 金属の容器
+<henkan> Kann SPC SPC <henkan>	document: "勘"  preedit: ""

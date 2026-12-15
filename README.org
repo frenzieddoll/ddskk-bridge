@@ -40,7 +40,7 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
   ▽ の読みの中で DDSKK と同じに動く。何も入力していないときの Emacs 風キー（C-f 等）はアプリに渡す。
 - *DDSKK の機能*: 使える機能・使えない機能と設定の例は [[file:ddskk-features.org][ddskk-features.org]]。再変換はない。候補一覧・辞書登録・登録削除の確認以外でミニバッファを使う機能
   （read-string 等）は、変換を取り消す（文字コード入力 =\= など）。辞書登録欄での編集は上のキーと Ctrl+V（貼り付け）。
-  候補の注釈（=;= の後ろ）は表示しない。S式の候補（プログラム実行変換）・数値変換・abbrev・接頭辞/接尾辞は使える。
+  S式の候補（プログラム実行変換）・数値変換・abbrev・接頭辞/接尾辞は使える。
 - *設定*: 設定画面はない。=~/.ddskk-bridge/user/init.el= を編集し、メニューの「Emacs を再起動」で反映する。
 - *Emacs の中*: Windows 版 Emacs（emacs.exe）では IME を無効にする（Emacs 自身の DDSKK を使う）。
 - *初回*: 最初の C-j で常駐 Emacs を起動するので、0.5〜1 秒待つ。
@@ -138,6 +138,15 @@ DDSKK がエコーエリアに出すメッセージ（=No completions for "か�
 (setq ddskk-bridge-message-timeout 10)       ; 10 秒（nil なら Emacs と同じく、次のキーまで）
 (setq skk-japanese-message-and-error t)      ; 日本語にする（DDSKK の変数。既定は英語）
 #+end_src
+
+*** 候補の注釈
+辞書の候補に付いている注釈（=勘;山勘= の =山勘=）を出す。DDSKK と同じく、既定では出さない。
+#+begin_src emacs-lisp
+(setq skk-show-annotation t)                 ; '(not list) なら候補一覧では出さない
+(setq skk-annotation-delay 0.5)              ; 出るまでの秒数（既定は 1）
+#+end_src
+▼では未確定文字列の下に出る（DDSKK の =C-w= でのコピーはまだできない）。候補一覧では候補の後ろに付き、
+=^= で表示を切り替える。注釈は確定した文字には入らない。
 
 *** タスクバーの表示文字
 変えたいモードだけを、1文字で書く。

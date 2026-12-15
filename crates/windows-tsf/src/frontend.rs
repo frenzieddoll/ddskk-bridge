@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 
 use ddskk_bridge_ipc_client::Client;
 use ddskk_bridge_protocol::{
-    AppSettings, CandidateList, Effect, FrontendSettings, InputMode, KeyEvent, KeyKind, KeySpec,
-    Registration, RequestBody, Response,
+    Annotation, AppSettings, CandidateList, Effect, FrontendSettings, InputMode, KeyEvent, KeyKind,
+    KeySpec, Registration, RequestBody, Response,
 };
 use ddskk_bridge_routing::{Action, Connection, Event, KeyClass, State, update};
 
@@ -78,6 +78,8 @@ pub enum DocOp {
     HideRegistration,
     /// Show DDSKK's message next to the composition or the selection.
     ShowMessage(String),
+    /// Show the candidate's annotation there after a while.
+    ShowAnnotation(Annotation),
     HideMessage,
 }
 
@@ -92,6 +94,7 @@ impl From<Effect> for DocOp {
             Effect::ShowRegistration(r) => DocOp::ShowRegistration(r),
             Effect::HideRegistration => DocOp::HideRegistration,
             Effect::ShowMessage { text } => DocOp::ShowMessage(text),
+            Effect::ShowAnnotation(a) => DocOp::ShowAnnotation(a),
             Effect::HideMessage => DocOp::HideMessage,
         }
     }
@@ -112,6 +115,7 @@ impl DocOp {
             DocOp::ShowRegistration(r) => Effect::ShowRegistration(r.clone()),
             DocOp::HideRegistration => Effect::HideRegistration,
             DocOp::ShowMessage(text) => Effect::ShowMessage { text: text.clone() },
+            DocOp::ShowAnnotation(a) => Effect::ShowAnnotation(a.clone()),
             DocOp::HideMessage => Effect::HideMessage,
         }
     }
@@ -462,6 +466,7 @@ mod tests {
             composing: Some(composing),
             effects,
             message: None,
+            annotation: None,
             warning: None,
             frontend: None,
             merge: None,

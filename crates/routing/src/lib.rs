@@ -380,6 +380,8 @@ pub fn update(mut state: State, event: Event) -> (State, Vec<Action>) {
             if let Some(text) = &response.message {
                 // Last: the window goes next to the new composition.
                 effects.push(Effect::ShowMessage { text: text.clone() });
+            } else if let Some(annotation) = &response.annotation {
+                effects.push(Effect::ShowAnnotation(annotation.clone()));
             }
             if !effects.is_empty() {
                 actions.push(Action::ApplyEffects {
@@ -460,6 +462,7 @@ fn apply_reply_state(state: &mut State, response: &Response, actions: &mut Vec<A
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ddskk_bridge_protocol::Annotation;
     use ddskk_bridge_protocol::NamedKey;
 
     fn ready(mode: InputMode, composing: bool) -> State {
@@ -492,6 +495,7 @@ mod tests {
             composing: Some(composing),
             effects: Vec::new(),
             message: None,
+            annotation: None,
             warning: None,
             frontend: None,
             merge: None,
@@ -725,6 +729,38 @@ mod tests {
                     }
                 ],
             }
+        );
+    }
+
+    #[test]
+    fn annotation_gives_way_to_a_message() {
+        let annotation = Annotation {
+            text: "山勘".into(),
+            delay_ms: 1000,
+        };
+        let mut r = reply(1, true, InputMode::Hiragana, true);
+        r.annotation = Some(annotation.clone());
+        let effects = |response: Response| {
+            let (_, a) = update(
+                ready(InputMode::Hiragana, true),
+                Event::KeyReply {
+                    context: "c".into(),
+                    key: KeyEvent::named(NamedKey::Space),
+                    response,
+                },
+            );
+            match &a[..] {
+                [Action::ApplyEffects { effects, .. }, ..] => effects.clone(),
+                _ => panic!("{a:?}"),
+            }
+        };
+        assert_eq!(effects(r.clone()), [Effect::ShowAnnotation(annotation)]);
+        r.message = Some("done".into());
+        assert_eq!(
+            effects(r),
+            [Effect::ShowMessage {
+                text: "done".into()
+            }]
         );
     }
 
