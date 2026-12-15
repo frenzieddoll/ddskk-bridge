@@ -1,6 +1,6 @@
 ﻿; Inno Setup 6 script for ddskk-bridge. Built by installer\build-package.ps1,
 ; which stages the files and passes:
-;   /DAppVersion=0.1.0 /DStageDir=...\target\package\stage
+;   /DAppVersion=X.Y.Z /DStageDir=...\target\package\stage
 ;
 ; Installs for all users into Program Files (readable from sandboxed
 ; apps), registers the 64- and 32-bit TSF DLLs, starts the launcher at

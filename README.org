@@ -9,8 +9,8 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 開発計画と経緯は [[file:ddskk-windows-ime-plan.org][ddskk-windows-ime-plan.org]]、Emacs との通信仕様は
 [[file:protocol/specification.org][protocol/specification.org]] にある。
 
-* 現在の到達点（2026-12-13）
-*版 0.1.0（最初のリリース）*。setup.exe は [[https://github.com/frenzieddoll/ddskk-bridge/releases][GitHub の Releases]] にある。
+* 現在の到達点（2026-12-16）
+*版 0.2.0*（変更点は [[file:release-notes/v0.2.0.md][release-notes/v0.2.0.md]]）。setup.exe は [[https://github.com/frenzieddoll/ddskk-bridge/releases][GitHub の Releases]] にある。
 
 できていること:
 - Windows の設定から通常の IME（DDSKK Bridge）として選べ、メモ帳・Brave・Excel・スタートメニューの検索欄
@@ -20,15 +20,17 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
   タスクバーの入力モード表示（あ / ア / A）と、その右クリックメニュー（Emacs の再起動、設定・ログを開く、
   辞書の取り込みなど）。
 - 常駐 Emacs が止まっても通常のキー入力は続けられ、次の C-j で起動し直す。
-- setup.exe（Emacs・DDSKK・SKK-JISYO.L を同梱）でのインストール・上書き・アンインストール。
+- 受け取るキー、候補一覧の色、タスクバーの表示文字、IME を使わないアプリを init.el で変えられる。書き間違いがあっても入力は続けられる。
+- 読みの補完、数値変換、S式の候補、注釈、AZIK など、DDSKK の多くの機能（[[file:ddskk-features.org][ddskk-features.org]]）。
+- setup.exe（Emacs・DDSKK・SKK の辞書を同梱）でのインストール・上書き・アンインストール。辞書は選べる。
 - 個人辞書は UTF-8・改行 LF。ほかで育てた辞書を取り込める（=--merge-jisyo=）。
-- 自動テスト: Emacs Lisp（ERT 86 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
+- 自動テスト: Emacs Lisp（ERT 106 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
   TSF を通した結合テスト（実機で手動実行）。GitHub Actions で Linux・Windows のテストを回している。
 - 性能（Windows 実機・SKK-JISYO.L）: 1 キーの処理は中央値 0.16 ms・p99 0.83 ms（通信と DDSKK）、
   アプリで入力して画面に出るまでは中央値約 2.5 ms・p99 約 9 ms（CorvusSKK と同程度、=tests\run-tsf-bench.ps1=）、
-  常駐 Emacs の使用メモリ約 47 MB、待機中の CPU はほぼ 0。詳細は計画書の「性能目標」。
+  常駐 Emacs の使用メモリ約 55 MB、待機中の CPU はほぼ 0。詳細は計画書の「性能目標」。
 
-これから（計画書の Phase 9）: DDSKK の機能をさらに使えるようにすること。
+これから（計画書の Phase 9）: 文字コード入力・部首検索、確定の取り消しと再変換、半角カナのモード、かな入力・親指シフト。
 
 * 制約・未対応
 - *対象*: x64 版 Windows 11（作者の環境は Windows 11 Home）。ARM64 版 Windows には対応しない。
@@ -224,7 +226,7 @@ init.el に =(require 'skk-study)= と書くと、DDSKK の skk-study が使え�
 ** ライセンスと同梱物
 GPL-3.0-or-later（[[file:LICENSE][LICENSE]]）。同梱物（Emacs、DDSKK、SKK の辞書、Rust のクレート）のライセンスと
 ソースの入手先は、インストール先の =licenses\= にある。
-Emacs と、その DLL（libgmp・libwinpthread）のソースは、v0.1.0 より後のリリースでは setup.exe と同じ場所に置く。
+Emacs と、その DLL（libgmp・libwinpthread）のソースは、0.2.0 から setup.exe と同じ場所に置く。
 
 * 開発者向け
 ** 構成
@@ -236,9 +238,10 @@ Emacs と、その DLL（libgmp・libwinpthread）のソースは、v0.1.0 よ�
 | crates/protocol、crates/ipc-client | Emacs との通信（JSON Lines）の型とクライアント |
 | crates/cli | ddskk-cli。端末から本物の DDSKK を動かす（テスト・計測用） |
 | crates/tsf-harness | TSF を通した結合テスト・計測用のテストウィンドウ |
-| lisp/ | ddskk-bridge-init.el（IME に要る DDSKK 設定）、ddskk-engine.el（DDSKK を外から1キーずつ動かす）、ddskk-server.el（常駐サーバー）、ddskk-bridge-jisyo.el（個人辞書の正規化・マージ） |
+| lisp/ | ddskk-bridge-init.el（IME に要る DDSKK 設定）、ddskk-engine.el（DDSKK を外から1キーずつ動かす）、ddskk-server.el（常駐サーバー）、ddskk-bridge-jisyo.el（個人辞書の正規化・マージ）、ddskk-bridge-dictionaries.el（共通・追加の辞書）、ddskk-bridge-keys.el（受け取るキー）、ddskk-bridge-frontend.el（色・表示文字・使わないアプリ）、ddskk-bridge-network.el（外への接続を止める）、ddskk-bridge-study.el（文脈の学習の保存） |
 | installer/ | setup.exe の作成（build-package.ps1、ddskk-bridge.iss）と開発用の登録スクリプト（install.ps1） |
 | tests/ | ERT、結合テストのスクリプトと fixtures |
+| release-notes/ | リリースの説明。タグと同じ名前のファイルを CI が使う |
 
 キー1つの流れ: アプリ → TSF → DLL（routing が DDSKK に送るか決める）→ 名前付きパイプ → ランチャー →
 TCP（認証付き）→ 常駐 Emacs の DDSKK → 未確定・確定・候補一覧を返す → DLL がアプリの文書に反映する。
@@ -295,7 +298,7 @@ powershell -ExecutionPolicy Bypass -File installer\build-package.ps1
 #   -Sources を付けると、同梱する Emacs と DLL のソースを target\package\sources に集める
 #+end_src
 Emacs・DDSKK・辞書は固定した版をダウンロードし、ハッシュを確かめて使う（=target\package\cache= に残る）。
-GitHub でタグ =vX.Y.Z= を打つと、CI が setup.exe を作り、同梱する Emacs と DLL（libgmp・libwinpthread）の
+Cargo.toml の版を上げ、=release-notes/vX.Y.Z.md= を書いてから、GitHub でタグ =vX.Y.Z= を打つと、CI が setup.exe を作り、同梱する Emacs と DLL（libgmp・libwinpthread）の
 ソースアーカイブと一緒にリリースの下書きに付ける。
 
 ** 開発中のビルドを直接入れる
