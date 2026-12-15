@@ -6,7 +6,8 @@
 //! * the candidate list, one candidate per line (`A:寛治`) and the number
 //!   left (`[残り 1+]`), like DDSKK's tooltip;
 //! * DDSKK's message, on the last line, until the next key or for some
-//!   seconds (`ddskk-bridge-message-timeout`).
+//!   seconds (`ddskk-bridge-message-timeout`); or the annotation of the
+//!   candidate, which comes after a while and stays until the next key.
 //!
 //! Everything stays on the keyboard, as in DDSKK. One window per thread,
 //! created on first use. It never takes the focus, so the application
@@ -14,7 +15,9 @@
 
 use std::cell::{Cell, RefCell};
 
-use ddskk_bridge_protocol::{CandidateList, Effect, FrontendSettings, PanelColors, Registration};
+use ddskk_bridge_protocol::{
+    Annotation, CandidateList, Effect, FrontendSettings, PanelColors, Registration,
+};
 use windows::Win32::Foundation::{
     COLORREF, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT,
     RECT, WPARAM,
@@ -55,6 +58,8 @@ const FONT_PERCENT_RANGE: std::ops::RangeInclusive<u32> = 50..=400;
 const DEFAULT_MESSAGE_TIMEOUT: u32 = 5000;
 /// The timer that removes the message.
 const MESSAGE_TIMER: usize = 1;
+/// The timer that shows the annotation.
+const ANNOTATION_TIMER: usize = 2;
 
 /// The user's font settings, from the server.
 struct FontConfig {
@@ -125,7 +130,10 @@ struct Window {
     font: HFONT,
     registration: Option<Registration>,
     list: Option<CandidateList>,
+    /// The message or the annotation.
     message: Option<String>,
+    /// The annotation to show when its time comes, and where.
+    pending: Option<(String, Option<RECT>)>,
     /// Where the window was last placed, for updates that do not know.
     anchor: Option<RECT>,
     lines: Vec<Line>,
@@ -301,12 +309,49 @@ pub fn show_message(text: &str, anchor: Option<RECT>) -> Result<()> {
     Ok(())
 }
 
-/// Remove the message, if one is shown.
+/// Show the candidate's annotation after its delay; see
+/// [`show_candidates`]. It has no time limit: it is for choosing.
+pub fn show_annotation(annotation: &Annotation, anchor: Option<RECT>) -> Result<()> {
+    if annotation.delay_ms == 0 {
+        return update(Some(anchor), |w| w.message = Some(annotation.text.clone()));
+    }
+    let hwnd = WINDOW.with(|cell| -> Result<HWND> {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            // SAFETY: plain window creation on this thread.
+            *slot = Some(unsafe { create()? });
+        }
+        let window = slot.as_mut().expect("created above");
+        window.pending = Some((annotation.text.clone(), anchor));
+        Ok(window.hwnd)
+    })?;
+    // SAFETY: `hwnd` is our window.
+    unsafe { SetTimer(Some(hwnd), ANNOTATION_TIMER, annotation.delay_ms, None) };
+    Ok(())
+}
+
+/// The candidate has stayed long enough.
+fn annotation_is_due() {
+    let due = WINDOW.with(|c| {
+        let mut slot = c.borrow_mut();
+        let window = slot.as_mut()?;
+        // SAFETY: our window; the timer would otherwise repeat.
+        unsafe {
+            let _ = KillTimer(Some(window.hwnd), ANNOTATION_TIMER);
+        }
+        window.pending.take()
+    });
+    if let Some((text, anchor)) = due {
+        let _ = update(Some(anchor), |w| w.message = Some(text));
+    }
+}
+
+/// Remove the message or the annotation, shown or still to come.
 pub fn hide_message() {
     let hwnd = WINDOW.with(|c| {
         let slot = c.borrow();
         slot.as_ref()
-            .filter(|w| w.message.is_some())
+            .filter(|w| w.message.is_some() || w.pending.is_some())
             .map(|w| w.hwnd)
     });
     let Some(hwnd) = hwnd else {
@@ -315,8 +360,12 @@ pub fn hide_message() {
     // SAFETY: `hwnd` is our window; without a timer this only fails.
     unsafe {
         let _ = KillTimer(Some(hwnd), MESSAGE_TIMER);
+        let _ = KillTimer(Some(hwnd), ANNOTATION_TIMER);
     }
-    let _ = update(None, |w| w.message = None);
+    let _ = update(None, |w| {
+        w.message = None;
+        w.pending = None;
+    });
     if trace::enabled()
         && let Ok(json) = serde_json::to_string(&Effect::HideMessage)
     {
@@ -456,6 +505,7 @@ unsafe fn create() -> Result<Window> {
             registration: None,
             list: None,
             message: None,
+            pending: None,
             anchor: None,
             lines: Vec::new(),
             line_height: 0,
@@ -676,6 +726,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             let _ = std::panic::catch_unwind(hide_message);
             LRESULT(0)
         }
+        WM_TIMER if wparam.0 == ANNOTATION_TIMER => {
+            // As above.
+            let _ = std::panic::catch_unwind(annotation_is_due);
+            LRESULT(0)
+        }
         // Clicks must not take the focus from the application.
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         // SAFETY: default handling with the arguments we were given.
@@ -834,6 +889,44 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(start.elapsed().as_millis() >= 40);
+        // An annotation comes later and has no time limit.
+        let mut annotation = Annotation {
+            text: "山勘".into(),
+            delay_ms: 50,
+        };
+        let wait = |until: &dyn Fn() -> bool| {
+            let start = std::time::Instant::now();
+            let mut msg = MSG::default();
+            while !until() && start.elapsed().as_millis() < 300 {
+                // SAFETY: a message loop for our window on this thread.
+                unsafe {
+                    if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                        DispatchMessageW(&msg);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            start.elapsed().as_millis()
+        };
+        // SAFETY: as above.
+        let visible = || unsafe { IsWindowVisible(hwnd) }.as_bool();
+        show_annotation(&annotation, Some(anchor)).unwrap();
+        assert!(!visible());
+        let waited = wait(&visible);
+        assert!(visible() && waited >= 40, "{waited}");
+        wait(&|| !visible());
+        assert!(visible(), "the message's time limit does not apply");
+        hide_message();
+        assert!(!visible());
+        // A key before its time: it does not come.
+        show_annotation(&annotation, Some(anchor)).unwrap();
+        hide_message();
+        wait(&visible);
+        assert!(!visible());
+        annotation.delay_ms = 0;
+        show_annotation(&annotation, Some(anchor)).unwrap();
+        assert!(visible());
+        hide_message();
         destroy();
         assert!(WINDOW.with(|c| c.borrow().is_none()));
     }

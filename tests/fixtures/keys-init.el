@@ -15,3 +15,6 @@
 
 (keymap-set ddskk-bridge-henkan-map "<muhenkan>" #'keyboard-quit)
 (keymap-set ddskk-bridge-henkan-map "<henkan>" #'skk-kakutei)
+
+;; 注釈（▼の下に、少したってから出る）。
+(setq skk-show-annotation t skk-annotation-delay 0.1)

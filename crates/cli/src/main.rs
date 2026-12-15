@@ -222,7 +222,7 @@ struct Document {
     preedit: String,
     candidates: Option<CandidateList>,
     registration: Option<Registration>,
-    /// DDSKK's message about the last key.
+    /// DDSKK's message about the last key, or the candidate's annotation.
     message: Option<String>,
 }
 
@@ -238,6 +238,7 @@ impl Document {
                 Effect::ShowRegistration(r) => self.registration = Some(r.clone()),
                 Effect::HideRegistration => self.registration = None,
                 Effect::ShowMessage { text } => self.message = Some(text.clone()),
+                Effect::ShowAnnotation(a) => self.message = Some(a.text.clone()),
                 Effect::HideMessage => self.message = None,
             }
         }
@@ -278,11 +279,14 @@ fn describe(label: &str, taken: bool, response: Option<&Response>) -> String {
             Effect::ShowRegistration(r) => out += &format!(" registration=[{r}]"),
             Effect::HideRegistration => out += " registration=closed",
             // Never sent: see `Response::message`.
-            Effect::ShowMessage { .. } | Effect::HideMessage => {}
+            Effect::ShowMessage { .. } | Effect::ShowAnnotation(_) | Effect::HideMessage => {}
         }
     }
     if let Some(m) = &response.message {
         out += &format!(" message={m:?}");
+    }
+    if let Some(a) = &response.annotation {
+        out += &format!(" annotation={:?}+{}ms", a.text, a.delay_ms);
     }
     if let Some(w) = &response.warning {
         out += &format!(" warning={w}");

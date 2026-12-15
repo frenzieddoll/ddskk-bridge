@@ -272,6 +272,44 @@ after all commits and pass-through keys."
     (message "outside")
     (should-not ddskk-engine--message)))
 
+(ert-deftest ddskk-engine-annotation-delay ()
+  ;; 候補が `skk-annotation-delay' の間とどまるまで待ち、その後の候補では待たない。
+  (let ((skk-show-annotation t)
+        (skk-annotation-delay 0.2)
+        (delay (lambda (context keys)
+                 (cdr (plist-get (cadr (ddskk-engine-test--run keys context)) :annotation)))))
+    (ddskk-engine-test--forget)
+    (let ((context (ddskk-engine-test--fresh-context)))
+      (should (equal (funcall delay context "C-j Kann SPC") 200))
+      ;; 待つ間に次の候補へ進めば、待ち直す。
+      (should (equal (funcall delay context "SPC") 200))
+      (sleep-for 0.25)
+      (should (equal (funcall delay context "x") 0))
+      (should (equal (funcall delay context "SPC") 0))
+      ;; 次の変換では、また待つ。
+      (should (equal (funcall delay context "C-g C-g C-g Kann SPC") 200)))))
+
+(ert-deftest ddskk-engine-annotation-copy ()
+  (let* ((skk-show-annotation t)
+         (copied nil)
+         (ddskk-engine-copy-function (lambda (text) (push text copied)))
+         (run (lambda (keys)
+                (ddskk-engine-test--forget)
+                (setq copied nil)
+                (let ((r (cadr (ddskk-engine-test--run keys))))
+                  (list copied (plist-get r :preedit) (plist-get r :message))))))
+    (dolist (key '("C-c" "C-w"))
+      (should (equal (funcall run (concat "C-j Kann SPC " key))
+                     '(("金属の容器") "▼缶" "Copying the current note...done"))))
+    ;; DDSKK の変数で変えたキーでも。
+    (let ((skk-annotation-copy-key "\C-y"))
+      (should (equal (car (funcall run "C-j Kann SPC C-y")) '("金属の容器"))))
+    ;; 注釈がなければ何もしない。
+    (should (equal (funcall run "C-j Kanji SPC C-c") '(nil "▼漢字" nil)))
+    (should (equal (funcall run "C-j Kann C-c") '(nil "▽かん" nil)))
+    (setq skk-show-annotation nil)
+    (should (equal (funcall run "C-j Kann SPC C-c") '(nil "▼缶" nil)))))
+
 (ert-deftest ddskk-engine-completion-continues ()
   ;; 補完の直後の . と , は次・前の補完（`last-command' で決まる）。
   (let ((c (ddskk-engine-test--fresh-context))

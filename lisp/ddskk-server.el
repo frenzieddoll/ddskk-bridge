@@ -456,6 +456,9 @@ In percent of Windows's message font (9 pt at 100% scaling), from 50 to
       ;; 知らない effect があると応答全体が読めないが、知らない項目は無視する。
       ,@(when (plist-get result :message)
           `((message . ,(plist-get result :message))))
+      ,@(when-let* ((annotation (plist-get result :annotation)))
+          `((annotation . ((text . ,(car annotation))
+                           (delay_ms . ,(cdr annotation))))))
       ,@(when (plist-get result :error)
           `((warning . ,(symbol-name (plist-get result :error))))))))
 

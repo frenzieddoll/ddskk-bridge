@@ -48,6 +48,7 @@ impl Shown {
             Effect::ShowRegistration(r) => self.registration = Some(r.clone()),
             Effect::HideRegistration => self.registration = None,
             Effect::ShowMessage { text } => self.message = Some(text.clone()),
+            Effect::ShowAnnotation(a) => self.message = Some(a.text.clone()),
             Effect::HideMessage => self.message = None,
         }
     }

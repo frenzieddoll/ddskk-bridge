@@ -107,6 +107,11 @@ impl Inner {
                 };
                 return panel::show_message(text, anchor);
             }
+            DocOp::ShowAnnotation(annotation) => {
+                // SAFETY: see DoEditSession.
+                let anchor = unsafe { self.composition_rect(ec) };
+                return panel::show_annotation(annotation, anchor);
+            }
             DocOp::HideMessage => {
                 panel::hide_message();
                 return Ok(());
@@ -166,6 +171,7 @@ impl Inner {
                 | DocOp::ShowRegistration(_)
                 | DocOp::HideRegistration
                 | DocOp::ShowMessage(_)
+                | DocOp::ShowAnnotation(_)
                 | DocOp::HideMessage => unreachable!(),
             }
         }

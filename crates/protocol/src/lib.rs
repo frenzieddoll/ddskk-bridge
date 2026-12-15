@@ -232,8 +232,20 @@ pub enum Effect {
     ShowMessage {
         text: String,
     },
-    /// Remove the message; made by the frontend, never sent.
+    /// Show the candidate's annotation after `delay_ms`, until the next
+    /// key. Made from [`Response::annotation`].
+    ShowAnnotation(Annotation),
+    /// Remove the message or annotation; made by the frontend, never sent.
     HideMessage,
+}
+
+/// The annotation of the candidate in the composition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Annotation {
+    pub text: String,
+    /// How long the candidate has to stay before it is shown.
+    #[serde(default)]
+    pub delay_ms: u32,
 }
 
 /// DDSKK's dictionary registration, shown in place of its minibuffer:
@@ -293,6 +305,9 @@ pub struct Response {
     /// that a DLL from before it was added can still read the reply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The annotation of the candidate shown now; see `message`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotation: Option<Annotation>,
     /// Set when the engine cancelled input it cannot handle yet, e.g.
     /// `interaction-unsupported`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
