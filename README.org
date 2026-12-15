@@ -186,6 +186,11 @@ Emacs の出力は =%LOCALAPPDATA%\ddskk-bridge\emacs.log= に残る。Emacs を
 #+end_src
 =skk-extra-jisyo-file-list= に足すだけでもよいが、そのときは SKK-JISYO.L の候補の後になる。
 
+** 通信と安全
+- 変換する読みを PC の外に送らない。同梱の Emacs には Web やメールの Lisp を入れておらず、Emacs からこの PC の外への接続も止めている。
+- そのため、skk-search-web などの Web を使う候補と、ほかの PC にある辞書サーバー（skkserv）は使えない。この PC の中（127.0.0.1）の辞書サーバーは使える。
+- DDSKK は、辞書の候補が S式（=(current-time-string)= など）だと、それを実行する。出所の分からない辞書や設定ファイルは使わないこと。
+
 ** 個人辞書
 個人辞書 =~/.ddskk-bridge/user/jisyo= は UTF-8・改行 LF（Linux の DDSKK とそのまま行き来できる形）。
 以前の版が改行 CRLF で書いた辞書や EUC-JP の辞書は、最初に読むときに UTF-8・LF に直す
