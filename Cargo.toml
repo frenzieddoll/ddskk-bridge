@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/protocol", "crates/routing", "crates/ipc-client", "crates/cli", "crates/windows-tsf", "crates/launcher", "crates/tsf-harness"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.95"
