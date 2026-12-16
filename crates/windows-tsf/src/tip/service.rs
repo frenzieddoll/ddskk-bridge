@@ -24,10 +24,11 @@ use windows::Win32::UI::TextServices::{
     ITfThreadMgr, ITfThreadMgrEventSink, ITfThreadMgrEventSink_Impl, TF_CONTEXT_EDIT_CONTEXT_FLAGS,
     TF_ES_ASYNCDONTCARE, TF_ES_READWRITE, TF_INVALID_COOKIE,
 };
+use windows::Win32::UI::WindowsAndMessaging::GetMessageExtraInfo;
 use windows_core::{BOOL, ComObject, GUID, IUnknownImpl, Interface, Ref, Result, implement};
 
 use super::connector::ServerConnector;
-use super::edit::{ApplyOps, CompositionSlot};
+use super::edit::{ApplyOps, CompositionSlot, OWN_KEY};
 use super::keys::key_event;
 use super::langbar::{ModeButton, as_item};
 use super::panel;
@@ -182,6 +183,12 @@ impl TextService_Impl {
         lparam: LPARAM,
         kind: KeyKind,
     ) -> Result<BOOL> {
+        // SAFETY: plain query of the message being processed.
+        if unsafe { GetMessageExtraInfo() }.0 as usize == OWN_KEY {
+            // The arrow of `edit::press_left` is for the application; the
+            // caret stays where the engine thinks it is.
+            return Ok(false.into());
+        }
         let t0 = trace::now();
         self.flush_terminated()?;
         // Also for a key the application gets: OnKeyDown does not see it.
