@@ -766,7 +766,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
   - 同時打鍵は DDSKK のように待たない。待つ間アプリが止まるため、1 つ目をすぐ処理し、時間内に 2 つ目が来たら取り消す。1 つ目が単独で文字になるキーは取り消せない。
   - 括弧の間のカーソル: TSF を知らない入力欄（EDIT など、CUAS 経由）では、Windows がカーソルの位置を伝えない。そこでは確定の後に ← キーを送る。
   - 手での確認、TSF テスト（x64・x86・AppContainer）、ベンチ済み。SendInput → 再描画の p50 は EDIT 2.77 ms、RichEdit 4.88 ms。
-- [ ] アイコンを付ける（次のリリース）: IME の一覧（DLL の 0 番）、ddskk-bridge-server.exe、setup.exe、README。タスクバーの「あ」などの文字は変えない。組み込みは済み、実機での見え方の確認が残り。
+- [X] アイコンを付けた（次のリリースに入る）: IME の一覧（DLL の 0 番）、ddskk-bridge-server.exe、setup.exe、README。タスクバーの「あ」などの文字は変えない。実機で見え方も確認した（2026-12-16）。
 - DDSKK 本体の近代化は別のプロジェクトで行う（2026-12-16 決定）。ここで見つけた本家の不具合は [[file:ddskk-upstream-bugs.org][ddskk-upstream-bugs.org]] に書くだけにする。
 - [X] 試作の残りの片付け（2026-12-16。手での確認、TSF テスト（x64・x86・AppContainer）、ベンチ済み。SendInput → 再描画の p50 は EDIT 2.52 ms、RichEdit 4.54 ms で、前の版（2.51・4.62 ms）と同じ水準）。
   - 消したもの: ミニバッファの C-j・C-l、公開前になくした下線の登録を消す処理、windows クレートの使っていない機能 2 つ。
