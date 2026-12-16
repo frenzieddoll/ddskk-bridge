@@ -1,0 +1,351 @@
+#+TITLE: DDSKK マニュアルの全項目と、DDSKK Bridge での動き
+#+LANGUAGE: ja
+
+[[https://ddskk.readthedocs.io/ja/latest/][DDSKK のマニュアル]]に出てくる変数・関数・キーをすべて抜き出し、本物の DDSKK と
+DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説明は
+[[file:ddskk-features.org][ddskk-features.org]] にある。
+
+* 比べ方
+- 同じ設定・辞書・キーを、本物の DDSKK（e8bf68b2、WSL の Emacs 31.1 の =emacs -nw=）と、Bridge のエンジン（ddskk-cli）に 1 キーずつ送り、文字・候補一覧・辞書登録の欄・メッセージを比べた。638 ケース
+- Windows のアプリの中での見え方は、ここでは比べていない
+- 明らかに未実装のものと、IME では意味のないものは、Bridge では試していない
+
+* まとめ
+| 判定 | 意味                                                             |            数 |
+|------+------------------------------------------------------------------+---------------|
+| ○    | 本物と比べて、入力の結果が同じ                                   |           101 |
+| ◇    | Bridge で動くことは確かめてある（本物とは比べていない）          |            10 |
+| △    | 使えるが、違うところがある                                       |            21 |
+| 未   | 未実装。これから作る予定か、止めてあるもの                       |            13 |
+| －   | 対象外。Emacs の画面・バッファ、外部のプログラム、通信の機能など | 124 + face 24 |
+| ？   | まだ確かめていない                                               |            10 |
+
+* 見つかった差
+「原因」に（推定）とあるもの以外は、コードで確かめた。
+
+| 差 | 打つキーと設定                                                                                  | 本物の DDSKK                 | Bridge                                       | 原因                                                                                                        |
+|----+-------------------------------------------------------------------------------------------------+------------------------------+----------------------------------------------+-------------------------------------------------------------------------------------------------------------|
+|  1 | =ohsaka=（既定の設定）                                                                          | おおさか                     | おさか                                       | 確定した「お」をエンジンのバッファからすぐ消すので、直前の文字を見る処理が働かない。▽の中（=Ohsaka=）は同じ |
+|  2 | =[ka=（=skk-auto-insert-paren= が t）                                                           | 「か」                       | 「」か                                       | 確定した文字の間にカーソルを置く仕組みがない                                                                |
+|  3 | 送りありの登録で、送り仮名まで打って =RET=、=y=（=skk-check-okurigana-on-touroku= が t か ask） | 登録して確定                 | =y= では進まず、=y RET= で登録が取り消される | y か n で答える確認を、辞書登録の入力欄として扱っている                                                     |
+|  4 | 辞書登録の中で =Kanji SPC RET=（=skk-egg-like-newline= が t）                                   | 変換を確定し、登録は続く     | 登録まで終わる                               | 登録中の RET がこの設定を見ていない                                                                         |
+|  5 | 辞書登録に入る（=skk-read-from-minibuffer-function=）                                           | 欄に初期値が入る             | 空のまま                                     | 初期値を受け取っていない                                                                                    |
+|  6 | 補完中の =S-TAB=                                                                                | 前の候補に戻る               | 何も起きない                                 | DDSKK の期待するキー（backtab）に直していない。=,= なら戻れる                                               |
+|  7 | =1.2=（=skk-use-auto-kutouten= が t）                                                           | 1.2                          | 1。2                                         | 差 1 と同じ                                                                                                 |
+|  8 | =f= と =j= の同時打鍵（=skk-sticky-key= が =(?f ?j)=）                                          | 変換を始める                 | ふつうの入力になる                           | キーを 1 つずつ処理し、次のキーを待たない（推定）                                                           |
+|  9 | =k=（=skk-echo= が nil）                                                                        | k を出さない                 | k が出る                                     | この設定を見ていない                                                                                        |
+| 10 | 数字を含む見出し語の登録                                                                        | 数値変換のタイプの説明が出る | 出ない                                       | 説明の画面を IME に出していない                                                                             |
+| 11 | 登録の欄や▽での =C-k=・=C-y=・=C-t=                                                             | 編集できる                   | 無視する                                     | 移動と削除のキーだけに対応している                                                                          |
+| 12 | 数値変換の候補一覧で、#9 が使えない数のとき                                                     | 空の候補を出さない           | 空の候補が並ぶ                               | 未調査                                                                                                      |
+
+次の違いは、IME の作りによるもので直さない。
+- 確定した直後の =x=（確定辞書、候補が 1 つなら確定）: 確定した文字はもうアプリにある
+- ▽の読みの外へのカーソル移動、ESC（Bridge では取り消し）、候補一覧を出す場所
+- 候補一覧で使えないキーを押したときの「‘z’ is not valid here!」は出ない
+
+* マニュアルの項目
+判定の意味は「まとめ」のとおり。「差」の番号は「見つかった差」の番号。
+
+** 4 章 はじめの設定
+| 項目                      | 判定 | メモ                                                        | マニュアルの節                        |
+|---------------------------+------+-------------------------------------------------------------+---------------------------------------|
+| =skk-isearch-mode-enable= | －   | Emacs の検索                                                | インクリメント検索の設定              |
+| =skk-server-host=         | ◇    | この PC の中のサーバーだけ。2026-12-15 に簡易サーバーで確認 | 辞書サーバを使いたいときの設定        |
+| =skk-server-portnum=      | ◇    | この PC の中のサーバーだけ。2026-12-15 に簡易サーバーで確認 | 辞書サーバを使いたいときの設定        |
+| =skk-server-prog=         | ？   | Emacs からサーバーを起動する設定                            | 辞書サーバを使いたいときの設定        |
+| =skk-server-jisyo=        | ？   | Emacs からサーバーを起動する設定                            | 辞書サーバを使いたいときの設定        |
+| =default-input-method=    | －   | Emacs のバッファや編集の機能                                | DDSKK を Emacs の Input Method とする |
+
+** 5 章 基本的な使い方
+| 項目                                      | 判定 | メモ                                                               | マニュアルの節               |
+|-------------------------------------------+------+--------------------------------------------------------------------+------------------------------|
+| =skk-status-indicator=                    | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える | 起動と終了                   |
+| =skk-preload=                             | －   | Emacs のバッファや編集の機能                                       | 起動と終了                   |
+| =M-x skk-restart=                         | －   | M-x がない。再起動と版の表示はタスクバーのメニューにある           | 起動と終了                   |
+| =M-x skk-version=                         | －   | M-x がない。再起動と版の表示はタスクバーのメニューにある           | 起動と終了                   |
+| =M-x skk-kill-emacs-without-saving-jisyo= | －   | M-x がない。再起動と版の表示はタスクバーのメニューにある           | 辞書の保存                   |
+| =skk-show-mode-show=                      | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える | 入力モードを切り替えるキー   |
+| =M-x skk-show-mode=                       | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える | 入力モードを切り替えるキー   |
+| =skk-show-mode-style=                     | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える | 入力モードを切り替えるキー   |
+| =skk-previous-candidate-keys=             | ○    |                                                                    | 次候補・前候補               |
+| =skk-show-candidates-nth-henkan-char=     | ○    |                                                                    | 次候補・前候補               |
+| =skk-henkan-number-to-display-candidates= | ○    |                                                                    | 次候補・前候補               |
+| =skk-read-from-minibuffer-function=       | △    | 差 5                                                               | 辞書登録モード               |
+| =skk-check-okurigana-on-touroku=          | △    | 差 3                                                               | 送り仮名が有る場合の辞書登録 |
+| =skk-isearch-mode-string-alist=           | －   | Emacs の検索                                                       | skk-isearch と入力モード     |
+| =skk-tut-file=                            | －   | チュートリアル                                                     | チュートリアル               |
+| =skk-tut-lang=                            | －   | チュートリアル                                                     | チュートリアル               |
+| =skk-tut-use-face=                        | －   | チュートリアル                                                     | チュートリアル               |
+
+** 6 章 便利な応用機能
+| 項目                                            | 判定 | メモ                                                                                                                          | マニュアルの節                                                       |
+|-------------------------------------------------+------+-------------------------------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------|
+| =skk-user-directory=                            | －   | bridge が ~/.ddskk-bridge/user に決めている                                                                                   | 設定ファイル                                                         |
+| =skk-byte-compile-init-file=                    | ○    | 設定しても入力の結果は同じ。フックが呼ばれる時期までは比べていない                                                            | skk-init-file の自動コンパイル                                       |
+| =skk-mode-hook=                                 | ○    |                                                                                                                               | フック                                                               |
+| =skk-auto-fill-mode-hook=                       | －   | Emacs のバッファや編集の機能                                                                                                  | フック                                                               |
+| =skk-load-hook=                                 | ○    | 設定しても入力の結果は同じ。フックが呼ばれる時期までは比べていない                                                            | フック                                                               |
+| =M-x skk-customize=                             | －   | M-x がない。再起動と版の表示はタスクバーのメニューにある                                                                      | skk-customize による設定変更                                         |
+| =M-x skk-hiragana-region=                       | －   | 領域の変換                                                                                                                    | 領域の操作                                                           |
+| =M-x skk-katakana-region=                       | －   | 領域の変換                                                                                                                    | 領域の操作                                                           |
+| =M-x skk-latin-region=                          | －   | 領域の変換                                                                                                                    | 領域の操作                                                           |
+| =M-x skk-jisx0208-latin-region=                 | －   | 領域の変換                                                                                                                    | 領域の操作                                                           |
+| =M-x skk-gyakubiki-region=                      | －   | 領域の変換                                                                                                                    | 領域の操作                                                           |
+| =M-x skk-gyakubiki-and-henkan=                  | －   | 領域の変換                                                                                                                    | 領域の操作                                                           |
+| =M-x skk-gyakubiki-katakana-region=             | －   | 領域の変換                                                                                                                    | 領域の操作                                                           |
+| =M-x skk-hurigana-region=                       | －   | 領域の変換                                                                                                                    | 領域の操作                                                           |
+| =M-x skk-hurigana-katakana-region=              | －   | 領域の変換                                                                                                                    | 領域の操作                                                           |
+| =M-x skk-romaji-region=                         | －   | 領域の変換                                                                                                                    | 領域の操作                                                           |
+| =skk-gyakubiki-jisyo-list=                      | －   | 領域の変換                                                                                                                    | 領域の操作                                                           |
+| =skk-romaji-*-by-hepburn=                       | －   | 領域の変換                                                                                                                    | 領域の操作                                                           |
+| =context-skk-programming-mode=                  | －   | Emacs のバッファや編集の機能                                                                                                  | 文脈に応じた自動モード切り替え                                       |
+| =context-skk-mode-off-message=                  | －   | Emacs のバッファや編集の機能                                                                                                  | 文脈に応じた自動モード切り替え                                       |
+| =skk-completion-prog-list=                      | ○    |                                                                                                                               | 読みの補完                                                           |
+| =skk-comp-circulate=                            | ○    |                                                                                                                               | 読みの補完                                                           |
+| =skk-try-completion-char=                       | ○    |                                                                                                                               | 読みの補完                                                           |
+| =skk-next-completion-char=                      | ○    |                                                                                                                               | 読みの補完                                                           |
+| =skk-previous-completion-char=                  | ○    |                                                                                                                               | 読みの補完                                                           |
+| =skk-previous-completion-use-backtab=           | △    | 差 6                                                                                                                          | 読みの補完                                                           |
+| =skk-previous-completion-backtab-key=           | △    | 差 6                                                                                                                          | 読みの補完                                                           |
+| =skk-comp-lisp-symbol=                          | ○    |                                                                                                                               | 読みの補完                                                           |
+| =skk-start-henkan-with-completion-char=         | ○    | 既定の M-SPC は Windows のキーなので、別のキーに変えて比べた                                                                  | 補完しながら変換                                                     |
+| =skk-dcomp-activate=                            | △    | 文字は同じ。補完した部分の見分けがつかない                                                                                    | 動的補完                                                             |
+| =skk-dcomp-multiple-activate=                   | △    | 補完の 1 つ目は同じ。ほかの候補の一覧が出ない                                                                                 | 動的補完                                                             |
+| =skk-dcomp-multiple-rows=                       | △    | 補完の 1 つ目は同じ。ほかの候補の一覧が出ない                                                                                 | 動的補完                                                             |
+| =skk-tankan-search-key=                         | ○    |                                                                                                                               | 検索キーの設定                                                       |
+| =skk-hint-start-char=                           | ○    |                                                                                                                               | 候補の絞り込み                                                       |
+| =skk-special-midashi-char-list=                 | ○    |                                                                                                                               | 接頭辞・接尾辞                                                       |
+| =skk-num-convert-float=                         | ○    |                                                                                                                               | 数値変換                                                             |
+| =skk-show-num-type-info=                        | △    | 差 10                                                                                                                         | 数値変換                                                             |
+| =skk-num-grouping-separator=                    | ○    |                                                                                                                               | 数値変換                                                             |
+| =skk-num-grouping-places=                       | ○    |                                                                                                                               | 数値変換                                                             |
+| =skk-use-numeric-conversion=                    | ○    |                                                                                                                               | 数値変換                                                             |
+| =skk-date-ad=                                   | ○    |                                                                                                                               | 今日の日付の入力                                                     |
+| =skk-number-style=                              | ○    |                                                                                                                               | 今日の日付の入力                                                     |
+| =skk-calc=                                      | ○    |                                                                                                                               | プログラム実行変換                                                   |
+| =skk-gadget-units-conversion=                   | ○    |                                                                                                                               | プログラム実行変換                                                   |
+| =skk-units-alist=                               | ○    |                                                                                                                               | プログラム実行変換                                                   |
+| =skk-relative-date=                             | ○    |                                                                                                                               | プログラム実行変換                                                   |
+| =skk-allow-spaces-newlines-and-tabs=            | －   | Emacs のバッファや編集の機能                                                                                                  | 空白・改行・タブを含んだ見出し語の変換                               |
+| =skk-itaiji-jisyo=                              | 未   | 再変換が要る                                                                                                                  | 異体字へ変換する                                                     |
+| =skk-search-itaiji=                             | 未   | 再変換が要る                                                                                                                  | 異体字へ変換する                                                     |
+| =skk-j-mode-function-key-usage=                 | ○    | conversion だけ。F2・F7〜F10 で比べた                                                                                         | ファンクションキーの使い方                                           |
+| =skk-kana-input-search-function=                | △    | 差 1。▽の中では同じ                                                                                                           | ■モードに関連するその他の変数                                        |
+| =skk-kutouten-type=                             | ○    |                                                                                                                               | ■モードに関連するその他の変数                                        |
+| =skk-use-auto-kutouten=                         | △    | 差 7                                                                                                                          | ■モードに関連するその他の変数                                        |
+| =skk-auto-paren-string-alist=                   | △    | 差 2                                                                                                                          | 閉じ括弧の自動入力                                                   |
+| =skk-use-auto-enclose-pair-of-region=           | －   | Emacs のバッファや編集の機能                                                                                                  | リージョンを括弧で囲む                                               |
+| =skk-kakutei-key=                               | ○    | 英字入力から始めるキーにもするには ddskk-bridge-latin-mode-map にも書く。カタカナでは、ひらがなに戻る（bridge の C-j と同じ） | 確定するキー                                                         |
+| =skk-henkan-show-candidates-keys=               | ○    |                                                                                                                               | 候補の選択に用いるキー                                               |
+| =skk-henkan-rest-indicator=                     | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | 候補の選択に用いるキー                                               |
+| =skk-egg-like-newline=                          | △    | 差 4。登録の外では同じ                                                                                                        | ▼モードでの RET                                                      |
+| =skk-delete-implies-kakutei=                    | ○    |                                                                                                                               | ▼モードでの BS                                                       |
+| =skk-delete-okuri-when-quit=                    | ○    |                                                                                                                               | 送りあり変換中の C-g                                                 |
+| =skk-sticky-double-interval=                    | △    | 差 8                                                                                                                          | 変換位置の指定方法                                                   |
+| =M-Q=                                           | 未   | 確定の取り消し・再変換（計画書の TODO）                                                                                       | ポイントを戻して▽モードへ                                            |
+| =skk-undo-kakutei-return-previous-point=        | 未   | 確定の取り消し・再変換（計画書の TODO）                                                                                       | 直前の確定を再変換                                                   |
+| =skk-auto-okuri-process=                        | ○    |                                                                                                                               | 自動変換開始                                                         |
+| =skk-auto-start-henkan-keyword-list=            | ○    |                                                                                                                               | 自動変換開始                                                         |
+| =skk-auto-start-henkan=                         | ○    |                                                                                                                               | 自動変換開始                                                         |
+| =skk-kakutei-early=                             | ○    |                                                                                                                               | 暗黙の確定のタイミング                                               |
+| =skk-kakutei-when-unique-candidate=             | ○    | 確定した直後の x（次の候補に移る）は、一度確定した文字を戻せないので使えない                                                  | 積極的な確定                                                         |
+| =skk-kakutei-search-prog-limit=                 | ○    |                                                                                                                               | 積極的な確定                                                         |
+| =skk-kakutei-jisyo=                             | △    | 確定はする。直後の x で次の候補に移れない（確定した文字を戻せないため）                                                       | 確定辞書                                                             |
+| =skk-henkan-okuri-strictly=                     | ○    |                                                                                                                               | 送り仮名の厳密なマッチ                                               |
+| =skk-henkan-strict-okuri-precedence=            | ○    |                                                                                                                               | 送り仮名の優先的なマッチ                                             |
+| =skk-kana-rom-vector=                           | ○    |                                                                                                                               | 辞書登録の際に注意すべきこと                                         |
+| =skk-process-okuri-early=                       | ○    |                                                                                                                               | 送りあり変換の変換開始のタイミング                                   |
+| =skk-study-sesearch-times=                      | ○    | マニュアルの書き間違い。正しい名前は skk-study-search-times                                                                   | 変換の学習                                                           |
+| =skk-study-max-distance=                        | ○    |                                                                                                                               | 変換の学習                                                           |
+| =skk-study-first-candidate=                     | ○    |                                                                                                                               | 変換の学習                                                           |
+| =skk-study-file=                                | ◇    | ~/.ddskk-bridge/user に保存する。自動テストにある                                                                             | 変換の学習                                                           |
+| =skk-study-backup-file=                         | ◇    | ~/.ddskk-bridge/user に保存する。自動テストにある                                                                             | 変換の学習                                                           |
+| =skk-study-sort-saving=                         | ？   |                                                                                                                               | 変換の学習                                                           |
+| =skk-study-check-alist-format=                  | ？   |                                                                                                                               | 変換の学習                                                           |
+| =M-x skk-study-switch-current-theme=            | －   | M-x がない                                                                                                                    | 変換の学習                                                           |
+| =M-x skk-study-remove-theme=                    | －   | M-x がない                                                                                                                    | 変換の学習                                                           |
+| =M-x skk-study-copy-theme=                      | －   | M-x がない                                                                                                                    | 変換の学習                                                           |
+| =skk-jisyo-fix-order=                           | ○    |                                                                                                                               | 候補の順序の固定                                                     |
+| =skk-bayesian-debug=                            | －   | 外部のプログラムが要る                                                                                                        | ベイズ統計を用いた学習                                               |
+| =skk-bayesian-prefer-server=                    | －   | 外部のプログラムが要る                                                                                                        | ベイズ統計を用いた学習                                               |
+| =skk-bayesian-host=                             | －   | 外部のプログラムが要る                                                                                                        | ベイズ統計を用いた学習                                               |
+| =skk-bayesian-port=                             | －   | 外部のプログラムが要る                                                                                                        | ベイズ統計を用いた学習                                               |
+| =skk-bayesian-history-file=                     | －   | 外部のプログラムが要る                                                                                                        | ベイズ統計を用いた学習                                               |
+| =skk-bayesian-corpus-make=                      | －   | 外部のプログラムが要る                                                                                                        | ベイズ統計を用いた学習                                               |
+| =skk-bayesian-corpus-file=                      | －   | 外部のプログラムが要る                                                                                                        | ベイズ統計を用いた学習                                               |
+| =M-x skk-bayesian-kill-process=                 | －   | 外部のプログラムが要る                                                                                                        | ベイズ統計を用いた学習                                               |
+| =skk-initial-search-jisyo=                      | ○    |                                                                                                                               | 辞書ファイルの指定                                                   |
+| =skk-jisyo=                                     | ○    |                                                                                                                               | 辞書ファイルの指定                                                   |
+| =skk-backup-jisyo=                              | ○    | bridge で保存できることを確かめた。複数の Emacs での共有は試していない                                                        | 辞書ファイルの指定                                                   |
+| =skk-cdb-large-jisyo=                           | ◇    | 自動テストにある                                                                                                              | 辞書ファイルの指定                                                   |
+| =skk-large-jisyo=                               | ◇    | bridge がインストーラーで選んだ辞書にする。変えることもできる                                                                 | 辞書ファイルの指定                                                   |
+| =skk-aux-large-jisyo=                           | ○    |                                                                                                                               | 辞書ファイルの指定                                                   |
+| =skk-extra-jisyo-file-list=                     | ○    |                                                                                                                               | 辞書ファイルの指定                                                   |
+| =skk-search-jisyo-file=                         | ○    |                                                                                                                               | 辞書検索のための関数                                                 |
+| =skk-search-cdb-jisyo=                          | ◇    | 自動テストにある                                                                                                              | 辞書検索のための関数                                                 |
+| =skk-search-kakutei-jisyo-file=                 | ○    |                                                                                                                               | 辞書検索のための関数                                                 |
+| =skk-okuri-search=                              | ○    |                                                                                                                               | 辞書検索のための関数                                                 |
+| =skk-search-server=                             | ◇    | この PC の中のサーバーだけ。2026-12-15 に簡易サーバーで確認                                                                   | 辞書検索のための関数                                                 |
+| =skk-inhibit-ja-dic-search=                     | ○    |                                                                                                                               | Emacs 付属の辞書                                                     |
+| =skk-search-ja-dic=                             | ○    |                                                                                                                               | Emacs 付属の辞書                                                     |
+| =skk-servers-list=                              | ？   |                                                                                                                               | サーバ関連                                                           |
+| =skk-server-report-response=                    | ？   |                                                                                                                               | サーバ関連                                                           |
+| =skk-server-inhibit-startup-server=             | ？   | Emacs からサーバーを起動する設定                                                                                              | サーバ関連                                                           |
+| =skk-server-remote-shell-program=               | －   | PC の外との通信（止めている）                                                                                                 | サーバ関連                                                           |
+| =skk-server-version=                            | －   | Emacs の画面で使うコマンド                                                                                                    | サーバ関連                                                           |
+| =skk-comp-by-server-completion=                 | ◇    | この PC の中のサーバーだけ。2026-12-15 に簡易サーバーで確認                                                                   | サーバコンプリージョン                                               |
+| =skk-server-completion-search=                  | ？   |                                                                                                                               | サーバコンプリージョン                                               |
+| =skk-server-completion-search-char=             | ？   |                                                                                                                               | サーバコンプリージョン                                               |
+| =skk-force-registration-mode-char=              | ○    |                                                                                                                               | 強制的に辞書登録モードへ入る                                         |
+| =M-x skk-edit-private-jisyo=                    | －   | Emacs の画面で使うコマンド                                                                                                    | 個人辞書ファイルの編集                                               |
+| =skk-compare-jisyo-size-when-saving=            | －   | 設定に関係なく、更新の 3 秒後に保存する                                                                                       | 個人辞書の保存動作                                                   |
+| =skk-jisyo-save-count=                          | －   | 設定に関係なく、更新の 3 秒後に保存する                                                                                       | 個人辞書の保存動作                                                   |
+| =skk-save-jisyo-instantly=                      | －   | 設定に関係なく、更新の 3 秒後に保存する                                                                                       | 個人辞書の保存動作                                                   |
+| =skk-share-private-jisyo=                       | ○    | bridge で保存できることを確かめた。複数の Emacs での共有は試していない                                                        | 個人辞書の保存動作                                                   |
+| =skk-record-file=                               | －   | 統計                                                                                                                          | 変換及び個人辞書に関する統計                                         |
+| =skk-keep-record=                               | －   | 統計                                                                                                                          | 変換及び個人辞書に関する統計                                         |
+| =skk-count-private-jisyo-candidates-exactly=    | －   | 統計                                                                                                                          | 変換及び個人辞書に関する統計                                         |
+| =M-x skk-count-jisyo-candidates=                | －   | Emacs の画面で使うコマンド                                                                                                    | 変換及び個人辞書に関する統計                                         |
+| =skk-jisyo-code=                                | ○    |                                                                                                                               | 辞書バッファの文字コードの設定                                       |
+| =C-w=                                           | 未   | 注釈のコピー（止めてある）                                                                                                    | アノテーションの使用                                                 |
+| =^=                                             | ○    |                                                                                                                               | アノテーションの使用                                                 |
+| =skk-show-annotation=                           | ○    | 注釈は候補の下に出る。C-i・C-o（調べに行く）は使えない                                                                        | アノテーションの使用                                                 |
+| =skk-annotation-delay=                          | ◇    | 自動テストにある                                                                                                              | アノテーションの使用                                                 |
+| =skk-annotation-show-as-message=                | ○    | 注釈は同じものが出る。出る場所はいつも候補の下                                                                                | アノテーションの使用                                                 |
+| =skk-annotation-function=                       | ○    |                                                                                                                               | アノテーションの使用                                                 |
+| =interprogram-cut-function=                     | 未   | 注釈のコピー（止めてある）                                                                                                    | アノテーションの使用                                                 |
+| =M-x skk-annotation-add=                        | －   | Emacs の画面で使うコマンド                                                                                                    | アノテーションの登録                                                 |
+| =M-x skk-annotation-kill=                       | －   | Emacs の画面で使うコマンド                                                                                                    | アノテーションの登録                                                 |
+| =M-x skk-annotation-remove=                     | －   | Emacs の画面で使うコマンド                                                                                                    | アノテーションの登録                                                 |
+| =skk-lookup-get-content=                        | －   | 外部のプログラムが要る                                                                                                        | skk-treat-candidate-appearance-function を設定する方法               |
+| =skk-lookup-get-content-nth-dic=                | －   | 外部のプログラムが要る                                                                                                        | skk-treat-candidate-appearance-function を設定する方法               |
+| =M-x skk-lookup-get-content-setup-dic=          | －   | 外部のプログラムが要る                                                                                                        | skk-treat-candidate-appearance-function を設定する方法               |
+| =skk-annotation-lookup-lookup=                  | －   | 外部のプログラムが要る                                                                                                        | skk-annotation-lookup-lookup を設定する方法                          |
+| =skk-annotation-lookup-DictionaryServices=      | －   | 外部のプログラムが要る                                                                                                        | Apple macOS 「辞書」サービスからアノテーションを取得する             |
+| =skk-annotation-python-program=                 | －   | 外部のプログラムが要る                                                                                                        | Apple macOS 「辞書」サービスからアノテーションを取得する             |
+| =skk-annotation-wikipedia-key=                  | －   | PC の外との通信（止めている）                                                                                                 | Wikipedia/Wiktionary からアノテーションを取得する                    |
+| =skk-annotation-browse-key=                     | －   | PC の外との通信（止めている）                                                                                                 | Wikipedia/Wiktionary からアノテーションを取得する                    |
+| =skk-annotation-other-sources=                  | －   | PC の外との通信（止めている）                                                                                                 | Wikipedia/Wiktionary からアノテーションを取得する                    |
+| =skk-annotation-lookup-dict=                    | －   | 外部のプログラムが要る                                                                                                        | 外部コマンドからアノテーションを取得する                             |
+| =skk-annotation-dict-program=                   | －   | 外部のプログラムが要る                                                                                                        | 外部コマンドからアノテーションを取得する                             |
+| =skk-annotation-dict-program-arguments=         | －   | 外部のプログラムが要る                                                                                                        | 外部コマンドからアノテーションを取得する                             |
+| =skk-annotation-lookup-region-or-at-point=      | －   | Emacs の画面で使うコマンド                                                                                                    | 各種アノテーション機能を SKK の枠をこえて活用する                    |
+| =skk-kcode-method=                              | 未   | 文字コード入力（計画書の TODO）                                                                                               | メニューによる文字入力                                               |
+| =skk-use-look=                                  | －   | 外部のプログラムが要る                                                                                                        | 英単語の補完                                                         |
+| =skk-search-excluding-word-pattern-function=    | －   | 外部のプログラムが要る                                                                                                        | 英単語をあいまいに変換して取り出す                                   |
+| =skk-look-recursive-search=                     | －   | 外部のプログラムが要る                                                                                                        | 英単語をあいまいに変換して取り出した後、更に再帰的な英和変換を行う   |
+| =skk-look-expanded-word-only=                   | －   | 外部のプログラムが要る                                                                                                        | 英単語をあいまいに変換して取り出した後、更に再帰的な英和変換を行う   |
+| =skk-search-lisp-symbol=                        | ○    |                                                                                                                               | Lisp シンボル名の補完検索変換                                        |
+| =skk-completion-search-char=                    | ○    |                                                                                                                               | Lisp シンボル名の補完検索変換                                        |
+| =skk-echo=                                      | △    | 差 9                                                                                                                          | 仮名文字のローマ字プレフィックスのエコー                             |
+| =skk-use-color-cursor=                          | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                                                            | 入力モードを示すカーソル色に関する設定                               |
+| =skk-show-inline=                               | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | 現在のウィンドウにインライン表示する                                 |
+| =skk-inline-show-background-color=              | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | 現在のウィンドウにインライン表示する                                 |
+| =skk-inline-show-background-color-odd=          | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | 現在のウィンドウにインライン表示する                                 |
+| =skk-show-tooltip=                              | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | ツールティップで表示する                                             |
+| =skk-tooltip-mouse-behavior=                    | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | ツールティップで表示する                                             |
+| =skk-tooltip-hide-delay=                        | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | ツールティップで表示する                                             |
+| =skk-tooltip-parameters=                        | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | ツールティップで表示する                                             |
+| =skk-show-candidates-always-pop-to-buffer=      | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | 現在のウィンドウの隣に別なウィンドウを開いて表示する（ポップアップ） |
+| =skk-show-candidates-toggle-display-place-char= | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | 現在のウィンドウの隣に別なウィンドウを開いて表示する（ポップアップ） |
+| =skk-candidate-buffer-background-color=         | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | 現在のウィンドウの隣に別なウィンドウを開いて表示する（ポップアップ） |
+| =skk-candidate-buffer-background-color-odd=     | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | 現在のウィンドウの隣に別なウィンドウを開いて表示する（ポップアップ） |
+| =skk-use-face=                                  | ○    | 変換の結果は同じ。見た目はアプリと IME が決める                                                                               | ▼モードにおける変換候補のハイライト表示                              |
+| =skk-make-face=                                 | －   | face（下の表）                                                                                                                | ▼モードにおける変換候補のハイライト表示                              |
+| =skk-treat-candidate-appearance-function=       | △    | 文字は同じ。色は出ない                                                                                                        | 変換候補の更なる装飾                                                 |
+| =skk-indicator-use-cursor-color=                | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                                                            | インジケータ                                                         |
+| =skk-indicator-prefix=                          | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                                                            | インジケータの装飾                                                   |
+| =skk-indicator-suffix-func=                     | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                                                            | インジケータの装飾                                                   |
+| =skk-show-icon=                                 | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                                                            | アイコン                                                             |
+| =skk-icon=                                      | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                                                            | アイコン                                                             |
+| =skk-japanese-message-and-error=                | ○    |                                                                                                                               | エラーなどの日本語表示                                               |
+| =skk-show-japanese-menu=                        | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                                                            | エラーなどの日本語表示                                               |
+| =skk-version-codename-ja=                       | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                                                            | エラーなどの日本語表示                                               |
+| =skk-verbose=                                   | △    | 変換は同じ。案内が出ない                                                                                                      | 冗長な案内メッセージの表示                                           |
+| =skk-verbose-wait=                              | △    | 変換は同じ。案内が出ない                                                                                                      | 冗長な案内メッセージの表示                                           |
+| =skk-verbose-message-interval=                  | △    | 変換は同じ。案内が出ない                                                                                                      | 冗長な案内メッセージの表示                                           |
+| =skk-isearch-start-mode=                        | －   | Emacs の検索                                                                                                                  | 起動時の入力モードの指定                                             |
+| =skk-isearch-use-previous-mode=                 | －   | Emacs の検索                                                                                                                  | 起動時の入力モードの指定                                             |
+| =M-x isearch-forward-regexp=                    | －   | Emacs の検索                                                                                                                  | 間に空白等を含む文字列の検索                                         |
+| =M-x isearch-backward-regexp=                   | －   | Emacs の検索                                                                                                                  | 間に空白等を含む文字列の検索                                         |
+| =skk-isearch-whitespace-regexp=                 | －   | Emacs の検索                                                                                                                  | 間に空白等を含む文字列の検索                                         |
+| =skk-use-viper=                                 | －   | Emacs のバッファや編集の機能                                                                                                  | VIP/VIPERとの併用                                                    |
+
+** 7 章 ローマ字入力以外の入力方式
+| 項目                         | 判定 | メモ                                  | マニュアルの節       |
+|------------------------------+------+---------------------------------------+----------------------|
+| =skk-use-azik=               | ○    |                                       | AZIK                 |
+| =skk-azik-keyboard-type=     | ○    |                                       | AZIK                 |
+| =q（AZIK）=                  | ○    |                                       | AZIK                 |
+| =@（AZIK）=                  | ○    |                                       | AZIK                 |
+| =l（AZIK）=                  | ○    |                                       | AZIK                 |
+| =X（AZIK）=                  | ○    |                                       | AZIK                 |
+| =skk-use-act=                | ○    |                                       | ACT                  |
+| =skk-use-kana-keyboard=      | 未   | かな入力・親指シフト（計画書の TODO） | かな入力と親指シフト |
+| =skk-kanagaki-keyboard-type= | 未   | かな入力・親指シフト（計画書の TODO） | かな入力と親指シフト |
+| =F1 1=                       | 未   | かな入力・親指シフト（計画書の TODO） | かな入力と親指シフト |
+| =F1 2=                       | 未   | かな入力・親指シフト（計画書の TODO） | かな入力と親指シフト |
+| =F12=                        | 未   | かな入力・親指シフト（計画書の TODO） | かな入力と親指シフト |
+
+** 本文にだけ出てくる変数
+| 項目                              | 判定 | メモ                                                                                           |
+|-----------------------------------+------+------------------------------------------------------------------------------------------------|
+| =skk-mode=                        | ○    |                                                                                                |
+| =skk-search-prog-list=            | ○    |                                                                                                |
+| =skk-latin-mode=                  | ○    |                                                                                                |
+| =skk-jisx0208-latin-mode=         | ○    |                                                                                                |
+| =skk-start-henkan-char=           | ○    |                                                                                                |
+| =skk-henkan-key=                  | ○    |                                                                                                |
+| =skk-modeline-input-mode=         | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-init-file=                   | －   | bridge が ~/.ddskk-bridge/user に決めている                                                    |
+| =skk-emacs-id-file=               | －   | Emacs のバッファや編集の機能                                                                   |
+| =skk-emacs-id=                    | －   | Emacs のバッファや編集の機能                                                                   |
+| =skk-act-load-hook=               | ○    | 設定しても入力の結果は同じ。フックが呼ばれる時期までは比べていない                             |
+| =skk-auto-load-hook=              | ○    | 設定しても入力の結果は同じ。フックが呼ばれる時期までは比べていない                             |
+| =skk-azik-load-hook=              | ○    | 設定しても入力の結果は同じ。フックが呼ばれる時期までは比べていない                             |
+| =skk-comp-load-hook=              | ○    | 設定しても入力の結果は同じ。フックが呼ばれる時期までは比べていない                             |
+| =skk-gadget-load-hook=            | ○    | 設定しても入力の結果は同じ。フックが呼ばれる時期までは比べていない                             |
+| =skk-kakasi-load-hook=            | －   | 領域の変換                                                                                     |
+| =skk-kcode-load-hook=             | ○    | 設定しても入力の結果は同じ。フックが呼ばれる時期までは比べていない                             |
+| =skk-num-load-hook=               | ○    | 設定しても入力の結果は同じ。フックが呼ばれる時期までは比べていない                             |
+| =skk-server-load-hook=            | ○    | 設定しても入力の結果は同じ。フックが呼ばれる時期までは比べていない                             |
+| =skk-rom-kana-rule-list=          | ○    |                                                                                                |
+| =skk-num-list=                    | ○    |                                                                                                |
+| =skk-search-katakana=             | ○    |                                                                                                |
+| =skk-search-sagyo-henkaku=        | ○    |                                                                                                |
+| =skk-search-prog-list-1=          | ○    |                                                                                                |
+| =skk-search-prog-list-9=          | ○    |                                                                                                |
+| =skk-search-prog-list-0=          | ○    |                                                                                                |
+| =skk-rom-kana-base-rule-list=     | ○    |                                                                                                |
+| =skk-jisx0208-latin-vector=       | ○    |                                                                                                |
+| =skk-auto-insert-paren=           | △    | 差 2                                                                                           |
+| =skk-sticky-key=                  | △    | 1 つのキーなら同じ（変換・無変換キーは bridge の keymap にも書く）。2 つのキーの同時打鍵は差 8 |
+| =skk-study-search-times=          | ○    |                                                                                                |
+| =skk-kakutei-henkan-flag=         | ○    |                                                                                                |
+| =skk-coding-system-alist=         | ？   |                                                                                                |
+| =skk-kcode-charset=               | 未   | 文字コード入力（計画書の TODO）                                                                |
+| =skk-abbrev-mode=                 | ○    |                                                                                                |
+| =skk-use-search-web=              | －   | PC の外との通信（止めている）                                                                  |
+| =skk-latin-mode-string=           | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-hiragana-mode-string=        | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-katakana-mode-string=        | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-jisx0208-latin-mode-string=  | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-abbrev-mode-string=          | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-cursor-default-color=        | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-cursor-hiragana-color=       | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-cursor-katakana-color=       | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-cursor-jisx0201-color=       | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-cursor-jisx0208-latin-color= | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-cursor-latin-color=          | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-cursor-abbrev-color=         | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |
+| =skk-abbrev-mode-map=             | ○    |                                                                                                |
+| =skk-self-insert-non-undo-count=  | －   | Emacs のバッファや編集の機能                                                                   |
+| =skk-okuri-ari-min=               | －   | DDSKK の内部の変数                                                                             |
+| =skk-okuri-nasi-min=              | －   | DDSKK の内部の変数                                                                             |
+| =skk-lookup-search-agents=        | －   | 外部のプログラムが要る                                                                         |
+| =skk-look-use-ispell=             | －   | 外部のプログラムが要る                                                                         |
+
+** face（24 個）
+=skk-show-mode-inline-face=、=skk-jisyo-registration-badge-face=、=skk-dcomp-face=、=skk-dcomp-multiple-face=、=skk-dcomp-multiple-trailing-face=、=skk-dcomp-multiple-selected-face=、=skk-tankan-face=、=skk-tankan-radical-name-face=、=skk-henkan-show-candidates-keys-face=、=skk-henkan-rest-indicator-face=、=skk-list-chars-table-header-face=、=skk-list-chars-face=、=skk-display-code-prompt-face=、=skk-display-code-char-face=、=skk-display-code-tankan-radical-face=、=skk-display-code-tankan-annotation-face=、=skk-prefix-hiragana-face=、=skk-prefix-katakana-face=、=skk-prefix-jisx0201-face=、=skk-inline-show-face=、=skk-tooltip-face=、=skk-henkan-face=、=skk-verbose-intention-face=、=skk-verbose-kbd-face=
+
+色や下線の設定。未確定文字列の見た目はアプリが決めるので、すべて対象外。候補一覧の色は =ddskk-bridge-panel= などの face で変える。
