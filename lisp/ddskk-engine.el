@@ -310,7 +310,9 @@ The default one ends Emacs under --batch."
 Under --batch it would read a line."
   (cond (ddskk-engine--display-only (error "Input while showing a candidate"))
         (ddskk-engine--running
-         (let ((noninteractive nil)) (apply orig args)))
+         (prog1 (let ((noninteractive nil)) (apply orig args))
+           ;; 答えを付けた質問が、エコーエリアに残る。
+           (ddskk-engine--set-message nil)))
         (t (apply orig args))))
 
 (advice-add 'y-or-n-p :around #'ddskk-engine--y-or-n-p)
@@ -379,24 +381,29 @@ and no more for the next candidates of the same conversion.")
 
 (advice-add 'skk-insert-new-word :filter-return #'ddskk-engine--note-candidate)
 
-(advice-add 'skk-annotation-find-and-show :around #'ddskk-engine--not-while-running)
-
-(defun ddskk-engine--toggle-annotation (orig &rest args)
+(defun ddskk-engine--toggle-annotation ()
   "Switch the annotations in the candidate list on or off.
-As `skk-annotation-toggle-display-p' does.  Call ORIG with ARGS outside
-the engine."
-  (if (not ddskk-engine--running)
-      (apply orig args)
-    (when skk-show-annotation
-      (setq skk-show-annotation
-            (pcase skk-show-annotation
-              (`(not . ,places)
-               (if (memq 'list places)
-                   (if (cdr places) '(not minibuf) t)
-                 '(not list minibuf)))
-              (_ '(not list)))))))
+As `skk-annotation-toggle-display-p' does."
+  (when skk-show-annotation
+    (setq skk-show-annotation
+          (pcase skk-show-annotation
+            (`(not . ,places)
+             (if (memq 'list places)
+                 (if (cdr places) '(not minibuf) t)
+               '(not list minibuf)))
+            (_ '(not list))))))
 
-(advice-add 'skk-annotation-toggle-display-p :around #'ddskk-engine--toggle-annotation)
+(defun ddskk-engine--replace-annotation ()
+  "Replace the functions of skk-annotation.el that DDSKK calls itself.
+Not with advice: for an autoloaded function, that only takes effect
+after the file is loaded."
+  (defalias 'skk-annotation-find-and-show #'ignore)
+  (defalias 'skk-annotation-toggle-display-p #'ddskk-engine--toggle-annotation))
+
+(ddskk-engine--replace-annotation)
+;; 個人設定などが読み込んだときのため。
+(with-eval-after-load 'skk-annotation
+  (ddskk-engine--replace-annotation))
 
 (defun ddskk-engine--show-annotation-p (where)
   "Return non-nil to show annotations in WHERE.
@@ -550,9 +557,11 @@ there, so that the candidates after it cannot be selected."
     (let ((first (1- skk-show-candidates-nth-henkan-char)))
       (setq skk-henkan-list
             (nconc (seq-take skk-henkan-list first)
-                   (seq-remove (lambda (c) (and (consp c) (null (cdr c))))
+                   (seq-remove (lambda (c) (null (if (consp c) (cdr c) c)))
                                (nthcdr first skk-henkan-list)))))))
 
+;; 一覧に入るときと、一覧の中で続きを探したとき。
+(advice-add 'skk-henkan-show-candidates :before #'ddskk-engine--drop-empty-candidates)
 (advice-add 'skk-henkan-list-filter :after #'ddskk-engine--drop-empty-candidates)
 
 (defun ddskk-engine--register-after-candidates (&rest _)

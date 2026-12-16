@@ -540,7 +540,9 @@
                    "漢字"))))
 
 (ert-deftest ddskk-server-merge-during-registration ()
-  (let ((file (make-temp-file "ddskk-bridge" nil ".jisyo" ";; okuri-ari entries.\n;; okuri-nasi entries.\nまーじ /併合/\n")))
+  (let* ((coding-system-for-write 'utf-8-unix)
+         (file (make-temp-file "ddskk-bridge" nil ".jisyo"
+                               ";; okuri-ari entries.\n;; okuri-nasi entries.\nまーじ /併合/\n")))
     (unwind-protect
         (ddskk-server-test--with-two-clients c d
           (ddskk-server-test--req c :op "open" :context "a")
