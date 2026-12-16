@@ -125,7 +125,9 @@ after all commits and pass-through keys."
     (buffer-substring-no-properties (point-min) (point-max))))
 
 (defconst ddskk-engine-test--interactive-sequences
-  '(;; 辞書登録
+  '(;; ▽ を消しても DDSKK が変換中のままのとき（無作為の比較で見つけた）
+    "a l Q DEL C-j ki" "a l Q DEL ki C-g a"
+    ;; 辞書登録
     "Hoge SPC SPC Kanji SPC RET RET a"
     "Hoge SPC SPC Fuga SPC SPC Piyo SPC SPC ka RET a RET i RET"
     "Hoge SPC SPC C-g C-g C-g a"

@@ -136,7 +136,12 @@ drops the prefix."
 (defun ddskk-engine--preedit ()
   "Return (TEXT . CURSOR) for the uncommitted text.
 CURSOR counts UTF-16 code units from the start of TEXT."
-  (let* ((start (ddskk-engine--preedit-start))
+  (let* ((start (max (ddskk-engine--preedit-start)
+                     ;; DDSKK は、▽ を消しても変換中のままのことがある
+                     ;; （ローマ字の途中で Q、DEL）。その前は確定した文字。
+                     (if (markerp ddskk-engine--commit-end)
+                         ddskk-engine--commit-end
+                       (point-min))))
          (pt (max start (point)))
          (before (concat (buffer-substring-no-properties start pt)
                          (ddskk-engine--shown-prefix)))
