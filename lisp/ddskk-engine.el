@@ -1386,8 +1386,16 @@ Return a plist:
              (not (ddskk-engine--idle-p))
              (ddskk-engine--motion event)
              (not (ddskk-bridge-keys-command ddskk-bridge-henkan-map event)))
-        (ddskk-engine--composition-motion (ddskk-engine--motion event))
-        (ddskk-engine--result t ""))
+        ;; 途中のローマ字を終えるとき、それがモードを変えるキー（l で始まる
+        ;; 規則を足したときの l など）なら、▽ が確定して英数になる。
+        (let* ((error-kind (ddskk-engine--run
+                            (lambda ()
+                              (ddskk-engine--composition-motion
+                               (ddskk-engine--motion event))
+                              nil)))
+               (commit (ddskk-engine--take-commit)))
+          (setq ddskk-engine-mode (ddskk-engine--current-mode))
+          (ddskk-engine--result t commit error-kind)))
        ((not (or ddskk-engine--list
                  (and event (ddskk-engine--wants-key-p event))))
         ;; 変換中に DDSKK の使わないキー（↑↓、Ctrl+Z など）は何もしない。
