@@ -1,8 +1,10 @@
 ﻿; DDSKK Bridge のデモの打鍵（AutoHotkey v1.1）
 ;
-; 録画中に F7・F8・F9 を押すと、メモ帳などにデモのキーを一定の速さで打つ。
-; examples/demo-init.el と examples/SKK-JISYO.demo を入れてから使う。
+; 録画中に F6〜F9 を押すと、メモ帳などにデモのキーを一定の速さで打つ。
+; F7〜F9 は examples/demo-init.el と examples/SKK-JISYO.demo を入れてから使う。
+; F6 は基本の辞書（SKK-JISYO.L）だけで動く。
 ;
+;   F6  文章: 6 つの文を書く（漢字・送り仮名・カタカナ・英数）
 ;   F7  暦: ひので・まんげつ・きゅうれき・がんたん
 ;   F8  計算: /=1+2*3・/=2^100・/=sqrt(2)
 ;   F9  数値: 1234#ぜいこみ・3#にちご
@@ -18,9 +20,11 @@ SendMode Event
 SetKeyDelay, 120, 30
 
 ; 変換したあと、結果を見せる時間（ミリ秒）
-ShowTime := 1800
+ShowTime := 1000
 ; 確定したあと、次へ移るまでの時間（ミリ秒）
 NextTime := 600
+; 文章（F6）で、変換の結果を見せる時間（ミリ秒）
+PauseTime := 450
 
 ; 読みを打って変換し、結果を見せてから確定して改行する。
 Convert(reading, last := false) {
@@ -47,6 +51,52 @@ Finish() {
     Sleep, 300
     Send, ^l
 }
+
+; 文章を打つ。keys の記号:
+;   空白  変換（前後に間を置く）
+;   _     キーは打たず、変換の結果を見せる間だけ置く
+;   {..}  英数で打つ（C-l で入り、C-j で戻る）
+Write(keys) {
+    global PauseTime
+    SetKeyDelay, 70, 30
+    Loop, Parse, keys
+    {
+        c := A_LoopField
+        if (c = " ") {
+            Sleep, 200
+            Send, {Space}
+            Sleep, %PauseTime%
+        } else if (c = "_") {
+            Sleep, %PauseTime%
+        } else if (c = "{") {
+            Send, ^l
+            Sleep, 100
+        } else if (c = "}") {
+            Send, ^j
+            Sleep, 100
+        } else {
+            SendRaw, %c%
+            if (c = "," or c = ".")
+                Sleep, %PauseTime%
+        }
+    }
+}
+
+F6::
+    Start()
+    Write("Honmono no{DDSKK}ga,{Windows}deUgoI_teimasu.")
+    Send, {Enter}
+    Write("Nihongowo,Jibun deKugiRi_nagaraKaKi_masu.")
+    Send, {Enter}
+    Write("Bunsetu noKugiRi_niMayoWa_zu,OmoTta_toorinoBunsyou ninarimasu.")
+    Send, {Enter}
+    Write("KatakanaqmoKantan niUTe_masu.")
+    Send, {Enter}
+    Write("Jisyo toSettei ha,{Emacs}toOnaJi_monowo_TukaE_masu.")
+    Send, {Enter}
+    Write("konoBunsyou mo,Honmono no{DDSKK}deKaKi_masita.")
+    Finish()
+return
 
 F7::
     Start()
