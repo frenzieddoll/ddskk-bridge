@@ -635,7 +635,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 | 未確定の見た目（下線など） | 付けない（2026-12-15決定。どう描くかはアプリが決めるため） | 装飾なし |
 決めたこと（2026-12-15）:
 - 書き方は極力 Emacs の流儀に合わせる。色は face、アプリは正規表現（近い先例は recentf-exclude）。変数や独自の * 形式の案は採らない。
-- ddskk-bridge-disabled-applications には、recentf-exclude と違って *関数は書けない*。Emacs が動いていないとき（Emacs の窓で C-j を押したときなど）にも判定が要り、launcher が保存した正規表現で代わりに判定するため。launcher は Rust の regex を使うので、Emacs 側で書き方を変換する。後方参照・\s・\c・\_< など変換できないものは、理由を知らせて無視する。両方の照合が一致することは、tests/fixtures/application-regexps.txt を ERT と Rust のテストの両方で使って確かめる。
+- ddskk-bridge-disabled-applications には、recentf-exclude と違って *関数は書けない* 。Emacs が動いていないとき（Emacs の窓で C-j を押したときなど）にも判定が要り、launcher が保存した正規表現で代わりに判定するため。launcher は Rust の regex を使うので、Emacs 側で書き方を変換する。後方参照・\s・\c・\_< など変換できないものは、理由を知らせて無視する。両方の照合が一致することは、tests/fixtures/application-regexps.txt を ERT と Rust のテストの両方で使って確かめる。
 - アプリごとにキーやモードを変えることはしない（モードは全体で1つ）。
 - 起動直後のモードの設定は作らない。今後も検討しない。Emacs は最初の C-j で起動し、そのままひらがなになるので、ふだんは違いが出ない。C-j なしで日本語にするには、Emacs がなくても文字キーを受け取ることになり、起動に失敗すると文字が打てなくなる。
 通信の待ち時間やプロセス管理は設定にしない。間違えると入力が止まり、利用者が変える理由もないため。

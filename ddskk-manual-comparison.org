@@ -6,7 +6,7 @@ DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説
 [[file:ddskk-features.org][ddskk-features.org]] にある。
 
 * 比べ方
-- 同じ設定・辞書・キーを、本物の DDSKK（e8bf68b2、WSL の Emacs 31.1 の =emacs -nw=）と、Bridge のエンジン（ddskk-cli）に 1 キーずつ送り、文字・候補一覧・辞書登録の欄・メッセージを比べた。638 ケース
+- 同じ設定・辞書・キーを、本物の DDSKK（e8bf68b2、WSL の Emacs 31.1 の =emacs -nw= ）と、Bridge のエンジン（ddskk-cli）に 1 キーずつ送り、文字・候補一覧・辞書登録の欄・メッセージを比べた。638 ケース
 - Windows のアプリの中での見え方は、ここでは比べていない
 - 明らかに未実装のものと、IME では意味のないものは、Bridge では試していない
 
@@ -32,21 +32,21 @@ DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説
 
 | 差 | 打つキーと設定                                                                                  | 本物の DDSKK                 | Bridge                                       | 原因                                                                                                        |
 |----+-------------------------------------------------------------------------------------------------+------------------------------+----------------------------------------------+-------------------------------------------------------------------------------------------------------------|
-|  1 | =ohsaka=（既定の設定）                                                                          | おおさか                     | おさか                                       | 確定した「お」をエンジンのバッファからすぐ消すので、直前の文字を見る処理が働かない。▽の中（=Ohsaka=）は同じ |
-|  2 | =[ka=（=skk-auto-insert-paren= が t）                                                           | 「か」                       | 「」か                                       | 確定した文字の間にカーソルを置く仕組みがない                                                                |
-|  3 | 送りありの登録で、送り仮名まで打って =RET=、=y=（=skk-check-okurigana-on-touroku= が t か ask） | 登録して確定                 | =y= では進まず、=y RET= で登録が取り消される | y か n で答える確認を、辞書登録の入力欄として扱っている                                                     |
-|  4 | 辞書登録の中で =Kanji SPC RET=（=skk-egg-like-newline= が t）                                   | 変換を確定し、登録は続く     | 登録まで終わる                               | 登録中の RET がこの設定を見ていない                                                                         |
-|  5 | 辞書登録に入る（=skk-read-from-minibuffer-function=）                                           | 欄に初期値が入る             | 空のまま                                     | 初期値を受け取っていない                                                                                    |
-|  6 | 補完中の =S-TAB=                                                                                | 前の候補に戻る               | 何も起きない                                 | DDSKK の期待するキー（backtab）に直していない。=,= なら戻れる                                               |
-|  7 | =1.2=（=skk-use-auto-kutouten= が t）                                                           | 1.2                          | 1。2                                         | 差 1 と同じ                                                                                                 |
-|  8 | =f= と =j= の同時打鍵（=skk-sticky-key= が =(?f ?j)=）                                          | 変換を始める                 | ふつうの入力になる                           | キーを 1 つずつ処理し、次のキーを待たない（推定）                                                           |
-|  9 | =k=（=skk-echo= が nil）                                                                        | k を出さない                 | k が出る                                     | この設定を見ていない                                                                                        |
+|  1 | =ohsaka= （既定の設定）                                                                          | おおさか                     | おさか                                       | 確定した「お」をエンジンのバッファからすぐ消すので、直前の文字を見る処理が働かない。▽の中（ =Ohsaka= ）は同じ |
+|  2 | =[ka= （ =skk-auto-insert-paren= が t）                                                           | 「か」                       | 「」か                                       | 確定した文字の間にカーソルを置く仕組みがない                                                                |
+|  3 | 送りありの登録で、送り仮名まで打って =RET= 、 =y= （ =skk-check-okurigana-on-touroku= が t か ask） | 登録して確定                 | =y= では進まず、 =y RET= で登録が取り消される | y か n で答える確認を、辞書登録の入力欄として扱っている                                                     |
+|  4 | 辞書登録の中で =Kanji SPC RET= （ =skk-egg-like-newline= が t）                                   | 変換を確定し、登録は続く     | 登録まで終わる                               | 登録中の RET がこの設定を見ていない                                                                         |
+|  5 | 辞書登録に入る（ =skk-read-from-minibuffer-function= ）                                           | 欄に初期値が入る             | 空のまま                                     | 初期値を受け取っていない                                                                                    |
+|  6 | 補完中の =S-TAB=                                                                                | 前の候補に戻る               | 何も起きない                                 | DDSKK の期待するキー（backtab）に直していない。 =,= なら戻れる                                               |
+|  7 | =1.2= （ =skk-use-auto-kutouten= が t）                                                           | 1.2                          | 1。2                                         | 差 1 と同じ                                                                                                 |
+|  8 | =f= と =j= の同時打鍵（ =skk-sticky-key= が =(?f ?j)= ）                                          | 変換を始める                 | ふつうの入力になる                           | キーを 1 つずつ処理し、次のキーを待たない（推定）                                                           |
+|  9 | =k= （ =skk-echo= が nil）                                                                        | k を出さない                 | k が出る                                     | この設定を見ていない                                                                                        |
 | 10 | 数字を含む見出し語の登録                                                                        | 数値変換のタイプの説明が出る | 出ない                                       | 説明の画面を IME に出していない                                                                             |
-| 11 | 登録の欄や▽での =C-k=・=C-y=・=C-t=                                                             | 編集できる                   | 無視する                                     | 移動と削除のキーだけに対応している                                                                          |
+| 11 | 登録の欄や▽での =C-k= ・ =C-y= ・ =C-t=                                                             | 編集できる                   | 無視する                                     | 移動と削除のキーだけに対応している                                                                          |
 | 12 | 数値変換の候補一覧で、#9 が使えない数のとき                                                     | 空の候補を出さない           | 空の候補が並ぶ                               | 未調査                                                                                                      |
 
 次の違いは、IME の作りによるもので直さない。
-- 確定した直後の =x=（確定辞書、候補が 1 つなら確定）: 確定した文字はもうアプリにある
+- 確定した直後の =x= （確定辞書、候補が 1 つなら確定）: 確定した文字はもうアプリにある
 - ▽の読みの外へのカーソル移動、ESC（Bridge では取り消し）、候補一覧を出す場所
 - 候補一覧で使えないキーを押したときの「‘z’ is not valid here!」は出ない
 
@@ -353,6 +353,6 @@ DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説
 | =skk-look-use-ispell=             | －   | 外部のプログラムが要る                                                                         |
 
 ** face（24 個）
-=skk-show-mode-inline-face=、=skk-jisyo-registration-badge-face=、=skk-dcomp-face=、=skk-dcomp-multiple-face=、=skk-dcomp-multiple-trailing-face=、=skk-dcomp-multiple-selected-face=、=skk-tankan-face=、=skk-tankan-radical-name-face=、=skk-henkan-show-candidates-keys-face=、=skk-henkan-rest-indicator-face=、=skk-list-chars-table-header-face=、=skk-list-chars-face=、=skk-display-code-prompt-face=、=skk-display-code-char-face=、=skk-display-code-tankan-radical-face=、=skk-display-code-tankan-annotation-face=、=skk-prefix-hiragana-face=、=skk-prefix-katakana-face=、=skk-prefix-jisx0201-face=、=skk-inline-show-face=、=skk-tooltip-face=、=skk-henkan-face=、=skk-verbose-intention-face=、=skk-verbose-kbd-face=
+=skk-show-mode-inline-face= 、 =skk-jisyo-registration-badge-face= 、 =skk-dcomp-face= 、 =skk-dcomp-multiple-face= 、 =skk-dcomp-multiple-trailing-face= 、 =skk-dcomp-multiple-selected-face= 、 =skk-tankan-face= 、 =skk-tankan-radical-name-face= 、 =skk-henkan-show-candidates-keys-face= 、 =skk-henkan-rest-indicator-face= 、 =skk-list-chars-table-header-face= 、 =skk-list-chars-face= 、 =skk-display-code-prompt-face= 、 =skk-display-code-char-face= 、 =skk-display-code-tankan-radical-face= 、 =skk-display-code-tankan-annotation-face= 、 =skk-prefix-hiragana-face= 、 =skk-prefix-katakana-face= 、 =skk-prefix-jisx0201-face= 、 =skk-inline-show-face= 、 =skk-tooltip-face= 、 =skk-henkan-face= 、 =skk-verbose-intention-face= 、 =skk-verbose-kbd-face=
 
 色や下線の設定。未確定文字列の見た目はアプリが決めるので、すべて対象外。候補一覧の色は =ddskk-bridge-panel= などの face で変える。
