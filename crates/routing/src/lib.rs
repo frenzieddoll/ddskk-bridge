@@ -834,6 +834,7 @@ mod tests {
         r.effects = vec![
             Effect::Commit {
                 text: "漢字".into(),
+                cursor: None,
             },
             Effect::ClearPreedit,
         ];

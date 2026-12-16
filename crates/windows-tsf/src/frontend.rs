@@ -60,7 +60,11 @@ pub trait Connector {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocOp {
     /// Insert text (ending the composition, if any, with this text).
-    Commit(String),
+    /// The caret goes to `cursor` (UTF-16 units into it), or to its end.
+    Commit {
+        text: String,
+        cursor: Option<u32>,
+    },
     /// Show `text` as the composition, caret at `cursor` (UTF-16 units).
     SetPreedit {
         text: String,
@@ -86,7 +90,7 @@ pub enum DocOp {
 impl From<Effect> for DocOp {
     fn from(effect: Effect) -> Self {
         match effect {
-            Effect::Commit { text } => DocOp::Commit(text),
+            Effect::Commit { text, cursor } => DocOp::Commit { text, cursor },
             Effect::SetPreedit { text, cursor } => DocOp::SetPreedit { text, cursor },
             Effect::ClearPreedit => DocOp::EndComposition,
             Effect::ShowCandidates(list) => DocOp::ShowCandidates(list),
@@ -104,7 +108,10 @@ impl DocOp {
     /// The engine's effect this operation carries out (for traces).
     pub fn to_effect(&self) -> Effect {
         match self {
-            DocOp::Commit(text) => Effect::Commit { text: text.clone() },
+            DocOp::Commit { text, cursor } => Effect::Commit {
+                text: text.clone(),
+                cursor: *cursor,
+            },
             DocOp::SetPreedit { text, cursor } => Effect::SetPreedit {
                 text: text.clone(),
                 cursor: *cursor,
@@ -776,7 +783,13 @@ mod tests {
                 InputMode::Hiragana,
                 true,
                 false,
-                vec![Effect::Commit { text: "か".into() }, Effect::ClearPreedit],
+                vec![
+                    Effect::Commit {
+                        text: "か".into(),
+                        cursor: None,
+                    },
+                    Effect::ClearPreedit,
+                ],
             ),
         ];
         let (mut f, _log) = frontend(true, false, script);
@@ -796,7 +809,13 @@ mod tests {
         assert!(outcome.taken);
         assert_eq!(
             outcome.ops,
-            [DocOp::Commit("か".into()), DocOp::EndComposition]
+            [
+                DocOp::Commit {
+                    text: "か".into(),
+                    cursor: None
+                },
+                DocOp::EndComposition
+            ]
         );
     }
 

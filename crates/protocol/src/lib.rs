@@ -213,9 +213,12 @@ pub enum InputMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Effect {
-    /// Insert text into the document.
+    /// Insert text into the document, and put the caret at `cursor`
+    /// (UTF-16 code units into `text`), or at its end if `None`.
     Commit {
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<u32>,
     },
     /// Replace the composition. `cursor` counts UTF-16 code units.
     SetPreedit {
@@ -260,6 +263,9 @@ pub struct Registration {
     pub prompt: String,
     pub text: String,
     pub cursor: u32,
+    /// Lines of help to show with it (the types of number conversion).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
 }
 
 /// One page of DDSKK's candidate list: `items[i]` is chosen with
@@ -630,10 +636,23 @@ mod tests {
             r.effects,
             vec![
                 Effect::Commit {
-                    text: "漢字".into()
+                    text: "漢字".into(),
+                    cursor: None,
                 },
                 Effect::ClearPreedit
             ]
+        );
+        let r = decode_response(
+            r#"{"v":1,"id":7,"ok":true,"effects":[{"type":"commit","text":"「」","cursor":1}]}"#
+                .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(
+            r.effects,
+            [Effect::Commit {
+                text: "「」".into(),
+                cursor: Some(1),
+            }]
         );
     }
 
@@ -775,7 +794,7 @@ mod tests {
     #[test]
     fn decodes_registration_effects() {
         let r = decode_response(
-            r#"{"v":1,"id":9,"ok":true,"effects":[{"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3},{"type":"hide_registration"}]}"#
+            r##"{"v":1,"id":9,"ok":true,"effects":[{"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3,"help":"#0\n#1"},{"type":"hide_registration"}]}"##
                 .as_bytes(),
         )
         .unwrap();
@@ -786,6 +805,7 @@ mod tests {
                     prompt: "[辞書登録] ほげ: ".into(),
                     text: "▼漢字".into(),
                     cursor: 3,
+                    help: Some("#0\n#1".into()),
                 }),
                 Effect::HideRegistration
             ]

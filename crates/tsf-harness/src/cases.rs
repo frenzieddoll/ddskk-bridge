@@ -61,10 +61,13 @@ impl Shown {
     }
 
     /// The line `ddskk-cli` prints. `text` is the control's text, which
-    /// may hold the composition at its end (TSF-aware controls do).
+    /// may hold the composition (TSF-aware controls do), usually at its end.
     pub fn describe(&self, text: &str) -> String {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
-        let document = text.strip_suffix(self.preedit.as_str()).unwrap_or(&text);
+        let document = match text.rfind(self.preedit.as_str()) {
+            Some(at) => text[..at].to_owned() + &text[at + self.preedit.len()..],
+            None => text,
+        };
         let mut out = format!("document: {document:?}  preedit: {:?}", self.preedit);
         if let Some(r) = &self.registration {
             out += &format!("  registration: {r}");
@@ -109,8 +112,14 @@ mod tests {
         );
         // A control that does not hold the composition.
         assert_eq!(shown.describe("ok"), "document: \"ok\"  preedit: \"▼漢字\"");
+        // Between parens.
+        assert_eq!(
+            shown.describe("「▼漢字」"),
+            "document: \"「」\"  preedit: \"▼漢字\""
+        );
         shown.apply(&Effect::Commit {
             text: "漢字".into(),
+            cursor: None,
         });
         assert!(shown.is_empty());
     }

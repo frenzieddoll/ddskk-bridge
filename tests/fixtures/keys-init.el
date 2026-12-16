@@ -18,3 +18,9 @@
 
 ;; 注釈（▼の下に、少したってから出る）。
 (setq skk-show-annotation t skk-annotation-delay 0.1)
+
+;; 閉じ括弧を自動で入れ、カーソルを括弧の間に置く。
+(setq skk-auto-insert-paren t)
+
+;; 2 つのキーの同時打鍵で変換を始める。
+(setq skk-sticky-key '(?f ?j) skk-sticky-double-interval 1)

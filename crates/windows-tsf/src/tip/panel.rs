@@ -225,6 +225,23 @@ fn utf16(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
+/// `#1 全角数字               e.g. １２`: a line of DDSKK's help on number
+/// types. The columns, made with spaces, do not line up in this font.
+fn help_line(line: &str) -> Line {
+    let (key, text) = line.split_once(' ').unwrap_or(("", line));
+    let columns: Vec<&str> = text
+        .split("  ")
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .collect();
+    Line {
+        key: utf16(&format!("{key} ")),
+        text: utf16(&columns.join("  ")),
+        aligned: true,
+        caret: None,
+    }
+}
+
 fn lines(
     registration: Option<&Registration>,
     list: Option<&CandidateList>,
@@ -239,6 +256,10 @@ fn lines(
             text,
             aligned: false,
         });
+        // The list needs the room more.
+        if let Some(help) = r.help.as_ref().filter(|_| list.is_none()) {
+            lines.extend(help.lines().map(help_line));
+        }
     }
     if let Some(list) = list {
         lines.extend(list.keys.iter().zip(&list.items).map(|(key, item)| Line {
@@ -764,7 +785,8 @@ mod tests {
         let registration = Registration {
             prompt: "[辞書登録] ほげ: ".into(),
             text: "▼漢字".into(),
-            cursor: 9, // past the end: clamped
+            cursor: 9,                    // past the end: clamped
+            help: Some("#1 全角".into()), // not with a list
         };
         let list = CandidateList {
             keys: vec!["A".into()],
@@ -780,6 +802,24 @@ mod tests {
         assert_eq!(lines[0].caret, Some(3));
         assert!(!lines[0].aligned);
         assert_eq!(String::from_utf16_lossy(&lines[1].text), "寛治");
+    }
+
+    #[test]
+    fn help_is_below_the_registration() {
+        let registration = Registration {
+            prompt: "[辞書登録] #かい: ".into(),
+            text: String::new(),
+            cursor: 0,
+            help: Some("#1 全角数字               e.g. １２\n#4 数値再変換".into()),
+        };
+        let lines = lines(Some(&registration), None, None);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(String::from_utf16_lossy(&lines[1].key), "#1 ");
+        assert_eq!(
+            String::from_utf16_lossy(&lines[1].text),
+            "全角数字  e.g. １２"
+        );
+        assert_eq!(String::from_utf16_lossy(&lines[2].text), "数値再変換");
     }
 
     #[test]
@@ -840,6 +880,7 @@ mod tests {
             prompt: "[辞書登録] ほげ: ".into(),
             text: String::new(),
             cursor: 0,
+            help: None,
         };
         show_registration(&registration, None).unwrap();
         hide_candidates().unwrap();
