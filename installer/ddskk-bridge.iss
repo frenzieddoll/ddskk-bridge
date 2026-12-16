@@ -44,6 +44,7 @@ OutputBaseFilename=ddskk-bridge-{#AppVersion}-setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\assets\icon.ico
 UninstallDisplayName=DDSKK Bridge
 UninstallDisplayIcon={app}\ddskk-bridge-server.exe
 ; Applications keep using the renamed DLLs until they restart; that is
