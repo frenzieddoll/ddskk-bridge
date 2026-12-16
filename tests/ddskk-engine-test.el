@@ -467,7 +467,8 @@ after all commits and pass-through keys."
 
 (ert-deftest ddskk-engine-registration ()
   ;; 候補（skk-search-katakana によるホゲ）を使い切ると辞書登録。登録欄では
-  ;; 普通に変換でき、RET で未確定を確定して登録する。登録した語で確定する。
+  ;; 普通に変換でき、RET で登録する。登録した語で確定する。テストの設定は
+  ;; `skk-egg-like-newline' が t なので、変換中の RET は確定だけ（DDSKK と同じ）。
   (let ((c (ddskk-engine-test--fresh-context)))
     (let ((last (cadr (ddskk-engine-test--run "C-j Hoge SPC SPC" c))))
       (should (equal (ddskk-engine-test--registration last)
@@ -479,6 +480,10 @@ after all commits and pass-through keys."
       (should (equal (ddskk-engine-test--registration last)
                      '("[辞書登録] ほげ: " "▼漢字" 3))))
     (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "RET" c)))
+      (should (equal text ""))
+      (should (equal (ddskk-engine-test--registration last)
+                     '("[辞書登録] ほげ: " "漢字" 2))))
+    (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "RET" c)))
       (should (equal text "漢字"))
       (should (null (plist-get last :registration)))
       (should (plist-get last :hide-registration))
@@ -489,8 +494,38 @@ after all commits and pass-through keys."
 
 (ert-deftest ddskk-engine-registration-ret-commits-romaji-conversion ()
   ;; ▽ のまま RET でも、その読みで登録する（ミニバッファの DDSKK と同じ）。
-  (pcase-let ((`(,text ,_ ,_) (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga RET")))
-    (should (equal text "ふが"))))
+  (let ((skk-egg-like-newline nil))
+    (should (equal (car (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga RET")) "ふが"))
+    (should (equal (car (ddskk-engine-test--run "C-j Hoge SPC SPC Kanji SPC RET")) "漢字")))
+  ;; ローマ字の途中だけなら、`skk-egg-like-newline' でも登録を終える。
+  (should (equal (car (ddskk-engine-test--run "C-j Hoge SPC SPC kan RET")) "かん")))
+
+(ert-deftest ddskk-engine-before-is-forgotten ()
+  ;; 直前の「お」を見る長音は、アプリがキーを受け取った後や、フォーカスが
+  ;; 移った後には使わない。
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (should (equal (car (ddskk-engine-test--run "C-j ohta" c)) "おおた"))
+    (dolist (forget (list (lambda () (ddskk-engine-key c ?h t))
+                          (lambda ()
+                            (ddskk-engine-focus c nil)
+                            (ddskk-engine-focus c t)
+                            (ddskk-engine-key c ?h))))
+      (ddskk-engine-test--run "o" c)
+      (funcall forget)
+      (should (equal (car (ddskk-engine-test--run "ta" c)) "た")))))
+
+(ert-deftest ddskk-engine-okurigana-question ()
+  ;; 登録の終わりに DDSKK が 1 キーで尋ねる。ほかのキーは無視する。
+  (let ((skk-check-okurigana-on-touroku 'ask)
+        (c (ddskk-engine-test--fresh-context)))
+    (let ((last (cadr (ddskk-engine-test--run "C-j TobidaSu tobidasu RET z" c))))
+      (should (string-suffix-p "(y or n) " (car (ddskk-engine-test--registration last)))))
+    ;; C-g は登録をやめる。
+    (should (equal (plist-get (cadr (ddskk-engine-test--run "C-g" c)) :preedit) "▽とびだす"))
+    (should (null ddskk-engine--registrations))
+    (ddskk-engine-test--run "C-g" c)
+    (should (equal (car (ddskk-engine-test--run "TobidaSu C-l tobi C-j dasu RET n" c))
+                   "tobiだすす"))))
 
 (ert-deftest ddskk-engine-registration-quit ()
   ;; 何も入力せずに C-g で、登録に入る前の候補（▼ホゲ）に戻る。
@@ -511,7 +546,7 @@ after all commits and pass-through keys."
                          (cadr (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga SPC SPC" c))))
                    "[[辞書登録]] ふが: "))
     (should (equal (ddskk-engine-test--registration
-                    (cadr (ddskk-engine-test--run "Kanji SPC RET" c)))
+                    (cadr (ddskk-engine-test--run "Kanji SPC RET RET" c)))
                    '("[辞書登録] ほげ: " "漢字" 2)))
     (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "RET" c)))
       (should (equal text "漢字"))
@@ -564,7 +599,7 @@ after all commits and pass-through keys."
     (ddskk-engine-test--run "C-j Hoge SPC SPC" a)
     (ddskk-engine-close b)
     (should ddskk-engine--registrations)
-    (pcase-let ((`(,text ,_ ,_) (ddskk-engine-test--run "Kanji SPC RET" a)))
+    (pcase-let ((`(,text ,_ ,_) (ddskk-engine-test--run "Kanji SPC RET RET" a)))
       (should (equal text "漢字")))))
 
 (ert-deftest ddskk-engine-motion-in-reading ()
@@ -671,7 +706,7 @@ after all commits and pass-through keys."
     (should (equal (ddskk-engine-test--registration
                     (cadr (ddskk-engine-test--run "C-v" c)))
                    (list "[辞書登録] ほげ: " "▽か貼る" 4)))
-    (should (equal (car (ddskk-engine-test--run "RET" c)) "か貼る"))))
+    (should (equal (car (ddskk-engine-test--run "RET RET" c)) "か貼る"))))
 
 (ert-deftest ddskk-engine-question-field-editing ()
   (let ((c (ddskk-engine-test--fresh-context)))

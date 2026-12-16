@@ -37,6 +37,10 @@ pub enum RequestBody {
         context: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         generation: Option<u64>,
+        /// The application got a key since the last one sent: the cursor
+        /// may no longer be after the last committed text.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        after_app_key: bool,
         key: KeyEvent,
     },
     Focus {
@@ -579,12 +583,13 @@ mod tests {
             RequestBody::Key {
                 context: "c1".into(),
                 generation: Some(1),
+                after_app_key: true,
                 key: KeyEvent::ctrl('J'),
             },
         );
         assert_eq!(
             line,
-            r#"{"v":1,"id":42,"op":"key","context":"c1","generation":1,"key":{"symbol":"j","modifiers":["ctrl"]}}"#
+            r#"{"v":1,"id":42,"op":"key","context":"c1","generation":1,"after_app_key":true,"key":{"symbol":"j","modifiers":["ctrl"]}}"#
                 .to_owned()
                 + "\n"
         );
@@ -601,6 +606,7 @@ mod tests {
             RequestBody::Key {
                 context: "c".into(),
                 generation: None,
+                after_app_key: false,
                 key: KeyEvent::text('K'),
             },
         );
