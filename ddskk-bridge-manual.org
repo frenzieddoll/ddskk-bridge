@@ -1,0 +1,319 @@
+#+TITLE: DDSKK Bridge の設定マニュアル
+#+LANGUAGE: ja
+
+DDSKK Bridge にだけある変数・関数・face・keymap・コマンドの説明。インストールと最初の設定は
+[[file:README.org][README]] を、DDSKK の変数（ =skk-= で始まるもの）は [[https://ddskk.readthedocs.io/ja/latest/][DDSKK のマニュアル]] を参照。
+DDSKK の機能のうち IME で使えるもの・使えないものは [[file:ddskk-features.org][ddskk-features.org]] にある。
+
+* 一覧
+init.el で使うもの。くわしくは、下の同じ名前の見出しか、「受け取るキー」「そのほかの変数」にある。
+| 名前 | 種類 | 既定値 | 何をするか |
+|------+------+--------+------------|
+| =ddskk-bridge-latin-mode-map= | keymap | C-j、C-l | ASCII 入力で IME が受け取るキー |
+| =ddskk-bridge-j-mode-map= | keymap | C-j、C-l | 日本語入力で、未確定がないときに受け取るキー |
+| =ddskk-bridge-henkan-map= | keymap | ESC | 変換中（▽・▼）だけのキー |
+| =ddskk-bridge-hiragana-set= | 命令 | | 日本語入力に入る・確定する |
+| =ddskk-bridge-add-jisyo= | 関数 | | 辞書を足す |
+| =ddskk-bridge-panel-font= | 変数 | nil | 候補一覧・辞書登録のフォント |
+| =ddskk-bridge-panel-font-percent= | 変数 | nil（150） | 同じく、文字の大きさ |
+| =ddskk-bridge-panel= | face | Windows の色 | 同じく、文字と背景の色 |
+| =ddskk-bridge-panel-key= | face | Windows の色 | 選択キーと、登録の見出しの色 |
+| =ddskk-bridge-message-timeout= | 変数 | 5 | メッセージを出しておく秒数 |
+| =ddskk-bridge-mode-labels= | 変数 | nil | タスクバーの表示文字 |
+| =ddskk-bridge-disabled-applications= | 変数 | Emacs だけ | IME を使わないアプリ |
+| =ddskk-server-jisyo-save-delay= | 変数 | 3 | 個人辞書を保存するまでの秒数 |
+| =ddskk-bridge-root= | 定数 | | インストール先のフォルダー |
+
+名前に =--= が入るもの（ =ddskk-bridge--config-error= など）と、ここにないものは内部用で、予告なく変わる。
+
+* 設定ファイル
+** 場所と読み込み
+| ファイル・フォルダー | 中身 |
+|----------------------+------|
+| =~/.ddskk-bridge/user/init.el= | 個人の設定。拡張子のない =init= でも読む（両方あれば =init.el= ） |
+| =~/.ddskk-bridge/user/jisyo= | 個人辞書 |
+| =~/.ddskk-bridge/user/study= | 文脈の学習（ =skk-study= を使うときだけ） |
+| =~/.ddskk-bridge/jisyo/= | 自分で用意した辞書を置く所 |
+| =C:\Program Files\ddskk-bridge\dict\= | インストーラーで選んだ辞書 |
+| =%LOCALAPPDATA%\ddskk-bridge\emacs.log= | 常駐 Emacs の出力。ひとつ前の Emacs のものは =emacs.log.old= |
+=~= は =%USERPROFILE%= （ふつうは =C:\Users\ユーザー名= ）。
+
+init.el は、DDSKK が =skk-init-file= として読む。読むのは Emacs の起動につき 1 回なので、書き換えたら
+タスクバーの入力モード（あ / ア / A）を右クリックし、「Emacs を再起動」を選ぶ。
+
+初めて使うとき（init.el も個人辞書もないとき）は、インストーラーで選んだ追加の辞書を使う init.el が自動でできる。
+すでに init.el があれば、上書きインストールでも書き換えない。
+
+** 書き間違えたとき
+日本語入力は使い続けられる。何が起きたかは、Emacs の起動後にメッセージで知らせる（ログにも残る）。
+| 間違い | 動き |
+|--------+------|
+| 読み込みの途中でエラーになる（括弧が閉じていない、知らない関数など） | エラーの手前までの設定で動く。ファイルと行番号を知らせる |
+| 値がおかしくて DDSKK が起動できない | 個人の設定をすべて使わずに動く |
+| Bridge の変数の値が使えない | その変数（リストなら、その項目）だけを無視する |
+
+** 通常の Emacs の設定を流用するとき
+=skk-= で始まる変数の設定は、ほとんどそのまま書ける。次のものは書かない（または書き換える）。
+| 通常の Emacs の設定 | ここでは |
+|---------------------+----------|
+| =leaf= ・ =use-package= で囲んだもの | どちらも同梱していない。中の =setq= などを、そのまま並べて書く |
+| =(global-set-key (kbd "C-x C-j") #'skk-mode)= など、DDSKK を始める設定 | 要らない |
+| =skk-user-directory= | 変えない（上の表の場所で決まっている） |
+| =skk-large-jisyo= | インストーラーで選んだ辞書が入っているので、ふつうは要らない |
+| =skk-extra-jisyo-file-list= | そのまま書けるが、 =ddskk-bridge-add-jisyo= のほうが短い |
+| カーソルの色、モードライン、tooltip、isearch の設定 | 書いても効かない |
+
+** Bridge が変えている既定値
+DDSKK の既定と違うもの。init.el で設定すれば、そちらが優先する。
+| 変数・キー | ここでの値 | 理由 |
+|------------+------------+------|
+| =skk-user-directory= | ="~/.ddskk-bridge/user"= | 通常の Emacs の DDSKK と、個人辞書や設定を分ける（これは変えない） |
+| =skk-jisyo-code= | =utf-8-unix= | Linux の DDSKK と個人辞書をそのまま行き来できる |
+| =skk-large-jisyo= | =dict\= の L・ML・M・S のうち、入っているもの | |
+| =skk-inhibit-ja-dic-search= | =t= | Emacs 付属の辞書は引かない |
+| =skk-server-host= | =nil= | 辞書サーバーは使わない |
+| =skk-keep-record= | =nil= | 統計は記録しない（見る画面がない） |
+| C-j | =ddskk-bridge-hiragana-set= | カタカナモードからは、確定してひらがなモードに戻る |
+| C-l | =skk-latin-mode= | =l= と同じく、ASCII 入力にする |
+
+個人辞書は、DDSKK のように終了時ではなく、更新から 3 秒後に保存する。
+
+* 受け取るキー
+IME がアプリから受け取るキーは、3 つの keymap に Emacs の =keymap-set= ・ =keymap-unset= で割り当てる。
+| keymap | いつ効くか | 既定 |
+|--------+------------+------|
+| =ddskk-bridge-latin-mode-map= | ASCII 入力 | C-j → =ddskk-bridge-hiragana-set= 、C-l → =skk-latin-mode= |
+| =ddskk-bridge-j-mode-map= | 日本語入力で、未確定がないとき | 同上 |
+| =ddskk-bridge-henkan-map= | 変換中（▽・▼） | ESC → =keyboard-quit= （取消） |
+
+- *ASCII 入力*: ここにあるキーだけを受け取る。ほかはすべてアプリに渡る。
+- *日本語入力で、未確定がないとき*: ここにあるキーと、文字・SPC だけを受け取る。 =skk-j-mode-map= に割り当てたキーも、
+  文字でなければ、ここになければアプリに渡る。
+- *変換中*: すべてのキーを受け取る。 =skk-j-mode-map= や =skk-kakutei-key= など DDSKK の設定もそのまま効くので、
+  DDSKK の設定で足りなければここを使う。ここの割り当ては DDSKK のものより優先する。
+  変換・無変換キーだけは、ここに割り当てたときに受け取る。
+
+** 例
+変換キーで日本語入力、無変換キーで ASCII 入力にし、C-j・C-l はアプリに渡す:
+#+begin_src emacs-lisp
+(keymap-set ddskk-bridge-latin-mode-map "<henkan>" #'ddskk-bridge-hiragana-set)
+(keymap-set ddskk-bridge-j-mode-map "<muhenkan>" #'skk-latin-mode)
+(keymap-unset ddskk-bridge-latin-mode-map "C-j" t)
+(keymap-unset ddskk-bridge-latin-mode-map "C-l" t)
+(keymap-unset ddskk-bridge-j-mode-map "C-j" t)
+(keymap-unset ddskk-bridge-j-mode-map "C-l" t)
+#+end_src
+
+Shift+Space で、日本語入力と ASCII 入力を切り替える:
+#+begin_src emacs-lisp
+(keymap-set ddskk-bridge-latin-mode-map "S-SPC" #'ddskk-bridge-hiragana-set)
+(keymap-set ddskk-bridge-j-mode-map "S-SPC" #'skk-latin-mode)
+#+end_src
+
+自分で書いた命令（ =(interactive)= のある関数）を割り当てる:
+#+begin_src emacs-lisp
+(defun my-latin-or-katakana ()
+  "カタカナなら ASCII 入力、ひらがなならカタカナにする。"
+  (interactive)
+  (if skk-katakana (skk-latin-mode nil) (skk-toggle-characters nil)))
+(keymap-set ddskk-bridge-j-mode-map "<f13>" #'my-latin-or-katakana)
+#+end_src
+
+** 使えるキー
+| キー | 書き方 |
+|------+--------|
+| Ctrl・Shift との組み合わせ | ="C-o"= 、 ="C-;"= 、 ="S-SPC"= 、 ="C-S-a"= |
+| ファンクションキー | ="<f1>"= 〜 ="<f24>"= |
+| 変換・無変換 | ="<henkan>"= ・ ="<muhenkan>"= （ ="<convert>"= ・ ="<nonconvert>"= も同じ） |
+| 矢印など | ="<left>"= 、 ="<home>"= 、 ="<prior>"= （PageUp）、 ="<next>"= （PageDown）、 ="<insert>"= 、 ="<delete>"= |
+| ESC | ="<escape>"= |
+
+使えないキーは、起動後のメッセージで知らせて無視する。
+- Alt・Win との組み合わせ
+- =C-x C-j= のような 2 打鍵以上のキー
+- ASCII 入力での文字・SPC・RET・TAB・BS（打てなくなるため）
+
+C-m と RET、C-i と TAB は、Emacs では同じキーなので、片方に割り当てると両方が効く。
+
+** ddskk-bridge-hiragana-set
+- 種類: 命令
+- 未確定があれば確定する。カタカナモードならひらがなモードに移り、ASCII 入力なら日本語入力に入る。
+
+=ddskk-bridge-latin-mode-map= でこの命令（か =skk-kakutei= ）を割り当てたキーは、常駐 Emacs が止まっているときに
+起動する役目も持つ。1 つもなければ日本語入力に入れなくなるので、C-j を使い、そのことを知らせる。
+
+* 画面
+** ddskk-bridge-panel-font
+- 種類: 変数（既定は =nil= ）
+- 候補一覧・辞書登録・メッセージのフォント名。 =nil= なら Windows のメッセージ用フォント（Yu Gothic UI など）。
+#+begin_src emacs-lisp
+(setq ddskk-bridge-panel-font "BIZ UDGothic")
+#+end_src
+名前は、Windows の「設定 → 個人用設定 → フォント」に出るもの。文字列でなければ無視する。
+
+** ddskk-bridge-panel-font-percent
+- 種類: 変数（既定は =nil= 。150 と同じ）
+- 文字の大きさ。Windows のメッセージ用フォント（9 pt）に対する百分率で、50〜400 の整数。画面の拡大率はさらにかかる。
+#+begin_src emacs-lisp
+(setq ddskk-bridge-panel-font-percent 175)
+#+end_src
+
+** ddskk-bridge-panel、ddskk-bridge-panel-key
+- 種類: face（既定では何も指定していない）
+- =ddskk-bridge-panel= は全体の、 =ddskk-bridge-panel-key= は選択キーと登録の見出しの色。
+#+begin_src emacs-lisp
+(set-face-attribute 'ddskk-bridge-panel nil :foreground "gray90" :background "gray15")
+(set-face-attribute 'ddskk-bridge-panel-key nil :foreground "SteelBlue")
+#+end_src
+- 使うのは =:foreground= と =:background= だけ。太字・下線・フォントなどは効かない。
+- 色は Emacs の色名か =#rrggbb= で書く。分からない色名は知らせて、Windows の色を使う。
+- 指定しない色は Windows の標準色になる。Windows のダークモードに合わせた自動の切り替えはしない。
+
+未確定文字列（▽・▼）の見た目は、アプリが決めるので変えられない。
+
+** ddskk-bridge-message-timeout
+- 種類: 変数（既定は =5= ）
+- DDSKK がエコーエリアに出すメッセージ（ =No completions for "かん"= など）を、未確定文字列の下に出しておく秒数。
+  0.1〜3600 の数か、 =nil= （Emacs と同じく、次のキーまで）。
+#+begin_src emacs-lisp
+(setq ddskk-bridge-message-timeout 10)
+#+end_src
+この秒数の前でも、次のキーを押すか別のアプリに移ると消える。候補の注釈には時間の制限はない。
+使えない値なら、知らせて 5 秒にする。
+
+** ddskk-bridge-mode-labels
+- 種類: 変数（既定は =nil= ）
+- タスクバーの表示文字。 =(モード . "1文字")= の並びで、変えたいモードだけを書く。
+#+begin_src emacs-lisp
+(setq ddskk-bridge-mode-labels '((hiragana . "か") (latin . "_")))
+#+end_src
+| モード | 既定の文字 |
+|--------+------------|
+| =latin= | A |
+| =hiragana= | あ |
+| =katakana= | ア |
+| =jisx0208-latin= | Ａ |
+| =abbrev= | a |
+2 文字以上の文字列と、ほかのモードの名前は、知らせて無視する。
+
+* アプリ
+** ddskk-bridge-disabled-applications
+- 種類: 変数（既定は =("\\`emacs.*\\.exe\\'")= ）
+- IME を使わないアプリ。実行ファイル名（フォルダーは除く）に一致する正規表現のリストで、一致したアプリには
+  すべてのキーを渡す。
+#+begin_src emacs-lisp
+(add-to-list 'ddskk-bridge-disabled-applications "mstsc")
+(add-to-list 'ddskk-bridge-disabled-applications "\\`code\\.exe\\'") ; 完全に一致するものだけ
+#+end_src
+- 部分一致で、大文字・小文字は区別しない。 ="code"= と書くと、名前に code を含む別のアプリにも効く。
+- 実行ファイル名は、タスクマネージャーの「詳細」タブで分かる。
+- =setq= で置き換えると、既定の Emacs の項目もなくなる。足すだけなら =add-to-list= を使う。
+- *関数は書けない* （ =recentf-exclude= とは違う）。Emacs が動いていないときにも、Emacs の代わりに
+  ランチャーが判定するため。同じ理由で、後方参照（ =\\1= ）・ =\\s= ・ =\\c= ・ =\\_<= など、
+  Emacs にしかない書き方も使えない。使えない項目と空の文字列は、知らせて無視する。
+- 「Emacs を再起動」の後、数秒たってから、そのアプリの入力欄に入り直すと効く。
+
+* 辞書
+** 引く順番
+1. 個人辞書
+2. ='first= を付けて足した辞書
+3. 基本の辞書（インストーラーで選んだ SKK-JISYO の L・ML・M・S のどれか）
+4. そのほかの足した辞書（書いた順）
+基本の辞書は何も書かなくても使う。追加の辞書は、インストーラーで選んだだけでは使わず、init.el に書いたものを使う。
+
+** ddskk-bridge-add-jisyo
+- 種類: 関数 =(ddskk-bridge-add-jisyo 名前 &optional first)=
+- 辞書を足す。 =first= が =nil= でなければ、基本の辞書より先に引く。
+#+begin_src emacs-lisp
+(ddskk-bridge-add-jisyo "SKK-JISYO.lisp" 'first)    ; 日付・時刻など（きょう、いま、#にちご）
+(ddskk-bridge-add-jisyo "SKK-JISYO.zipcode" 'first) ; 郵便番号（/1000001 と打って SPC）
+(ddskk-bridge-add-jisyo "SKK-JISYO.jinmei")         ; 人名
+#+end_src
+- 名前だけを書くと、 =~/.ddskk-bridge/jisyo= 、インストール先の =dict= の順に探す。フォルダーも付ければ、そのファイルを使う
+  （相対パスは =~/.ddskk-bridge/jisyo= から）。
+- ='first= は、基本の辞書にも同じ見出しがある辞書に付ける（ =きょう= や数字など）。
+- 自分で用意する辞書は SKK の形式で、見出しが整列済みのもの（ =skk-extra-jisyo-file-list= と同じ条件）。
+- 文字コードは 1 行目の =coding:= で決まり、なければ UTF-8 か EUC-JP かを調べる。
+- 見つからない辞書と、SKK の形式でないファイルは、知らせて使わない。
+- =SKK-JISYO.itaiji= で始まる名前の辞書は異体字の辞書とみなし、 =skk-itaiji-jisyo= に入れる。
+- 初めて引くときに読み込む（ ='first= のものは最初の変換のとき、ほかは基本の辞書に候補がなくなったとき）。全部で 1 秒ほど。
+
+DDSKK の =skk-large-jisyo= ・ =skk-extra-jisyo-file-list= ・ =skk-search-prog-list= を直接設定してもよい。
+
+*辞書の候補が S式なら、DDSKK はそれを実行する。* 出所の分からない辞書は使わないこと。
+
+* 個人辞書
+** 文字コード
+個人辞書は UTF-8・改行 LF。改行が CRLF のものや EUC-JP のものは、最初に読むときに直す（元のファイルは
+=jisyo.日付-時刻.bak= に残す）。 =skk-jisyo-code= をほかの文字コードにすると、それに従い、直さない。
+
+動いている間は Emacs のメモリ上の辞書が元になる。ファイルを直接書き換えても上書きされるので、
+ほかの辞書の語を足すときは、次の「取り込む」を使う。
+
+** 取り込む
+ほかで育てた個人辞書（Linux の DDSKK の =~/.emacs.d/skk/jisyo= など）を取り込む方法は 2 つある。
+- メニュー: タスクバーの入力モードを右クリック →「個人辞書を取り込む…」
+- コマンド:
+#+begin_src powershell
+& "C:\Program Files\ddskk-bridge\ddskk-bridge-server.exe" --merge-jisyo D:\jisyo-from-linux
+#+end_src
+
+- 今の見出し・候補の順はそのまま残し、取り込む辞書にしかない候補・見出しを後ろに足す
+  （送りありの =[る/…/]= も送り仮名ごとに同じ）。注釈は今の辞書のものを残す。
+- 取り込む辞書は UTF-8 でも EUC-JP でも、改行が CRLF でもよい。
+- 何か足したときは、取り込む前の個人辞書を =jisyo.日付-時刻.bak= に残す。
+- 結果はメッセージボックスで出る（標準出力をリダイレクトしたときは、そちら）。
+
+** ddskk-bridge-merge-jisyo
+- 種類: 命令 =(ddskk-bridge-merge-jisyo ファイル)=
+- 逆向き、つまり DDSKK Bridge の個人辞書を通常の Emacs の DDSKK に取り込むのに使う。規則は上と同じ。
+  =lisp/ddskk-bridge-jisyo.el= は DDSKK のほかに何も要らないので、通常の Emacs で読み込める。
+#+begin_example
+M-x load-file RET .../ddskk-bridge-jisyo.el RET
+M-x ddskk-bridge-merge-jisyo RET .../.ddskk-bridge/user/jisyo RET
+#+end_example
+
+** 文脈の学習
+init.el に次のように書くと、DDSKK の =skk-study= が使える。既定では使わない。
+#+begin_src emacs-lisp
+(require 'skk-study)
+#+end_src
+直前に確定した語と組にして覚え、次に同じ語の後で変換したとき、そのとき選んだ候補を先に出す（ =雨が= の後は =降る= 、
+=傘を= の後は =振る= など）。覚えた内容は =~/.ddskk-bridge/user/study= に、個人辞書と一緒に保存する
+（確定した語の組がそのまま入る）。壊れて読めないときは =study.日付-時刻.broken= に移し、新しく始める。
+
+* そのほかの変数
+- =ddskk-server-jisyo-save-delay= （既定は =3= ）: 個人辞書を更新してから保存するまでの秒数。続けて更新したときは、まとめて
+  1 回だけ保存する。長くすると、PC が突然止まったときに失う語が増える。ふつうは変えなくてよい。
+- =ddskk-bridge-root=: インストール先のフォルダー（ =C:\Program Files\ddskk-bridge\= ）。読むだけで、変えない。
+#+begin_src emacs-lisp
+(expand-file-name "dict" ddskk-bridge-root) ; 入っている辞書のフォルダー
+#+end_src
+
+* 通信の制限
+常駐 Emacs からの接続は、この PC の中（ =localhost= ・ =127.0.0.1= ・ =::1= ）に限っている。ほかの PC の辞書サーバー
+（skkserv）を =skk-server-host= や環境変数 =SKKSERVER= で指定すると、使えないことを知らせる。許可する設定はない。
+
+この PC の中の辞書サーバーは使える:
+#+begin_src emacs-lisp
+(setq skk-server-host "127.0.0.1"
+      skk-server-portnum 1178)
+#+end_src
+
+* コマンドと環境変数
+** ddskk-bridge-server.exe
+常駐ランチャー。ログオン時に自動で起動する。
+| 引数 | すること |
+|------+----------|
+| なし | 常駐する |
+| =--merge-jisyo ファイル= | 個人辞書に取り込む（上の「取り込む」） |
+| =--foreground= | 最初のキーを待たずに、すぐ Emacs を起動する（開発・テスト用） |
+
+** 環境変数
+すべて開発・テスト用で、ふつうは設定しない。
+| 名前 | 中身 |
+|------+------|
+| =DDSKK_BRIDGE_TRACE= | DLL が受け取ったキーと時刻を書くファイル。アプリの環境変数に設定したときだけ書く。未確定文字列・確定した文字も入る |
+| =DDSKK_BRIDGE_EMACS= | 使う emacs.exe |
+| =DDSKK_BRIDGE_LISP= | 使う =lisp= フォルダー |
+| =DDSKK_BRIDGE_PIPE= | 使う名前付きパイプ |
