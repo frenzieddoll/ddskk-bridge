@@ -1,5 +1,5 @@
-# Build and test on every push and pull request; on a tag v*, also build
-# the installer and attach it to a GitHub release.
+# Build and test on every push to main or develop and on pull requests; on a tag v*, also build
+# the installer and attach it to a GitHub release, with the sources of the bundled Emacs.
 #
 # The TSF end-to-end tests (tests\run-tsf-test.ps1) are not run here:
 # they install the IME and type into a window, which needs a desktop
@@ -8,7 +8,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     tags: ['v*']
   pull_request:
 
@@ -67,8 +67,8 @@ jobs:
           key: package-cache-${{ hashFiles('installer/build-package.ps1') }}
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
-      - name: Build the installer
-        run: powershell -ExecutionPolicy Bypass -File installer\build-package.ps1
+      - name: Build the installer and collect the sources
+        run: powershell -ExecutionPolicy Bypass -File installer\build-package.ps1 -Sources
       - name: Check the version
         shell: pwsh
         run: |
@@ -76,10 +76,21 @@ jobs:
           if ($setup.Name -ne "ddskk-bridge-$('${{ github.ref_name }}'.TrimStart('v'))-setup.exe") {
             throw "The tag ${{ github.ref_name }} does not match $($setup.Name) (workspace version in Cargo.toml)"
           }
+          if (-not (Test-Path 'release-notes\${{ github.ref_name }}.md')) {
+            throw 'release-notes\${{ github.ref_name }}.md is missing'
+          }
       - name: Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create '${{ github.ref_name }}' (Get-ChildItem target\package\ddskk-bridge-*-setup.exe).FullName `
-            --title 'ddskk-bridge ${{ github.ref_name }}' --notes-file target\package\stage\licenses\SOURCES.txt --draft
+          # GPLv3 section 6d: the sources of the bundled Emacs go next to setup.exe.
+          $sources = (Get-ChildItem target\package\sources -File).FullName
+          if ($sources.Count -ne 3) { throw "Expected 3 source archives, found $($sources.Count)" }
+          # The release notes, then what is bundled and where its sources are.
+          $notes = (Get-Content 'release-notes\${{ github.ref_name }}.md' -Raw -Encoding utf8) +
+            "`n## 同梱物`n`n``````text`n" +
+            (Get-Content target\package\stage\licenses\SOURCES.txt -Raw) + "`n```````n"
+          Set-Content target\package\notes.md $notes -Encoding utf8
+          gh release create '${{ github.ref_name }}' (Get-ChildItem target\package\ddskk-bridge-*-setup.exe).FullName $sources `
+            --title 'ddskk-bridge ${{ github.ref_name }}' --notes-file target\package\notes.md --draft

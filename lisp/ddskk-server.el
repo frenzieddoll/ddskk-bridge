@@ -26,6 +26,8 @@
 
 (require 'cl-lib)
 (require 'ddskk-engine)
+(require 'ddskk-bridge-frontend)
+(require 'ddskk-bridge-study)
 
 (defconst ddskk-server-protocol-version 1)
 
@@ -113,10 +115,11 @@ For `emacs --batch'.  Prints the port to standard error."
 (defvar ddskk-server--save-timer nil)
 
 (defun ddskk-server--save-jisyo ()
-  "Save DDSKK's personal dictionary, also under --batch."
+  "Save DDSKK's personal dictionary and skk-study's data, also under --batch."
   (setq ddskk-server--save-timer nil)
   (when (file-exists-p (skk-jisyo))
-    (funcall skk-save-jisyo-function 'quiet)))
+    (ddskk-bridge-jisyo--save))
+  (ddskk-bridge-study-save))
 
 (defun ddskk-server--schedule-save (&rest _)
   "Save the personal dictionary soon, once for a burst of updates."
@@ -133,6 +136,7 @@ For `emacs --batch'.  Prints the port to standard error."
 ;; launcher の名前付きパイプ経由のクライアント（AppContainer のアプリを含む）は
 ;; トークンを知らないので、任意のファイルを個人辞書へ読み込ませることはできない。
 
+(declare-function ddskk-bridge-jisyo--save "ddskk-bridge-jisyo")
 (declare-function ddskk-bridge-merge-jisyo "ddskk-bridge-jisyo")
 
 (defun ddskk-server--ensure-ddskk ()
@@ -160,6 +164,28 @@ For `emacs --batch'.  Prints the port to standard error."
                           (candidates . ,(plist-get result :candidates))
                           (backup . ,(or (plist-get result :backup) :null)))))))
         (error (ddskk-server--error-reply id "merge_failed" (error-message-string err))))))))
+
+;;;; Errors in the personal settings
+;;
+;; ランチャーが Emacs を起動した後に config で尋ね、間違いがあれば利用者に
+;; 見せる（常駐 Emacs には画面がない）。個人設定は DDSKK の起動で読まれる
+;; ので、まだなら起動する。内容に利用者のファイルのパスを含むので、
+;; merge_jisyo と同じくトークンを要る。
+
+(defvar ddskk-bridge-config-errors)     ; ddskk-bridge-init.el
+
+(defun ddskk-server--config (id req)
+  "Handle a config request REQ with ID."
+  (if (not (and (stringp (alist-get 'token req))
+                (string= (alist-get 'token req) ddskk-server--token)))
+      (ddskk-server--error-reply id "unauthorized" "config needs the token")
+    (ddskk-server--ensure-ddskk)
+    `((v . ,ddskk-server-protocol-version) (id . ,id) (ok . t)
+      (config . ((errors . ,(vconcat (bound-and-true-p ddskk-bridge-config-errors)))
+                 ;; launcher が保存し、Emacs が動いていないときも使う。
+                 ,@(when-let* ((frontend (ddskk-server--frontend-settings)))
+                     `((frontend . ,frontend)))
+                 (disabled_applications . ,(vconcat ddskk-bridge-disabled-patterns)))))))
 
 ;;;; Version and shutdown
 ;;
@@ -241,7 +267,22 @@ In percent of Windows's message font (9 pt at 100% scaling), from 50 to
               (not (string-empty-p ddskk-bridge-panel-font)))
      `((panel_font . ,ddskk-bridge-panel-font)))
    (when (natnump ddskk-bridge-panel-font-percent)
-     `((panel_font_percent . ,ddskk-bridge-panel-font-percent)))))
+     `((panel_font_percent . ,ddskk-bridge-panel-font-percent)))
+   ddskk-bridge-frontend-values
+   (when ddskk-bridge-keys-taken
+     `((keys . ,(ddskk-server--taken-keys))))))
+
+(defun ddskk-server--taken-keys ()
+  "Return `ddskk-bridge-keys-taken' in the form of the protocol."
+  (mapcar (pcase-lambda (`(,state . ,keys))
+            (cons state
+                  (vconcat
+                   (mapcar (pcase-lambda (`(,symbol . ,modifiers))
+                             `((symbol . ,symbol)
+                               ,@(and modifiers
+                                      `((modifiers . ,(vconcat modifiers))))))
+                           keys))))
+          ddskk-bridge-keys-taken))
 
 ;;;; Connections
 
@@ -414,6 +455,13 @@ In percent of Windows's message font (9 pt at 100% scaling), from 50 to
       (mode . ,(symbol-name (plist-get result :mode)))
       (composing . ,(if (plist-get result :composing) t :false))
       (effects . ,(vconcat (nreverse effects)))
+      ;; effects に入れないのは、更新前の DLL を読み込んだままのアプリのため:
+      ;; 知らない effect があると応答全体が読めないが、知らない項目は無視する。
+      ,@(when (plist-get result :message)
+          `((message . ,(plist-get result :message))))
+      ,@(when-let* ((annotation (plist-get result :annotation)))
+          `((annotation . ((text . ,(car annotation))
+                           (delay_ms . ,(cdr annotation))))))
       ,@(when (plist-get result :error)
           `((warning . ,(symbol-name (plist-get result :error))))))))
 
@@ -428,21 +476,7 @@ the engine still sees it, to commit before the application gets it."
      ((and (stringp text) (= (length text) 1) (null mods))
       (aref text 0))
      ((stringp symbol)
-      (let ((base (pcase symbol
-                    ("return" ?\r) ("backspace" ?\d) ("space" ?\s)
-                    ("tab" ?\t) ("escape" 'escape)
-                    ("left" 'left) ("right" 'right) ("home" 'home)
-                    ("end" 'end) ("delete" 'delete)
-                    ((pred (lambda (s) (= (length s) 1))) (aref symbol 0))))
-            (emods (delq nil (mapcar (lambda (m) (pcase m
-                                                   ("ctrl" 'control)
-                                                   ("shift" 'shift)
-                                                   ("alt" 'meta)))
-                                     mods))))
-        (when base
-          (if emods
-              (event-convert-list (append emods (list base)))
-            base)))))))
+      (ddskk-bridge-keys-event symbol mods)))))
 
 (defun ddskk-server--dispatch (conn id op req)
   "Run OP of REQ for CONN and return the reply."
@@ -454,6 +488,7 @@ the engine still sees it, to commit before the application gets it."
       ("merge_jisyo" (ddskk-server--merge-jisyo id req))
       ("stats" (ddskk-server--stats id req))
       ("shutdown" (ddskk-server--shutdown id req))
+      ("config" (ddskk-server--config id req))
       ((guard (not (stringp context)))
        (ddskk-server--error-reply id "bad_request" "Missing context"))
       ("open"

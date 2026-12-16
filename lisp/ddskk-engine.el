@@ -18,8 +18,9 @@
 ;; `skk-prefix'（オーバーレイ表示）にある。各キーの処理後に確定済み部分を
 ;; 取り出してバッファから削除する。
 ;;
-;; 候補一覧（`read-event'）や辞書登録（ミニバッファ）などの対話には
-;; まだ対応しない。対話に入ったら取消し、`interaction-unsupported' を返す。
+;; DDSKK がキーを待つ対話のうち、候補一覧（`read-event'）、辞書登録
+;; （ミニバッファ）、確認（`yes-or-no-p'）は、待つ部分をエンジンが引き継ぐ。
+;; ほかの対話に入ったら取消し、`interaction-unsupported' を返す。
 ;;
 ;; 入力モードは全体で 1 つ（`ddskk-engine-mode'）。フォーカスを得た
 ;; コンテキストに適用し、フォーカスを失ったコンテキストの未確定は取消す。
@@ -29,15 +30,11 @@
 (require 'skk)
 (require 'cl-lib)
 (require 'seq)
+(require 'ddskk-bridge-keys)
 
 (defvar ddskk-engine-mode 'latin
   "Current input mode shared by all contexts.
 One of `latin', `hiragana', `katakana', `jisx0208-latin' or `abbrev'.")
-
-(defvar ddskk-engine-latin-keys (list ?\C-j ?\C-l)
-  "Keys passed to DDSKK in latin mode when nothing is being composed.
-C-l changes nothing there, but the IME's own keys never reach the
-application.  All other keys go to the application.")
 
 (defvar ddskk-engine-composing-commands
   '(newline newline-and-indent keyboard-quit self-insert-command
@@ -62,6 +59,246 @@ DDSKK advises or remaps these to commit or cancel the conversion.")
 
 (define-error 'ddskk-engine-register
               "DDSKK started a dictionary registration")
+
+;;;; Candidate list, registration and question levels: what is going on
+;;
+;; 使い方は、それぞれの節（Candidate list、Dictionary registration）にある。
+
+(defvar-local ddskk-engine--list nil
+  "The candidate list being shown: (BASE . PAGE), or nil.
+BASE is the index in `skk-henkan-list' of the first listed candidate.")
+
+(defvar ddskk-engine--registrations nil
+  "Registration and question levels, innermost first.
+Each is a plist: :buffer where the answer is typed, :requester the
+buffer whose command asked for it, and either :key, the reading being
+registered (with :forced if candidates were left), or :question, the
+prompt of DDSKK's `yes-or-no-p' with :event, the key whose command
+asked it.")
+
+(defvar ddskk-engine--in-registration nil
+  "Non-nil while DDSKK's `skk-henkan-in-minibuff' runs.")
+
+(defvar ddskk-engine--registered-word nil
+  "The word to return from DDSKK's registration minibuffer, or nil.")
+
+(defvar ddskk-engine--registration-counter 0
+  "Number of the last registration or question buffer.")
+
+(defvar ddskk-engine--answer nil
+  "`yes' or `no': the answer to give DDSKK's `yes-or-no-p', or nil.")
+
+(defvar ddskk-engine--key-event nil
+  "The key being executed by the engine, or nil.")
+
+(defmacro ddskk-engine--in-buffer (buffer &rest body)
+  "Run BODY in BUFFER shown in the selected window.
+`execute-kbd-macro' runs commands in the selected window's buffer."
+  (declare (indent 1))
+  (let ((buf (make-symbol "buf")))
+    `(let ((,buf ,buffer))
+       (unless (eq (window-buffer (selected-window)) ,buf)
+         (set-window-buffer (selected-window) ,buf))
+       (with-current-buffer ,buf
+         ,@body))))
+
+;;;; Running a key
+;;
+;; `execute-kbd-macro' は呼ぶたびに新しいコマンドループを始めるので、直前の
+;; コマンド（`last-command'）が伝わらない。DDSKK は補完を続けるか（TAB・. ・,）を
+;; これで決めるので、前のキーのコマンドをバッファごとに覚えておき、渡す。
+;; 未確定がないときは渡さない: DDSKK は確定の直後のキーで確定した文字を
+;; 書き換えることがある（`skk-undo-kakutei'）が、その文字はもうバッファにない。
+
+(defvar-local ddskk-engine--last-command nil
+  "The command the last key ran in this buffer, or nil.")
+
+(defvar ddskk-engine--pending-last-command nil
+  "The value to give `last-command' before the next command.")
+
+(defun ddskk-engine--set-last-command ()
+  "Give `last-command' its value of the key before, once."
+  (when ddskk-engine--pending-last-command
+    (setq last-command ddskk-engine--pending-last-command
+          ddskk-engine--pending-last-command nil)))
+
+(defun ddskk-engine--execute (event)
+  "Run the command of EVENT in the current buffer, as the next key typed."
+  (let ((buffer (current-buffer))
+        (ddskk-engine--pending-last-command
+         (and (not (ddskk-engine--idle-p)) ddskk-engine--last-command)))
+    ;; 途中で抜けたとき（候補一覧・辞書登録に入るなど）は引き継がない。
+    (setq ddskk-engine--last-command nil)
+    (add-hook 'pre-command-hook #'ddskk-engine--set-last-command -100 t)
+    (execute-kbd-macro (vector event))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (setq ddskk-engine--last-command last-command)))))
+
+;;;; Messages
+;;
+;; DDSKK の案内とエラーはエコーエリアに出る。1 キーの間に最後に出たものを、
+;; 文を変えずに結果に入れ、IME の画面に出す。キーへの返事ではないもの（辞書の
+;; 読み込みの経過、Emacs の警告）は除く。
+
+(defvar ddskk-engine--message nil
+  "The last message of the key being run, or nil.")
+
+(defvar ddskk-engine--catch-messages nil
+  "Non-nil while messages are meant for the user of the IME.")
+
+(defun ddskk-engine--one-line (text)
+  "Return TEXT as one line of a limited length, or nil if it is empty."
+  (unless (string-empty-p text)
+    (truncate-string-to-width
+     (replace-regexp-in-string "[\n\t ]+" " " (substring-no-properties text))
+     200 nil nil "…")))
+
+(defun ddskk-engine--set-message (text)
+  "Make TEXT the message of the key being run; nil or \"\" clears it."
+  (setq ddskk-engine--message
+        (and text (ddskk-engine--one-line text))))
+
+(defun ddskk-engine--catch-message (text)
+  "Note TEXT, the value of `message', and return it."
+  (when ddskk-engine--catch-messages
+    (ddskk-engine--set-message text))
+  text)
+
+(advice-add 'message :filter-return #'ddskk-engine--catch-message)
+
+(defun ddskk-engine--without-messages (orig &rest args)
+  "Call ORIG with ARGS, ignoring its messages."
+  (let ((ddskk-engine--catch-messages nil))
+    (apply orig args)))
+
+(dolist (f '(skk-get-jisyo-buffer display-warning))
+  (advice-add f :around #'ddskk-engine--without-messages))
+
+(defun ddskk-engine--unavailable-message ()
+  "Return the message for a command that needs a minibuffer.
+DDSKK has none for it.  In the language DDSKK uses."
+  (if skk-japanese-message-and-error
+      "この操作は IME では使えません"
+    "Not available in the IME"))
+
+(defun ddskk-engine--not-while-running (orig &rest args)
+  "Do nothing inside the engine; call ORIG with ARGS otherwise."
+  (unless ddskk-engine--running
+    (apply orig args)))
+
+;; `skk-verbose' の案内は、キー入力を待ってから出る。1 キーずつ返すエンジン
+;; では、キーのたびに IME が止まってしまう。
+(advice-add 'skk-henkan-on-message :around #'ddskk-engine--not-while-running)
+
+;;;; Annotations
+;;
+;; DDSKK の skk-annotation.el は、キー入力を待ちながら注釈を表示する。1 キー
+;; ずつ返すエンジンでは使えない（対話とみなされ、変換が取消される）ので、
+;; 読み込まずに、同じ変数に従って注釈を結果に入れる。表示までの時間を待つのは
+;; IME の側。読み込まないのは、同梱の Emacs にない compile.el が要るためでもある。
+
+(defvar-local ddskk-engine--pair nil
+  "The last candidate put in the buffer: (WORD . NOTE).")
+
+(defvar-local ddskk-engine--annotation-start nil
+  "When the wait for the annotation began, or nil after it was over.
+DDSKK waits `skk-annotation-delay' until a candidate stays that long,
+and no more for the next candidates of the same conversion.")
+
+(defun ddskk-engine--note-candidate (pair)
+  "Remember PAIR, the value of `skk-insert-new-word', and return it."
+  (when ddskk-engine--running
+    (setq ddskk-engine--pair pair))
+  pair)
+
+(advice-add 'skk-insert-new-word :filter-return #'ddskk-engine--note-candidate)
+
+(defun ddskk-engine--show-annotation-p (where)
+  "Return non-nil to show annotations in WHERE.
+WHERE is `list', `minibuf' (a registration) or nil (elsewhere).  See
+`skk-show-annotation'."
+  (and skk-show-annotation
+       (not (and (eq (car-safe skk-show-annotation) 'not)
+                 (memq where (cdr skk-show-annotation))))))
+
+(defun ddskk-engine--note-text (note)
+  "Return NOTE of a candidate as text: without its `*', and evaluated."
+  (condition-case nil
+      (let ((ddskk-engine--running t))
+        (substring-no-properties
+         (skk-eval-string (if (string-prefix-p "*" note) (substring note 1) note))))
+    ((error quit) note)))
+
+(defun ddskk-engine--annotation-text (registration)
+  "Return the annotation of the candidate in the current buffer, or nil.
+REGISTRATION is non-nil if the buffer is that of a registration."
+  (when-let* (((eq skk-henkan-mode 'active))
+              ((not ddskk-engine--list))
+              (note (cdr-safe ddskk-engine--pair))
+              ((stringp note))
+              ((ddskk-engine--show-annotation-p (and registration 'minibuf)))
+              ((or (not skk-annotation-function)
+                   (ignore-errors (funcall skk-annotation-function note)))))
+    (ddskk-engine--one-line (ddskk-engine--note-text note))))
+
+(defun ddskk-engine--annotation (registration)
+  "Return (TEXT . DELAY) for the candidate in the current buffer, or nil.
+DELAY is in milliseconds.  REGISTRATION is as in
+`ddskk-engine--annotation-text'."
+  (when (and skk-show-annotation (eq skk-henkan-mode 'active))
+    (let ((now (float-time)))
+      (cond
+       (skk-annotation-first-candidate
+        (setq skk-annotation-first-candidate nil
+              ddskk-engine--annotation-start now))
+       ((and ddskk-engine--annotation-start
+             (< (- now ddskk-engine--annotation-start) skk-annotation-delay))
+        (setq ddskk-engine--annotation-start now))
+       (t (setq ddskk-engine--annotation-start nil))))
+    (when-let* ((text (ddskk-engine--annotation-text registration)))
+      (cons text (if ddskk-engine--annotation-start
+                     (max 0 (round (* 1000 skk-annotation-delay)))
+                   0)))))
+
+;; 既定が nil なのは、常駐 Emacs の `w32-set-clipboard-data' がエラーなしで戻るのに、
+;; 貼り付けられなかったため（計画書の課題）。できないのに「コピーした」と出さない。
+(defvar ddskk-engine-copy-function nil
+  "Function putting its argument, a string, on the clipboard.
+nil: annotations cannot be copied.")
+
+(defun ddskk-engine--annotation-key (event registration)
+  "Do what EVENT means for annotations in the current buffer.
+Return non-nil if it means something.  REGISTRATION is as in
+`ddskk-engine--annotation-text'."
+  (cond
+   ((null event) nil)
+   (ddskk-engine--list
+    ;; 一覧での表示の切り替え（`skk-annotation-toggle-display-p' と同じ）。
+    (when (and (eq event skk-annotation-toggle-display-char) skk-show-annotation)
+      (setq skk-show-annotation
+            (pcase skk-show-annotation
+              (`(not . ,places)
+               (if (memq 'list places)
+                   (if (cdr places) '(not minibuf) t)
+                 '(not list minibuf)))
+              (_ '(not list))))
+      t))
+   ;; DDSKK のキー（既定は C-w）のほか、Windows の C-c でもコピーする。
+   ((and ddskk-engine-copy-function
+         (or (equal (vector event) (vconcat skk-annotation-copy-key))
+             (and (eq event ?\C-c)
+                  (not (ddskk-bridge-keys-command ddskk-bridge-henkan-map event)))))
+    (when-let* ((text (ddskk-engine--annotation-text registration)))
+      (condition-case err
+          (progn
+            (funcall ddskk-engine-copy-function text)
+            (ddskk-engine--set-message
+             (if skk-japanese-message-and-error
+                 "現在の注釈をコピーしました"
+               "Copying the current note...done")))
+        (error (ddskk-engine--set-message (error-message-string err))))
+      t))))
 
 ;;;; Interaction guard
 
@@ -134,10 +371,6 @@ Call ORIG with ARGS outside the engine."
 ;; 一覧の間はバッファに ▼ だけが残り（DDSKK と同じ）、キーは
 ;; `ddskk-engine--list-key' が処理する。
 
-(defvar-local ddskk-engine--list nil
-  "The candidate list being shown: (BASE . PAGE), or nil.
-BASE is the index in `skk-henkan-list' of the first listed candidate.")
-
 (defvar-local ddskk-engine--list-shown nil
   "Non-nil if the last result of this session showed a candidate list.")
 
@@ -191,10 +424,44 @@ Call ORIG with ARGS otherwise."
                  (length (ddskk-engine--list-keys)))
               skk-henkan-list)))
 
+(defun ddskk-engine--decorated (word)
+  "Return (TEXT SEPARATOR NOTE) of WORD, a candidate for the list.
+As `skk-treat-candidate-appearance-function' wants it, if set.
+SEPARATOR and NOTE are nil without an annotation."
+  (let ((split (lambda (text)
+                 (let ((pair (skk-treat-strip-note-from-word text)))
+                   (list (car pair) (and (cdr pair) ";") (cdr pair))))))
+    (or (when (skk-check-treat-candidate-appearance-function)
+          (condition-case nil
+              ;; 返り値は「候補（注釈つきでもよい）」、(候補 . 注釈)、
+              ;; (候補 . (セパレータ . 注釈))。
+              (pcase (save-match-data
+                       (skk-treat-candidate-appearance (copy-sequence word) 'list))
+                (`(,text ,separator . ,note) (list text separator note))
+                (`(,text . ,(and (pred stringp) note))
+                 (list text ";" (string-remove-prefix ";" note)))
+                (`(,text) (list text nil nil))
+                (text (funcall split text)))
+            (error nil)))
+        (funcall split word))))
+
 (defun ddskk-engine--candidate-text (candidate)
-  "Return CANDIDATE from `skk-henkan-list' as shown in the list."
-  (let ((word (if (consp candidate) (cdr candidate) candidate)))
-    (car (skk-treat-strip-note-from-word word))))
+  "Return CANDIDATE from `skk-henkan-list' as shown in the list.
+A Lisp candidate such as (skk-current-date) is shown evaluated, as
+DDSKK's own list does; if evaluating fails, it is shown as written.
+Its annotation follows (\"巻;まき\"), or only the separator, as
+`skk-show-annotation' says."
+  (pcase-let ((`(,text ,separator ,note)
+               (ddskk-engine--decorated
+                (if (consp candidate) (cdr candidate) candidate))))
+    (concat (condition-case nil
+                (substring-no-properties (skk-eval-string text))
+              (error text))
+            (and skk-show-annotation separator
+                 (substring-no-properties separator))
+            (and note
+                 (ddskk-engine--show-annotation-p 'list)
+                 (ddskk-engine--one-line (ddskk-engine--note-text note))))))
 
 (defun ddskk-engine--list-info ()
   "Return the candidate list as a plist for the result, or nil."
@@ -209,6 +476,23 @@ Call ORIG with ARGS otherwise."
                             (length items)))
             :more (and skk-current-search-prog-list t)))))
 
+(defvar ddskk-engine--registration-forced nil
+  "Non-nil while a key asks for a registration though candidates are left.")
+
+(defvar ddskk-engine--force-registration nil
+  "Non-nil to have `skk-henkan' register a word though candidates are left.")
+
+(defun ddskk-engine--no-candidate (orig &rest args)
+  "Return nil once for a forced registration, or call ORIG with ARGS.
+`skk-henkan' enters the dictionary registration when there is no
+candidate.  Only once: after an empty registration it shows the list
+again."
+  (if ddskk-engine--force-registration
+      (setq ddskk-engine--force-registration nil)
+    (apply orig args)))
+
+(advice-add 'skk-henkan-1 :around #'ddskk-engine--no-candidate)
+
 (defun ddskk-engine--leave-list (count)
   "Leave the candidate list as DDSKK does, with `skk-henkan-count' COUNT.
 DDSKK then runs `skk-previous-candidate': COUNT 0 goes back to ▽, the
@@ -217,6 +501,11 @@ first listed index goes back to the last candidate shown inline."
   (setq skk-henkan-count count)
   (execute-kbd-macro
    (vector (aref (car (where-is-internal 'skk-previous-candidate skk-j-mode-map)) 0))))
+
+(defun ddskk-engine--ignored-in-list-p (event)
+  "Return non-nil if EVENT means nothing to the candidate list.
+That is a key without an event or a character, or one for moving."
+  (or (not (characterp event)) (ddskk-engine--motion event)))
 
 (defun ddskk-engine--list-key (event)
   "Handle EVENT while the candidate list is shown.
@@ -248,6 +537,18 @@ Return nil, or an error kind for the result."
           (setq skk-henkan-count (+ start (length items)))
           (skk-henkan)))
       nil)
+     ((eq char skk-force-registration-mode-char)
+      ;; 候補が残っていても辞書登録に入る。DDSKK は skk-henkan-count を START に
+      ;; するので、登録した語の代わりに START の候補を個人辞書に覚える（登録した
+      ;; 語が残らない）。候補が尽きたときと同じく、最後の候補の次を指させる。
+      (let ((start (ddskk-engine--list-start page)))
+        (setq ddskk-engine--list nil)
+        (setq skk-exit-show-candidates (cons page start))
+        (setq skk-henkan-count (length skk-henkan-list))
+        (let ((ddskk-engine--force-registration t)
+              (ddskk-engine--registration-forced t))
+          (skk-henkan)))
+      nil)
      ((skk-key-binding-member key '(skk-previous-candidate
                                     skk-delete-backward-char
                                     skk-undo)
@@ -271,25 +572,6 @@ Return nil, or an error kind for the result."
 ;; さらに入れ子の登録も同じ仕組み）。RET で登録を終えると、依頼元の
 ;; バッファで `skk-henkan' をもう一度呼び、今度はミニバッファの代わりに
 ;; 登録した語を返す。空の登録の扱い、辞書の更新、確定は DDSKK 自身が行う。
-
-(defvar ddskk-engine--in-registration nil
-  "Non-nil while DDSKK's `skk-henkan-in-minibuff' runs.")
-
-(defvar ddskk-engine--registered-word nil
-  "The word to return from DDSKK's registration minibuffer, or nil.")
-
-(defvar ddskk-engine--registrations nil
-  "Registration and question levels, innermost first.
-Each is a plist: :buffer where the answer is typed, :requester the
-buffer whose command asked for it, and either :key, the reading being
-registered, or :question, the prompt of DDSKK's `yes-or-no-p' with
-:event, the key whose command asked it.")
-
-(defvar ddskk-engine--answer nil
-  "`yes' or `no': the answer to give DDSKK's `yes-or-no-p', or nil.")
-
-(defvar ddskk-engine--key-event nil
-  "The key being executed by the engine, or nil.")
 
 (defun ddskk-engine--push-question (prompt event)
   "Start a question level for DDSKK's `yes-or-no-p' PROMPT asked by EVENT.
@@ -335,8 +617,6 @@ The asking key runs again in the requesting buffer and gets ANSWER."
     (insert event)))
   nil)
 
-(defvar ddskk-engine--registration-counter 0)
-
 (defun ddskk-engine--push-registration (prompt)
   "Start a registration level for DDSKK's minibuffer PROMPT."
   (let ((buf (generate-new-buffer
@@ -344,7 +624,8 @@ The asking key runs again in the requesting buffer and gets ANSWER."
                       (cl-incf ddskk-engine--registration-counter))))
         (key (replace-regexp-in-string
               "\\`\\[*辞書登録\\]* \\|: \\'" "" prompt)))
-    (push (list :buffer buf :requester (current-buffer) :key key)
+    (push (list :buffer buf :requester (current-buffer) :key key
+                :forced ddskk-engine--registration-forced)
           ddskk-engine--registrations)
     (with-current-buffer buf
       (setq buffer-undo-list t)
@@ -379,17 +660,6 @@ The asking key runs again in the requesting buffer and gets ANSWER."
               :text (concat before (buffer-substring-no-properties (point) (point-max)))
               :cursor (ddskk-engine--utf16-length before))))))
 
-(defmacro ddskk-engine--in-buffer (buffer &rest body)
-  "Run BODY in BUFFER shown in the selected window.
-`execute-kbd-macro' runs commands in the selected window's buffer."
-  (declare (indent 1))
-  (let ((buf (make-symbol "buf")))
-    `(let ((,buf ,buffer))
-       (unless (eq (window-buffer (selected-window)) ,buf)
-         (set-window-buffer (selected-window) ,buf))
-       (with-current-buffer ,buf
-         ,@body))))
-
 (defun ddskk-engine--registration-key (event)
   "Handle EVENT in the innermost registration level.
 Return nil, or an error kind for the result."
@@ -400,7 +670,7 @@ Return nil, or an error kind for the result."
        ((plist-get level :question)
         (ddskk-engine--question-key event))
        ((or (null event)
-            (and ddskk-engine--list (ddskk-engine--motion event)))
+            (and ddskk-engine--list (ddskk-engine--ignored-in-list-p event)))
         ;; 知らないキー、候補一覧での移動キーは飲み込む。
         nil)
        ((and (eq event ?\C-v) (not ddskk-engine--list))
@@ -431,7 +701,7 @@ Return nil, or an error kind for the result."
                                                (let ((ddskk-engine--key-event event))
                                                  (if ddskk-engine--list
                                                      (ddskk-engine--list-key event)
-                                                   (execute-kbd-macro (vector event))
+                                                   (ddskk-engine--execute event)
                                                    nil))))))
           (when (eq error-kind 'interaction-unsupported)
             (ddskk-engine--cancel))
@@ -445,21 +715,27 @@ DDSKK continues the conversion in the requesting buffer."
     (kill-buffer (plist-get level :buffer))
     (when (buffer-live-p requester)
       (ddskk-engine--in-buffer requester
-        (let ((ddskk-engine--registered-word word))
+        (let ((ddskk-engine--registered-word word)
+              (ddskk-engine--force-registration (plist-get level :forced)))
           (ddskk-engine--run #'skk-henkan))))))
 
 (defun ddskk-engine--run (function)
   "Call FUNCTION as DDSKK input in the current buffer.
 Return its value if it is an error kind, or the kind of the failure."
-  (condition-case nil
-      (let ((ddskk-engine--running t))
+  (condition-case err
+      (let ((ddskk-engine--running t)
+            (ddskk-engine--catch-messages t)
+            ;; 注釈はエンジンが出す（Annotations を参照）。
+            (skk-show-annotation nil))
         (funcall function))
     (ddskk-engine-list nil)
     (ddskk-engine-register nil)
     (ddskk-engine-interaction 'interaction-unsupported)
     (quit nil)
     ;; DDSKK の `skk-error' 等。状態はそのまま残す。
-    (error 'command-error)))
+    (error
+     (ddskk-engine--set-message (error-message-string err))
+     'command-error)))
 
 ;;;; Moving the cursor
 ;;
@@ -483,6 +759,7 @@ and the keys Windows sends for them (AutoHotkey) mean the same."
 (defun ddskk-engine--composition-motion (motion)
   "Do MOTION inside the ▽ reading of the current buffer, if possible.
 The cursor never leaves the reading; elsewhere MOTION does nothing."
+  (setq ddskk-engine--last-command nil)
   (when (and (eq skk-henkan-mode 'on)
              (string-empty-p (ddskk-engine--prefix))
              (markerp skk-henkan-start-point))
@@ -496,6 +773,7 @@ The cursor never leaves the reading; elsewhere MOTION does nothing."
 
 (defun ddskk-engine--field-motion (motion)
   "Do MOTION in an input field (the whole buffer)."
+  (setq ddskk-engine--last-command nil)
   (pcase motion
     ('left (unless (bobp) (backward-char)))
     ('right (unless (eobp) (forward-char)))
@@ -575,8 +853,48 @@ drops the prefix."
          (text (buffer-substring-no-properties start end)))
     (set-marker ddskk-engine--commit-end end)
     (when (ddskk-engine--idle-p)
+      (ddskk-engine--count-erased)
       (erase-buffer))
     text))
+
+;; skk-study は、直前の確定から `skk-study-max-distance' 文字より離れた語を
+;; 関連付けない。確定した文字は消しているので、消した分を数えて補う。
+
+(defvar-local ddskk-engine--erased 0
+  "Characters erased from the buffer since DDSKK's last conversion.")
+
+(defun ddskk-engine--count-erased ()
+  "Note that the buffer is about to be erased."
+  (let* ((point (skk-get-last-henkan-datum 'henkan-point))
+         (here (and (markerp point) (eq (marker-buffer point) (current-buffer))
+                    (> point (point-min)))))
+    (setq ddskk-engine--erased
+          (if here
+              ;; 前に消した後で、新しく変換して確定した。
+              (- (point-max) point)
+            (+ ddskk-engine--erased (buffer-size))))))
+
+(defvar skk-study-max-distance)
+
+(defun ddskk-engine--study-distance (buffer)
+  "Return how much more than DDSKK sees BUFFER moved since the last conversion."
+  (with-current-buffer buffer
+    (let ((point (skk-get-last-henkan-datum 'henkan-point)))
+      (if (and (markerp point) (eq (marker-buffer point) buffer)
+               (= point (point-min)))
+          ddskk-engine--erased
+        0))))
+
+(defun ddskk-engine--study-update (update buffer &rest args)
+  "Call UPDATE, `skk-study-update', with BUFFER and ARGS.
+Its idea of the distance from the last conversion includes erased text."
+  (let ((skk-study-max-distance
+         (and skk-study-max-distance
+              (- skk-study-max-distance (ddskk-engine--study-distance buffer)))))
+    (apply update buffer args)))
+
+(with-eval-after-load 'skk-study
+  (advice-add 'skk-study-update :around #'ddskk-engine--study-update))
 
 (defun ddskk-engine--preedit ()
   "Return (TEXT . CURSOR) for the uncommitted text.
@@ -598,13 +916,17 @@ candidate list (see `ddskk-engine--list-info'), or nil; :registration
 the dictionary registration being typed (see
 `ddskk-engine--registration-info'), or nil.  :hide-candidates and
 :hide-registration are non-nil when one shown by an earlier result has
-gone.  During a registration, :mode is the registration's mode."
+gone.  :message is what DDSKK said, or nil; :annotation that of the
+candidate and the time to wait for it (see `ddskk-engine--annotation').  During a registration,
+:mode is the registration's mode."
   (let* ((preedit (ddskk-engine--preedit))
          (registration (ddskk-engine--registration-info))
          (active (if registration
                      (plist-get (car ddskk-engine--registrations) :buffer)
                    (current-buffer)))
-         (list (with-current-buffer active (ddskk-engine--list-info))))
+         (list (with-current-buffer active (ddskk-engine--list-info)))
+         (annotation (with-current-buffer active
+                       (ddskk-engine--annotation (and registration t)))))
     (prog1
         (list :handled handled
               :commit commit
@@ -620,6 +942,10 @@ gone.  During a registration, :mode is the registration's mode."
               :registration registration
               :hide-registration (and ddskk-engine--registration-shown
                                       (not registration))
+              :message (if (eq error 'interaction-unsupported)
+                           (ddskk-engine--unavailable-message)
+                         ddskk-engine--message)
+              :annotation annotation
               :error error)
       (setq ddskk-engine--list-shown (and list t))
       (setq ddskk-engine--registration-shown (and registration t)))))
@@ -636,13 +962,8 @@ gone.  During a registration, :mode is the registration's mode."
 (defmacro ddskk-engine--with-session (context-id &rest body)
   "Run BODY in the session buffer of CONTEXT-ID shown in the selected window."
   (declare (indent 1))
-  (let ((buf (make-symbol "buf")))
-    `(let ((,buf (ddskk-engine--buffer ,context-id)))
-       ;; `execute-kbd-macro' は選択ウィンドウのバッファでコマンドを実行する。
-       (unless (eq (window-buffer (selected-window)) ,buf)
-         (set-window-buffer (selected-window) ,buf))
-       (with-current-buffer ,buf
-         ,@body))))
+  `(ddskk-engine--in-buffer (ddskk-engine--buffer ,context-id)
+     ,@body))
 
 (defun ddskk-engine-open (context-id)
   "Create a session for CONTEXT-ID and return its key result plist."
@@ -688,6 +1009,8 @@ gone.  During a registration, :mode is the registration's mode."
     ;; 登録も含めて取消す。
     (ddskk-engine--drop-registrations))
   (setq ddskk-engine--list nil)
+  ;; 個人設定のキーに関係なく、DDSKK の C-g を使う。
+  (ddskk-bridge-keys-select nil)
   (let ((tries 0))
     ;; DDSKK 標準の C-g（▼→▽→取消）を使う。
     (while (and (not (ddskk-engine--idle-p)) (< tries 3))
@@ -739,20 +1062,35 @@ Losing the focus cancels the uncommitted input.  Return the key result."
   (and (symbolp command)
        (string-match-p "\\`\\(?:skk-\\|ddskk-\\)" (symbol-name command))))
 
+(defun ddskk-engine--local-command-p (event)
+  "Return non-nil if EVENT has a command outside the global keymap.
+That is a command of DDSKK's or the IME's keymaps, or one the user put
+there, rather than one of Emacs's own for editing (C-n, <f1>...)."
+  (commandp (seq-some (lambda (map)
+                        (and (not (eq map (current-global-map)))
+                             (let ((binding (lookup-key map (vector event))))
+                               (and (not (numberp binding)) binding))))
+                      (current-active-maps))))
+
 (defun ddskk-engine--wants-key-p (event)
-  "Return non-nil if DDSKK should process EVENT in the current state."
-  (let ((command (key-binding (vector event) t)))
-    (cond
-     ((not (ddskk-engine--idle-p))
-      (or (ddskk-engine--skk-command-p command)
-          (memq command ddskk-engine-composing-commands)))
-     ((eq (ddskk-engine--current-mode) 'latin)
-      (memq event ddskk-engine-latin-keys))
-     ;; 未確定がなければ、印字可能文字と C-j・C-l だけ。DEL・TAB も DDSKK の
-     ;; コマンドに束縛されているが、アプリに渡す（crates/routing と同じ規則）。
-     (t (and (or (and (characterp event) (<= 32 event 126))
-                 (memq event '(?\C-j ?\C-l)))
-             (ddskk-engine--skk-command-p command))))))
+  "Return non-nil if DDSKK should process EVENT in the current state.
+Also select the IME's keymap for that state, for running EVENT."
+  (let* ((idle (ddskk-engine--idle-p))
+         (latin (eq (ddskk-engine--current-mode) 'latin)))
+    (ddskk-bridge-keys-select (cond ((not idle) 'henkan) (latin 'latin) (t 'japanese)))
+    (let ((command (key-binding (vector event) t)))
+      (cond
+       ((not idle)
+        (or (ddskk-engine--skk-command-p command)
+            (memq command ddskk-engine-composing-commands)
+            (ddskk-engine--local-command-p event)))
+       (latin (ddskk-bridge-keys-command ddskk-bridge-latin-mode-map event))
+       ;; 未確定がなければ、印字可能文字と、IME の keymap のキーだけ。DEL・TAB も
+       ;; DDSKK のコマンドに束縛されているが、アプリに渡す（crates/routing と
+       ;; 同じ規則）。
+       (t (or (ddskk-bridge-keys-command ddskk-bridge-j-mode-map event)
+              (and (characterp event) (<= 32 event 126)
+                   (ddskk-engine--skk-command-p command))))))))
 
 (defun ddskk-engine-key (context-id event)
   "Process the Emacs input EVENT in CONTEXT-ID.
@@ -765,18 +1103,29 @@ Return a plist:
   :cursor     cursor position in :preedit in UTF-16 code units
   :mode       the input mode after EVENT
   :composing  non-nil if anything is uncommitted
+  :message    DDSKK's message to show until the next key, or nil
+  :annotation (TEXT . DELAY): the candidate's annotation, to show DELAY ms
+              later until the next key, or nil
   :error      nil, or `interaction-unsupported' if DDSKK asked for
               interactive input and the conversion was cancelled"
   (unless (equal ddskk-engine--focused context-id)
     (ddskk-engine-focus context-id t))
-  (let ((session (ddskk-engine--buffer context-id)))
+  (let ((session (ddskk-engine--buffer context-id))
+        (ddskk-engine--message nil))
     (ddskk-engine--with-session context-id
-      (when (and (eq event 'escape)
-                 (or ddskk-engine--registrations ddskk-engine--list
-                     (not (ddskk-engine--idle-p))))
-        ;; 何か入力中なら ESC は C-g（AutoHotkey で C-g を ESC にしていても使える）。
+      (when (and (or ddskk-engine--registrations ddskk-engine--list
+                     (not (ddskk-engine--idle-p)))
+                 (eq (ddskk-bridge-keys-command ddskk-bridge-henkan-map event)
+                     'keyboard-quit))
+        ;; 何か入力中なら、取消のキー（既定では ESC）は C-g として扱う。
+        ;; 候補一覧・辞書登録・確認は C-g を見ている。
         (setq event ?\C-g))
       (cond
+       ((with-current-buffer (if ddskk-engine--registrations
+                                 (plist-get (car ddskk-engine--registrations) :buffer)
+                               (current-buffer))
+          (ddskk-engine--annotation-key event (and ddskk-engine--registrations t)))
+        (ddskk-engine--result t ""))
        (ddskk-engine--registrations
         ;; 登録中のキーはすべて登録のレベルへ。
         (let ((error-kind (ddskk-engine--registration-key event)))
@@ -785,12 +1134,12 @@ Return a plist:
               (let ((commit (ddskk-engine--take-commit)))
                 (setq ddskk-engine-mode (ddskk-engine--current-mode))
                 (ddskk-engine--result t commit error-kind))))))
-       ((and ddskk-engine--list
-             (or (null event) (ddskk-engine--motion event)))
+       ((and ddskk-engine--list (ddskk-engine--ignored-in-list-p event))
         (ddskk-engine--result t ""))
        ((and (not ddskk-engine--list)
              (not (ddskk-engine--idle-p))
-             (ddskk-engine--motion event))
+             (ddskk-engine--motion event)
+             (not (ddskk-bridge-keys-command ddskk-bridge-henkan-map event)))
         (ddskk-engine--composition-motion (ddskk-engine--motion event))
         (ddskk-engine--result t ""))
        ((not (or ddskk-engine--list
@@ -804,7 +1153,7 @@ Return a plist:
                              (let ((ddskk-engine--key-event event))
                                (if ddskk-engine--list
                                    (ddskk-engine--list-key event)
-                                 (execute-kbd-macro (vector event))
+                                 (ddskk-engine--execute event)
                                  nil)))))
               (commit ""))
           (if (eq error-kind 'interaction-unsupported)

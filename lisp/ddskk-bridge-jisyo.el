@@ -299,6 +299,7 @@ and candidates were added."
 (declare-function skk-jisyo "skk-vars")
 (defvar skk-jisyo)
 (defvar skk-save-jisyo-function)
+(defvar skk-compare-jisyo-size-when-saving)
 
 (defun ddskk-bridge-jisyo-merge-into-buffer (buffer file)
   "Merge dictionary FILE into the dictionary BUFFER.
@@ -313,6 +314,14 @@ Return (ENTRIES CANDIDATES), the numbers added."
             (insert text)
             (set-buffer-modified-p t)))
         (list entries candidates)))))
+
+(defun ddskk-bridge-jisyo--save ()
+  "Save the personal dictionary, even if it got smaller (words were deleted).
+DDSKK would ask, which the resident Emacs cannot answer: the save would
+fail, and so would each later one.  DDSKK keeps the dictionary from
+before as `skk-backup-jisyo'."
+  (let ((skk-compare-jisyo-size-when-saving nil))
+    (funcall skk-save-jisyo-function 'quiet)))
 
 ;;;###autoload
 (defun ddskk-bridge-merge-jisyo (file)
@@ -332,12 +341,12 @@ Return a plist (:entries N :candidates M :backup NAME-OR-NIL)."
       (error "%s is the personal dictionary itself" file))
     ;; 取り込む辞書が壊れていたら、何も変えないうちに止める。
     (ddskk-bridge-jisyo--split (ddskk-bridge-jisyo-read file))
-    (funcall skk-save-jisyo-function 'quiet)
+    (ddskk-bridge-jisyo--save)
     (let ((backup (and (file-exists-p own) (ddskk-bridge-jisyo-backup own))))
       (pcase-let ((`(,entries ,candidates)
                    (ddskk-bridge-jisyo-merge-into-buffer buffer file)))
         (if (> candidates 0)
-            (funcall skk-save-jisyo-function 'quiet)
+            (ddskk-bridge-jisyo--save)
           ;; 何も増えなければ、バックアップは要らない。
           (when backup
             (delete-file backup)

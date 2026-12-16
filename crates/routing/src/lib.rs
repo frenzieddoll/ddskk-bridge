@@ -12,7 +12,9 @@
 //! `tests/run-cli-test.sh` checks the two against each other with the
 //! real engine.
 
-use ddskk_bridge_protocol::{Effect, InputMode, KeyEvent, KeyKind, Modifier, Response};
+use ddskk_bridge_protocol::{
+    Effect, InputMode, KeyEvent, KeyKind, KeySpec, Modifier, Response, TakenKeys,
+};
 
 /// Identifies one input context (one TSF document context).
 pub type ContextId = String;
@@ -38,12 +40,19 @@ pub enum KeyClass {
     /// Shift, Ctrl, Alt, Windows, Caps Lock and IME keys pressed alone:
     /// never taken, so that holding Ctrl to type Ctrl+V changes nothing.
     Modifier,
-    /// Anything else: Alt combinations, function keys, up/down arrows...
+    /// The Japanese keyboard's henkan and muhenkan: like a modifier,
+    /// unless the user gave them a command.
+    ImeKey,
+    /// Anything else: Alt combinations, function keys, up/down arrows,
+    /// Shift with a key that has no text...
     Other,
 }
 
 /// The symbol of a key pressed alone that only modifies other keys.
 pub const MODIFIER_SYMBOL: &str = "modifier";
+/// The symbols of [`KeyClass::ImeKey`].
+pub const HENKAN_SYMBOL: &str = "henkan";
+pub const MUHENKAN_SYMBOL: &str = "muhenkan";
 
 impl KeyClass {
     pub fn of(key: &KeyEvent) -> KeyClass {
@@ -59,6 +68,12 @@ impl KeyClass {
                 _ => KeyClass::Other,
             };
         }
+        match key.symbol.as_deref() {
+            Some(MODIFIER_SYMBOL) => return KeyClass::Modifier,
+            Some(HENKAN_SYMBOL | MUHENKAN_SYMBOL) => return KeyClass::ImeKey,
+            _ if key.modifiers.contains(&Modifier::Shift) => return KeyClass::Other,
+            _ => {}
+        }
         match (key.symbol.as_deref(), ctrl) {
             (Some("space"), false) => KeyClass::Space,
             (Some("return"), false) => KeyClass::Return,
@@ -70,7 +85,6 @@ impl KeyClass {
             (Some("home"), false) => KeyClass::Home,
             (Some("end"), false) => KeyClass::End,
             (Some("delete"), false) => KeyClass::Delete,
-            (Some(MODIFIER_SYMBOL), _) => KeyClass::Modifier,
             (Some(s), true) => {
                 let mut chars = s.chars();
                 match (chars.next(), chars.next()) {
@@ -85,24 +99,31 @@ impl KeyClass {
     }
 }
 
-/// Whether DDSKK should receive a key-down, given the cached engine state.
+fn listed(keys: &[KeySpec], key: &KeyEvent) -> bool {
+    keys.iter().any(|k| k.matches(key))
+}
+
+/// Whether DDSKK should receive a key-down, given the cached engine state
+/// and the user's `keys` (by default C-j and C-l; see `TakenKeys`).
 ///
-/// * Nothing composed, latin mode: only C-j (to Japanese) and C-l (does
-///   nothing, but the IME's keys never reach the application).
-/// * Nothing composed, Japanese modes: printable keys, SPC, C-j, C-l.
-///   RET, BS, TAB, C-g and every other key go to the application.
+/// * Nothing composed, latin mode: only `keys.latin`. (C-l does nothing
+///   there, but the IME's keys never reach the application.)
+/// * Nothing composed, Japanese modes: printable keys, SPC and
+///   `keys.japanese`. By default RET, BS, TAB, C-g and every other key go
+///   to the application.
 /// * Composing (or a candidate list or registration is shown): every
-///   key but modifiers. The engine gives back the keys DDSKK does not use
-///   (see [`Action::GiveBack`]), after committing; ESC is C-g there.
-pub fn wants_key(mode: InputMode, composing: bool, class: KeyClass) -> bool {
+///   key but modifiers, and henkan and muhenkan only if in `keys.henkan`.
+///   The engine gives back the keys DDSKK does not use
+///   (see [`Action::GiveBack`]), after committing.
+pub fn wants_key(keys: &TakenKeys, mode: InputMode, composing: bool, key: &KeyEvent) -> bool {
     use KeyClass::*;
-    match (composing, mode, class) {
+    match (composing, mode, KeyClass::of(key)) {
         (_, _, Modifier) => false,
+        (true, _, ImeKey) => listed(&keys.henkan, key),
         (true, _, _) => true,
-        (false, InputMode::Latin, Ctrl('j' | 'l')) => true,
-        (false, InputMode::Latin, _) => false,
-        (false, _, Text(_) | Space | Ctrl('j' | 'l')) => true,
-        (false, _, _) => false,
+        (false, InputMode::Latin, _) => listed(&keys.latin, key),
+        (false, _, Text(_) | Space) => true,
+        (false, _, _) => listed(&keys.japanese, key),
     }
 }
 
@@ -134,6 +155,9 @@ pub struct State {
     /// The global input mode, as last reported by the server.
     pub mode: InputMode,
     pub focus: Option<Focus>,
+    /// The keys the user wants taken, from the server (or what the
+    /// launcher remembers of it).
+    pub keys: TakenKeys,
 }
 
 impl Default for State {
@@ -143,6 +167,7 @@ impl Default for State {
             connection: Connection::Down,
             mode: InputMode::Latin,
             focus: None,
+            keys: TakenKeys::default(),
         }
     }
 }
@@ -155,7 +180,7 @@ impl State {
         };
         let class = KeyClass::of(key);
         match key.kind {
-            KeyKind::Down => wants_key(self.mode, focus.composing, class),
+            KeyKind::Down => wants_key(&self.keys, self.mode, focus.composing, key),
             KeyKind::Up => focus.taken_downs.contains(&class),
         }
     }
@@ -320,6 +345,14 @@ pub fn update(mut state: State, event: Event) -> (State, Vec<Action>) {
                     focus.taken_downs.retain(|c| *c != class);
                     actions.push(Action::Swallow);
                 }
+                (KeyKind::Down, Some(focus)) => {
+                    // Several keys share a class such as `Other`: forget one
+                    // taken before whose key-up never came as that class
+                    // (Shift+Space released Shift first).
+                    let class = KeyClass::of(&key);
+                    focus.taken_downs.retain(|c| *c != class);
+                    actions.push(Action::PassThrough);
+                }
                 _ => actions.push(Action::PassThrough),
             }
         }
@@ -343,10 +376,17 @@ pub fn update(mut state: State, event: Event) -> (State, Vec<Action>) {
                 let class = KeyClass::of(&key);
                 focus.taken_downs.retain(|c| *c != class);
             }
-            if !response.effects.is_empty() {
+            let mut effects = response.effects.clone();
+            if let Some(text) = &response.message {
+                // Last: the window goes next to the new composition.
+                effects.push(Effect::ShowMessage { text: text.clone() });
+            } else if let Some(annotation) = &response.annotation {
+                effects.push(Effect::ShowAnnotation(annotation.clone()));
+            }
+            if !effects.is_empty() {
                 actions.push(Action::ApplyEffects {
                     context: context.clone(),
-                    effects: response.effects.clone(),
+                    effects,
                 });
             }
             apply_reply_state(&mut state, &response, &mut actions);
@@ -422,6 +462,7 @@ fn apply_reply_state(state: &mut State, response: &Response, actions: &mut Vec<A
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ddskk_bridge_protocol::Annotation;
     use ddskk_bridge_protocol::NamedKey;
 
     fn ready(mode: InputMode, composing: bool) -> State {
@@ -435,6 +476,7 @@ mod tests {
                 composing,
                 taken_downs: Vec::new(),
             }),
+            keys: TakenKeys::default(),
         }
     }
 
@@ -452,10 +494,13 @@ mod tests {
             mode: Some(mode),
             composing: Some(composing),
             effects: Vec::new(),
+            message: None,
+            annotation: None,
             warning: None,
             frontend: None,
             merge: None,
             stats: None,
+            config: None,
         }
     }
 
@@ -541,6 +586,72 @@ mod tests {
     }
 
     #[test]
+    fn takes_the_users_keys() {
+        let spec = |symbol: &str, modifiers: &[Modifier]| KeySpec {
+            symbol: symbol.into(),
+            modifiers: modifiers.to_vec(),
+        };
+        let with_keys = |mode, composing| State {
+            keys: TakenKeys {
+                start: vec![spec("henkan", &[])],
+                latin: vec![spec("henkan", &[]), spec(";", &[Modifier::Ctrl])],
+                japanese: vec![spec("space", &[Modifier::Shift]), spec("f13", &[])],
+                henkan: vec![spec("muhenkan", &[])],
+            },
+            ..ready(mode, composing)
+        };
+        let key =
+            |symbol: &str, modifiers: &[Modifier]| KeyEvent::symbol(symbol, modifiers.to_vec());
+        let latin = with_keys(InputMode::Latin, false);
+        assert!(latin.takes_key(&key("henkan", &[])));
+        assert!(latin.takes_key(&key(";", &[Modifier::Ctrl])));
+        for k in [
+            KeyEvent::ctrl('j'),
+            KeyEvent::ctrl('l'),
+            key("muhenkan", &[]),
+            key(";", &[Modifier::Ctrl, Modifier::Shift]),
+            key("space", &[Modifier::Shift]),
+        ] {
+            assert!(!latin.takes_key(&k), "{k:?}");
+        }
+        let japanese = with_keys(InputMode::Hiragana, false);
+        for k in [
+            key("space", &[Modifier::Shift]),
+            key("f13", &[]),
+            KeyEvent::named(NamedKey::Space),
+            KeyEvent::text('a'),
+        ] {
+            assert!(japanese.takes_key(&k), "{k:?}");
+        }
+        for k in [KeyEvent::ctrl('j'), key("henkan", &[]), key("f12", &[])] {
+            assert!(!japanese.takes_key(&k), "{k:?}");
+        }
+        let composing = with_keys(InputMode::Hiragana, true);
+        assert!(composing.takes_key(&KeyEvent::ctrl('j')));
+        assert!(composing.takes_key(&key("muhenkan", &[])));
+        assert!(!composing.takes_key(&key("henkan", &[])));
+    }
+
+    #[test]
+    fn a_lost_key_up_does_not_swallow_another() {
+        let mut s = ready(InputMode::Hiragana, false);
+        s.keys.japanese.push(KeySpec {
+            symbol: "space".into(),
+            modifiers: vec![Modifier::Shift],
+        });
+        let (s, _) = update(
+            s,
+            Event::Key(KeyEvent::symbol("space", vec![Modifier::Shift])),
+        );
+        // Shift went up first; then F5 is the application's, down and up.
+        let (s, _) = update(s, Event::Key(up(KeyEvent::named(NamedKey::Space))));
+        let f5 = KeyEvent::symbol("f5", vec![]);
+        let (s, a) = update(s, Event::Key(f5.clone()));
+        assert_eq!(a, [Action::PassThrough]);
+        assert!(!s.takes_key(&up(f5)));
+    }
+
+    #[test]
     fn disabled_or_disconnected_takes_nothing() {
         let mut s = ready(InputMode::Hiragana, true);
         s.enabled = false;
@@ -592,6 +703,65 @@ mod tests {
         );
         assert!(matches!(&a[..], [Action::ApplyEffects { .. }]));
         assert!(s.focus.unwrap().composing);
+    }
+
+    #[test]
+    fn message_is_shown_after_the_effects() {
+        let mut r = reply(1, true, InputMode::Hiragana, false);
+        r.effects = vec![Effect::ClearPreedit];
+        r.message = Some("Too big number!".into());
+        let (_, a) = update(
+            ready(InputMode::Hiragana, true),
+            Event::KeyReply {
+                context: "c".into(),
+                key: KeyEvent::named(NamedKey::Space),
+                response: r,
+            },
+        );
+        assert_eq!(
+            a[0],
+            Action::ApplyEffects {
+                context: "c".into(),
+                effects: vec![
+                    Effect::ClearPreedit,
+                    Effect::ShowMessage {
+                        text: "Too big number!".into()
+                    }
+                ],
+            }
+        );
+    }
+
+    #[test]
+    fn annotation_gives_way_to_a_message() {
+        let annotation = Annotation {
+            text: "山勘".into(),
+            delay_ms: 1000,
+        };
+        let mut r = reply(1, true, InputMode::Hiragana, true);
+        r.annotation = Some(annotation.clone());
+        let effects = |response: Response| {
+            let (_, a) = update(
+                ready(InputMode::Hiragana, true),
+                Event::KeyReply {
+                    context: "c".into(),
+                    key: KeyEvent::named(NamedKey::Space),
+                    response,
+                },
+            );
+            match &a[..] {
+                [Action::ApplyEffects { effects, .. }, ..] => effects.clone(),
+                _ => panic!("{a:?}"),
+            }
+        };
+        assert_eq!(effects(r.clone()), [Effect::ShowAnnotation(annotation)]);
+        r.message = Some("done".into());
+        assert_eq!(
+            effects(r),
+            [Effect::ShowMessage {
+                text: "done".into()
+            }]
+        );
     }
 
     #[test]

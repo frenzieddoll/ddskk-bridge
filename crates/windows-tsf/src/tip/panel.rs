@@ -4,36 +4,42 @@
 //! * the dictionary registration being typed, `[辞書登録] かんじ: 感じ|`,
 //!   on the first line, with a caret;
 //! * the candidate list, one candidate per line (`A:寛治`) and the number
-//!   left (`[残り 1+]`), like DDSKK's tooltip.
+//!   left (`[残り 1+]`), like DDSKK's tooltip;
+//! * DDSKK's message, on the last line, until the next key or for some
+//!   seconds (`ddskk-bridge-message-timeout`); or the annotation of the
+//!   candidate, which comes after a while and stays until the next key.
 //!
 //! Everything stays on the keyboard, as in DDSKK. One window per thread,
 //! created on first use. It never takes the focus, so the application
 //! keeps receiving keys.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
-use ddskk_bridge_protocol::{CandidateList, FrontendSettings, Registration};
+use ddskk_bridge_protocol::{
+    Annotation, CandidateList, Effect, FrontendSettings, PanelColors, Registration,
+};
 use windows::Win32::Foundation::{
-    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+    COLORREF, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT,
+    RECT, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, COLOR_GRAYTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, ClientToScreen,
-    CreateFontIndirectW, DeleteObject, EndPaint, FillRect, GetDC, GetMonitorInfoW, GetSysColor,
-    GetSysColorBrush, GetTextExtentPoint32W, HDC, HFONT, InvalidateRect, MONITOR_DEFAULTTONEAREST,
-    MONITORINFO, MonitorFromRect, PAINTSTRUCT, ReleaseDC, SelectObject, SetBkMode, SetTextColor,
-    TRANSPARENT, TextOutW,
+    CreateFontIndirectW, CreateSolidBrush, DeleteObject, EndPaint, FillRect, GetDC,
+    GetMonitorInfoW, GetSysColor, GetSysColorBrush, GetTextExtentPoint32W, HDC, HFONT,
+    InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, PAINTSTRUCT, ReleaseDC,
+    SYS_COLOR_INDEX, SelectObject, SetBkMode, SetTextColor, TRANSPARENT, TextOutW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_DROPSHADOW, CreateWindowExW, DefWindowProcW, DestroyWindow, GUITHREADINFO, GetCursorPos,
-    GetGUIThreadInfo, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, NONCLIENTMETRICSW,
-    RegisterClassExW, SPI_GETNONCLIENTMETRICS, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowPos, ShowWindow, SystemParametersInfoW,
-    UnregisterClassW, WM_MOUSEACTIVATE, WM_PAINT, WNDCLASSEXW, WS_BORDER, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetGUIThreadInfo, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE,
+    NONCLIENTMETRICSW, RegisterClassExW, SPI_GETNONCLIENTMETRICS, SW_HIDE, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowPos, ShowWindow,
+    SystemParametersInfoW, UnregisterClassW, WM_MOUSEACTIVATE, WM_PAINT, WM_TIMER, WNDCLASSEXW,
+    WS_BORDER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows_core::{Error, PCWSTR, Result, w};
 
-use super::module;
+use super::{module, trace};
 
 const CLASS: PCWSTR = w!("DdskkBridgePanel");
 
@@ -46,6 +52,14 @@ const PADDING: i32 = 4;
 const DEFAULT_FONT_PERCENT: u32 = 150;
 /// Limits for the user's size, in percent.
 const FONT_PERCENT_RANGE: std::ops::RangeInclusive<u32> = 50..=400;
+
+/// How long a message stays without a key, in milliseconds, unless the
+/// user changes it (`ddskk-bridge-message-timeout`).
+const DEFAULT_MESSAGE_TIMEOUT: u32 = 5000;
+/// The timer that removes the message.
+const MESSAGE_TIMER: usize = 1;
+/// The timer that shows the annotation.
+const ANNOTATION_TIMER: usize = 2;
 
 /// The user's font settings, from the server.
 struct FontConfig {
@@ -70,6 +84,34 @@ impl FontConfig {
     }
 }
 
+/// The user's colors; `None` is the color of Windows.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Colors {
+    foreground: Option<COLORREF>,
+    background: Option<COLORREF>,
+    key_foreground: Option<COLORREF>,
+    key_background: Option<COLORREF>,
+}
+
+impl Colors {
+    fn new(colors: &PanelColors) -> Self {
+        let parse = |c: &Option<String>| c.as_deref().and_then(parse_color);
+        Colors {
+            foreground: parse(&colors.foreground),
+            background: parse(&colors.background),
+            key_foreground: parse(&colors.key_foreground),
+            key_background: parse(&colors.key_background),
+        }
+    }
+}
+
+/// `#rrggbb` as a COLORREF (0x00bbggrr).
+fn parse_color(text: &str) -> Option<COLORREF> {
+    let hex = text.strip_prefix('#').filter(|h| h.len() == 6)?;
+    let rgb = u32::from_str_radix(hex, 16).ok()?;
+    Some(COLORREF((rgb & 0xFF) << 16 | rgb & 0xFF00 | rgb >> 16))
+}
+
 /// Width of the registration caret, in pixels.
 const CARET_WIDTH: i32 = 2;
 
@@ -88,6 +130,10 @@ struct Window {
     font: HFONT,
     registration: Option<Registration>,
     list: Option<CandidateList>,
+    /// The message or the annotation.
+    message: Option<String>,
+    /// The annotation to show when its time comes, and where.
+    pending: Option<(String, Option<RECT>)>,
     /// Where the window was last placed, for updates that do not know.
     anchor: Option<RECT>,
     lines: Vec<Line>,
@@ -98,11 +144,27 @@ struct Window {
 thread_local! {
     static WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
     static FONT: RefCell<Option<FontConfig>> = const { RefCell::new(None) };
+    /// 0: until the next key.
+    static MESSAGE_TIMEOUT: Cell<u32> = const { Cell::new(DEFAULT_MESSAGE_TIMEOUT) };
+    static COLORS: Cell<Colors> = const { Cell::new(Colors {
+        foreground: None,
+        background: None,
+        key_foreground: None,
+        key_background: None,
+    }) };
 }
 
-/// Use the user's font settings; the window, if any, changes its font.
+/// Use the user's font and colors; the window, if any, changes too.
 pub fn configure(settings: &FrontendSettings) -> Result<()> {
     FONT.with(|cell| *cell.borrow_mut() = Some(FontConfig::new(settings)));
+    MESSAGE_TIMEOUT.set(
+        settings
+            .message_timeout_ms
+            .unwrap_or(DEFAULT_MESSAGE_TIMEOUT),
+    );
+    COLORS.set(Colors::new(
+        &settings.panel_colors.clone().unwrap_or_default(),
+    ));
     let changed = WINDOW.with(|cell| -> Result<bool> {
         let mut slot = cell.borrow_mut();
         let Some(window) = slot.as_mut() else {
@@ -163,7 +225,11 @@ fn utf16(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
-fn lines(registration: Option<&Registration>, list: Option<&CandidateList>) -> Vec<Line> {
+fn lines(
+    registration: Option<&Registration>,
+    list: Option<&CandidateList>,
+    message: Option<&str>,
+) -> Vec<Line> {
     let mut lines = Vec::new();
     if let Some(r) = registration {
         let text = utf16(&r.text);
@@ -188,6 +254,14 @@ fn lines(registration: Option<&Registration>, list: Option<&CandidateList>) -> V
                 if list.more { "+" } else { "" }
             )),
             text: Vec::new(),
+            aligned: false,
+            caret: None,
+        });
+    }
+    if let Some(message) = message {
+        lines.push(Line {
+            key: Vec::new(),
+            text: utf16(message),
             aligned: false,
             caret: None,
         });
@@ -217,6 +291,88 @@ pub fn hide_registration() -> Result<()> {
     update(None, |w| w.registration = None)
 }
 
+/// Show DDSKK's message; see [`show_candidates`].
+pub fn show_message(text: &str, anchor: Option<RECT>) -> Result<()> {
+    update(Some(anchor), |w| w.message = Some(text.to_owned()))?;
+    let timeout = MESSAGE_TIMEOUT.get();
+    if let Some(hwnd) = WINDOW.with(|c| c.borrow().as_ref().map(|w| w.hwnd)) {
+        // SAFETY: `hwnd` is our window. Setting the timer again restarts
+        // it. If it fails, the next key removes the message.
+        unsafe {
+            if timeout > 0 {
+                SetTimer(Some(hwnd), MESSAGE_TIMER, timeout, None);
+            } else {
+                let _ = KillTimer(Some(hwnd), MESSAGE_TIMER);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Show the candidate's annotation after its delay; see
+/// [`show_candidates`]. It has no time limit: it is for choosing.
+pub fn show_annotation(annotation: &Annotation, anchor: Option<RECT>) -> Result<()> {
+    if annotation.delay_ms == 0 {
+        return update(Some(anchor), |w| w.message = Some(annotation.text.clone()));
+    }
+    let hwnd = WINDOW.with(|cell| -> Result<HWND> {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            // SAFETY: plain window creation on this thread.
+            *slot = Some(unsafe { create()? });
+        }
+        let window = slot.as_mut().expect("created above");
+        window.pending = Some((annotation.text.clone(), anchor));
+        Ok(window.hwnd)
+    })?;
+    // SAFETY: `hwnd` is our window.
+    unsafe { SetTimer(Some(hwnd), ANNOTATION_TIMER, annotation.delay_ms, None) };
+    Ok(())
+}
+
+/// The candidate has stayed long enough.
+fn annotation_is_due() {
+    let due = WINDOW.with(|c| {
+        let mut slot = c.borrow_mut();
+        let window = slot.as_mut()?;
+        // SAFETY: our window; the timer would otherwise repeat.
+        unsafe {
+            let _ = KillTimer(Some(window.hwnd), ANNOTATION_TIMER);
+        }
+        window.pending.take()
+    });
+    if let Some((text, anchor)) = due {
+        let _ = update(Some(anchor), |w| w.message = Some(text));
+    }
+}
+
+/// Remove the message or the annotation, shown or still to come.
+pub fn hide_message() {
+    let hwnd = WINDOW.with(|c| {
+        let slot = c.borrow();
+        slot.as_ref()
+            .filter(|w| w.message.is_some() || w.pending.is_some())
+            .map(|w| w.hwnd)
+    });
+    let Some(hwnd) = hwnd else {
+        return;
+    };
+    // SAFETY: `hwnd` is our window; without a timer this only fails.
+    unsafe {
+        let _ = KillTimer(Some(hwnd), MESSAGE_TIMER);
+        let _ = KillTimer(Some(hwnd), ANNOTATION_TIMER);
+    }
+    let _ = update(None, |w| {
+        w.message = None;
+        w.pending = None;
+    });
+    if trace::enabled()
+        && let Ok(json) = serde_json::to_string(&Effect::HideMessage)
+    {
+        trace::record(format_args!("op {} {json}", trace::now()));
+    }
+}
+
 /// Change what the window shows and place it again: below `anchor` if
 /// given (`Some(None)`: the application did not say where), otherwise
 /// where it was.
@@ -236,7 +392,11 @@ fn update(anchor: Option<Option<RECT>>, change: impl FnOnce(&mut Window)) -> Res
         if let Some(anchor) = anchor {
             window.anchor = anchor;
         }
-        window.lines = lines(window.registration.as_ref(), window.list.as_ref());
+        window.lines = lines(
+            window.registration.as_ref(),
+            window.list.as_ref(),
+            window.message.as_deref(),
+        );
         if window.lines.is_empty() {
             return Ok(Some((window.hwnd, None)));
         }
@@ -273,7 +433,7 @@ fn update(anchor: Option<Option<RECT>>, change: impl FnOnce(&mut Window)) -> Res
     Ok(())
 }
 
-/// Close the registration and the candidate list.
+/// Close the registration and the candidate list. A message stays.
 pub fn hide() {
     let _ = update(None, |w| {
         w.registration = None;
@@ -344,6 +504,8 @@ unsafe fn create() -> Result<Window> {
             font,
             registration: None,
             list: None,
+            message: None,
+            pending: None,
             anchor: None,
             lines: Vec::new(),
             line_height: 0,
@@ -480,15 +642,34 @@ unsafe fn paint(hwnd: HWND) {
     }
 }
 
+/// Fill `area` with `color`, or with the system color `default`.
+unsafe fn fill(dc: HDC, area: &RECT, color: Option<COLORREF>, default: SYS_COLOR_INDEX) {
+    // SAFETY: `dc` is valid (caller); our brush is deleted after use.
+    unsafe {
+        match color {
+            Some(color) => {
+                let brush = CreateSolidBrush(color);
+                FillRect(dc, area, brush);
+                let _ = DeleteObject(brush.into());
+            }
+            None => {
+                FillRect(dc, area, GetSysColorBrush(default));
+            }
+        }
+    }
+}
+
 unsafe fn draw(dc: HDC, window: &Window, area: &RECT) {
     let (line_height, key_width) = (window.line_height, window.key_width);
     // SAFETY: `dc` is the paint DC of our window.
     unsafe {
-        FillRect(dc, area, GetSysColorBrush(COLOR_WINDOW));
+        let colors = COLORS.get();
+        fill(dc, area, colors.background, COLOR_WINDOW);
         let old = SelectObject(dc, window.font.into());
         SetBkMode(dc, TRANSPARENT);
-        let text_color = windows::Win32::Foundation::COLORREF(GetSysColor(COLOR_WINDOWTEXT));
-        let key_color = windows::Win32::Foundation::COLORREF(GetSysColor(COLOR_GRAYTEXT));
+        let system = |index| COLORREF(GetSysColor(index));
+        let text_color = colors.foreground.unwrap_or(system(COLOR_WINDOWTEXT));
+        let key_color = colors.key_foreground.unwrap_or(system(COLOR_GRAYTEXT));
         let width_of = |text: &[u16]| {
             let mut size = Default::default();
             let _ = GetTextExtentPoint32W(dc, text, &mut size);
@@ -496,6 +677,15 @@ unsafe fn draw(dc: HDC, window: &Window, area: &RECT) {
         };
         for (i, line) in window.lines.iter().enumerate() {
             let y = PADDING + i as i32 * line_height;
+            if colors.key_background.is_some() && !line.key.is_empty() {
+                let back = RECT {
+                    left: PADDING,
+                    top: y,
+                    right: PADDING + width_of(&line.key),
+                    bottom: y + line_height,
+                };
+                fill(dc, &back, colors.key_background, COLOR_WINDOW);
+            }
             SetTextColor(dc, key_color);
             let _ = TextOutW(dc, PADDING, y, &line.key);
             let x = PADDING
@@ -514,7 +704,7 @@ unsafe fn draw(dc: HDC, window: &Window, area: &RECT) {
                     right: left + CARET_WIDTH,
                     bottom: y + line_height,
                 };
-                FillRect(dc, &bar, GetSysColorBrush(COLOR_WINDOWTEXT));
+                fill(dc, &bar, colors.foreground, COLOR_WINDOWTEXT);
             }
         }
         SelectObject(dc, old);
@@ -529,6 +719,16 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
                 // SAFETY: WM_PAINT for our window.
                 unsafe { paint(hwnd) }
             });
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == MESSAGE_TIMER => {
+            // A panic must not cross into the application.
+            let _ = std::panic::catch_unwind(hide_message);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == ANNOTATION_TIMER => {
+            // As above.
+            let _ = std::panic::catch_unwind(annotation_is_due);
             LRESULT(0)
         }
         // Clicks must not take the focus from the application.
@@ -550,7 +750,7 @@ mod tests {
             rest: 1,
             more: true,
         };
-        let lines = lines(None, Some(&list));
+        let lines = lines(None, Some(&list), None);
         assert_eq!(lines.len(), 3);
         assert_eq!(String::from_utf16_lossy(&lines[0].key), "A:");
         assert_eq!(String::from_utf16_lossy(&lines[1].text), "莞爾");
@@ -572,12 +772,22 @@ mod tests {
             rest: 0,
             more: false,
         };
-        let lines = lines(Some(&registration), Some(&list));
-        assert_eq!(lines.len(), 3);
+        let lines = lines(Some(&registration), Some(&list), Some("Too big number!"));
+        assert_eq!(lines.len(), 4);
+        assert_eq!(String::from_utf16_lossy(&lines[3].text), "Too big number!");
+        assert!(lines[3].key.is_empty() && !lines[3].aligned);
         assert_eq!(String::from_utf16_lossy(&lines[0].key), "[辞書登録] ほげ: ");
         assert_eq!(lines[0].caret, Some(3));
         assert!(!lines[0].aligned);
         assert_eq!(String::from_utf16_lossy(&lines[1].text), "寛治");
+    }
+
+    #[test]
+    fn colors_are_parsed() {
+        assert_eq!(parse_color("#123456"), Some(COLORREF(0x0056_3412)));
+        for bad in ["", "123456", "#12345", "#12345g", "#1234567", "#あ"] {
+            assert_eq!(parse_color(bad), None, "{bad}");
+        }
     }
 
     #[test]
@@ -587,19 +797,23 @@ mod tests {
         let c = FontConfig::new(&FrontendSettings {
             panel_font: Some("BIZ UDGothic".into()),
             panel_font_percent: Some(1000),
+            ..Default::default()
         });
         assert_eq!(c.face, Some(utf16("BIZ UDGothic")));
         assert_eq!(c.percent, 400);
         let c = FontConfig::new(&FrontendSettings {
             panel_font: Some("x".repeat(32)),
             panel_font_percent: Some(10),
+            ..Default::default()
         });
         assert_eq!((c.face, c.percent), (None, 50));
     }
 
     #[test]
     fn window_is_shown_hidden_and_destroyed() {
-        use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindowVisible};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, GetWindowRect, IsWindowVisible, MSG, PM_REMOVE, PeekMessageW,
+        };
         let list = CandidateList {
             keys: vec!["A".into()],
             items: vec!["漢字".into()],
@@ -638,6 +852,7 @@ mod tests {
         configure(&FrontendSettings {
             panel_font: None,
             panel_font_percent: Some(300),
+            ..Default::default()
         })
         .unwrap();
         let mut after = RECT::default();
@@ -647,6 +862,71 @@ mod tests {
         hide();
         // SAFETY: as above.
         assert!(!unsafe { IsWindowVisible(hwnd) }.as_bool());
+        // A message: until the next key...
+        show_message("Too big number!", Some(anchor)).unwrap();
+        // SAFETY: as above.
+        assert!(unsafe { IsWindowVisible(hwnd) }.as_bool());
+        hide_message();
+        // SAFETY: as above.
+        assert!(!unsafe { IsWindowVisible(hwnd) }.as_bool());
+        // ...or until its time is over.
+        configure(&FrontendSettings {
+            message_timeout_ms: Some(50),
+            ..Default::default()
+        })
+        .unwrap();
+        show_message("Too big number!", Some(anchor)).unwrap();
+        let start = std::time::Instant::now();
+        let mut msg = MSG::default();
+        // SAFETY: a message loop for our window on this thread.
+        while unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            assert!(start.elapsed().as_secs() < 5, "the message stays");
+            unsafe {
+                if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&msg);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(start.elapsed().as_millis() >= 40);
+        // An annotation comes later and has no time limit.
+        let mut annotation = Annotation {
+            text: "山勘".into(),
+            delay_ms: 50,
+        };
+        let wait = |until: &dyn Fn() -> bool| {
+            let start = std::time::Instant::now();
+            let mut msg = MSG::default();
+            while !until() && start.elapsed().as_millis() < 300 {
+                // SAFETY: a message loop for our window on this thread.
+                unsafe {
+                    if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                        DispatchMessageW(&msg);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            start.elapsed().as_millis()
+        };
+        // SAFETY: as above.
+        let visible = || unsafe { IsWindowVisible(hwnd) }.as_bool();
+        show_annotation(&annotation, Some(anchor)).unwrap();
+        assert!(!visible());
+        let waited = wait(&visible);
+        assert!(visible() && waited >= 40, "{waited}");
+        wait(&|| !visible());
+        assert!(visible(), "the message's time limit does not apply");
+        hide_message();
+        assert!(!visible());
+        // A key before its time: it does not come.
+        show_annotation(&annotation, Some(anchor)).unwrap();
+        hide_message();
+        wait(&visible);
+        assert!(!visible());
+        annotation.delay_ms = 0;
+        show_annotation(&annotation, Some(anchor)).unwrap();
+        assert!(visible());
+        hide_message();
         destroy();
         assert!(WINDOW.with(|c| c.borrow().is_none()));
     }

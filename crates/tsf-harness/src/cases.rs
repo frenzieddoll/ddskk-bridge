@@ -35,6 +35,7 @@ pub struct Shown {
     pub preedit: String,
     pub candidates: Option<CandidateList>,
     pub registration: Option<Registration>,
+    pub message: Option<String>,
 }
 
 impl Shown {
@@ -46,11 +47,17 @@ impl Shown {
             Effect::HideCandidates => self.candidates = None,
             Effect::ShowRegistration(r) => self.registration = Some(r.clone()),
             Effect::HideRegistration => self.registration = None,
+            Effect::ShowMessage { text } => self.message = Some(text.clone()),
+            Effect::ShowAnnotation(a) => self.message = Some(a.text.clone()),
+            Effect::HideMessage => self.message = None,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.preedit.is_empty() && self.candidates.is_none() && self.registration.is_none()
+        self.preedit.is_empty()
+            && self.candidates.is_none()
+            && self.registration.is_none()
+            && self.message.is_none()
     }
 
     /// The line `ddskk-cli` prints. `text` is the control's text, which
@@ -64,6 +71,9 @@ impl Shown {
         }
         if let Some(list) = &self.candidates {
             out += &format!("  list: {list}");
+        }
+        if let Some(m) = &self.message {
+            out += &format!("  message: {m}");
         }
         out
     }

@@ -18,4 +18,13 @@ C-j Hoge SPC SPC Kanji SPC	document: ""  preedit: "▼ホゲ"  registration: [�
 C-j Hoge SPC SPC Kanji SPC RET	document: "漢字"  preedit: ""
 # 5 回目の SPC で候補一覧。選択キーで確定する（学習して、かんじの最初の候補が変わるので最後に置く）。
 C-j Kanji SPC SPC SPC SPC SPC	document: ""  preedit: "▼"  list: A:寛治 S:莞爾 D:完爾 F:完治 J:官寺 K:換字 L:冠辞 [rest 1+]
+# 一覧の . は候補が残っていても辞書登録に入る。空の登録で一覧に戻る。
+C-j Kanji SPC SPC SPC SPC SPC .	document: ""  preedit: "▼"  registration: [辞書登録] かんじ: |
+C-j Kanji SPC SPC SPC SPC SPC . RET	document: ""  preedit: "▼"  list: A:寛治 S:莞爾 D:完爾 F:完治 J:官寺 K:換字 L:冠辞 [rest 1+]
 C-j Kanji SPC SPC SPC SPC SPC d	document: "完爾"  preedit: ""
+# DDSKK's message, next to the composition or the caret, until the next key
+# or the focus moves.
+C-j Zu TAB	document: ""  preedit: "▽ず"  message: No completions for "ず"
+C-j Zu TAB a	document: ""  preedit: "▽ずあ"
+C-j $	document: ""  preedit: ""  message: Cursor is at the end of the buffer
+C-j $ C-l x	document: "x"  preedit: ""

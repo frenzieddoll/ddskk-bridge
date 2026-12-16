@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use ddskk_bridge_ipc_client::{Client, discovery};
 use ddskk_bridge_protocol::{
-    CandidateList, Effect, KeyEvent, NamedKey, Registration, RequestBody, Response,
+    CandidateList, Effect, KeyEvent, Modifier, NamedKey, Registration, RequestBody, Response,
 };
 use ddskk_bridge_routing::{Action, Connection, Event, State, update};
 
@@ -106,23 +106,10 @@ fn parse_keys(notation: &str) -> Result<Vec<(String, KeyEvent)>, String> {
         };
         if let Some(named) = named {
             keys.push((word.to_owned(), KeyEvent::named(named)));
-        } else if let Some(vk) = match word {
-            // Keys DDSKK does not use, sent as Windows sends them.
-            "<up>" => Some("vk26"),
-            "<down>" => Some("vk28"),
-            _ => None,
-        } {
-            let mut key = KeyEvent::named(NamedKey::Escape);
-            key.symbol = Some(vk.into());
+        } else if let Some(key) = parse_symbol(word) {
             keys.push((word.to_owned(), key));
-        } else if let Some(letter) = word.strip_prefix("C-") {
-            let mut chars = letter.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c), None) if c.is_ascii_alphabetic() => {
-                    keys.push((word.to_owned(), KeyEvent::ctrl(c)))
-                }
-                _ => return Err(format!("unsupported key {word}")),
-            }
+        } else if word.starts_with("C-") || word.starts_with("S-") {
+            return Err(format!("unsupported key {word}"));
         } else {
             for c in word.chars() {
                 keys.push((c.to_string(), KeyEvent::text(c)));
@@ -130,6 +117,37 @@ fn parse_keys(notation: &str) -> Result<Vec<(String, KeyEvent)>, String> {
         }
     }
     Ok(keys)
+}
+
+/// A key with modifiers or a name, in Emacs's notation: `C-j`, `S-SPC`,
+/// `C-;`, `<f13>`, `S-<left>`...
+fn parse_symbol(word: &str) -> Option<KeyEvent> {
+    let mut modifiers = Vec::new();
+    let mut base = word;
+    while base.len() > 2 {
+        let modifier = match &base.as_bytes()[..2] {
+            b"C-" => Modifier::Ctrl,
+            b"S-" => Modifier::Shift,
+            _ => break,
+        };
+        modifiers.push(modifier);
+        base = &base[2..];
+    }
+    if let Some(name) = base.strip_prefix('<').and_then(|b| b.strip_suffix('>')) {
+        return Some(KeyEvent::symbol(name, modifiers));
+    }
+    if modifiers.is_empty() {
+        return None;
+    }
+    let symbol = match base {
+        "SPC" => "space",
+        "RET" => "return",
+        "TAB" => "tab",
+        "DEL" => "backspace",
+        _ if base.len() == 1 => base,
+        _ => return None,
+    };
+    Some(KeyEvent::symbol(&symbol.to_ascii_lowercase(), modifiers))
 }
 
 fn random_token() -> Result<String, String> {
@@ -204,6 +222,8 @@ struct Document {
     preedit: String,
     candidates: Option<CandidateList>,
     registration: Option<Registration>,
+    /// DDSKK's message about the last key, or the candidate's annotation.
+    message: Option<String>,
 }
 
 impl Document {
@@ -217,6 +237,9 @@ impl Document {
                 Effect::HideCandidates => self.candidates = None,
                 Effect::ShowRegistration(r) => self.registration = Some(r.clone()),
                 Effect::HideRegistration => self.registration = None,
+                Effect::ShowMessage { text } => self.message = Some(text.clone()),
+                Effect::ShowAnnotation(a) => self.message = Some(a.text.clone()),
+                Effect::HideMessage => self.message = None,
             }
         }
     }
@@ -255,7 +278,15 @@ fn describe(label: &str, taken: bool, response: Option<&Response>) -> String {
             Effect::HideCandidates => out += " list=closed",
             Effect::ShowRegistration(r) => out += &format!(" registration=[{r}]"),
             Effect::HideRegistration => out += " registration=closed",
+            // Never sent: see `Response::message`.
+            Effect::ShowMessage { .. } | Effect::ShowAnnotation(_) | Effect::HideMessage => {}
         }
+    }
+    if let Some(m) = &response.message {
+        out += &format!(" message={m:?}");
+    }
+    if let Some(a) = &response.annotation {
+        out += &format!(" annotation={:?}+{}ms", a.text, a.delay_ms);
     }
     if let Some(w) = &response.warning {
         out += &format!(" warning={w}");
@@ -294,6 +325,7 @@ impl Session {
 
     fn type_keys(&mut self, notation: &str) -> Result<(), String> {
         for (label, key) in parse_keys(notation)? {
+            self.doc.message = None;
             let taken = self.state.takes_key(&key);
             if !taken && !self.check_routing {
                 self.doc.pass_through(&key);
@@ -360,10 +392,13 @@ impl Session {
         if let Some(r) = &self.doc.registration {
             print!("  registration: {r}");
         }
-        match &self.doc.candidates {
-            Some(list) => println!("  list: {list}"),
-            None => println!(),
+        if let Some(list) = &self.doc.candidates {
+            print!("  list: {list}");
         }
+        if let Some(m) = &self.doc.message {
+            print!("  message: {m}");
+        }
+        println!();
         Ok(())
     }
 }
@@ -412,6 +447,9 @@ fn run(options: Options) -> Result<(), String> {
         },
     ] {
         let response = session.client.call(body).map_err(|e| e.to_string())?;
+        if let Some(keys) = response.frontend.as_ref().and_then(|f| f.keys.clone()) {
+            session.state.keys = keys;
+        }
         session.handle(Event::ControlReply {
             context: CONTEXT.into(),
             response,

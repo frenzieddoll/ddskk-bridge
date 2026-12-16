@@ -1,13 +1,14 @@
 //! Windows key events to protocol [`KeyEvent`]s.
 
 use ddskk_bridge_protocol::{KeyEvent, KeyKind, Modifier, NamedKey};
-use ddskk_bridge_routing::MODIFIER_SYMBOL;
+use ddskk_bridge_routing::{HENKAN_SYMBOL, MODIFIER_SYMBOL, MUHENKAN_SYMBOL};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardLayout, GetKeyboardState, ToUnicodeEx, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE,
-    VK_END, VK_ESCAPE, VK_HOME, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
-    VK_NUMLOCK, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL,
-    VK_SHIFT, VK_SPACE, VK_TAB,
+    GetKeyboardLayout, GetKeyboardState, ToUnicodeEx, VIRTUAL_KEY, VK_BACK, VK_CAPITAL, VK_CONTROL,
+    VK_CONVERT, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F24, VK_HOME, VK_INSERT,
+    VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NEXT, VK_NONCONVERT,
+    VK_NUMLOCK, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN,
+    VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 
 /// ToUnicodeEx flag: do not change the keyboard state (dead keys).
@@ -52,53 +53,68 @@ fn translate(
     shift: bool,
     modifiers: Vec<Modifier>,
 ) -> KeyEvent {
-    let named = match vk {
-        v if v == VK_RETURN.0 => Some(NamedKey::Return),
-        v if v == VK_BACK.0 => Some(NamedKey::Backspace),
-        v if v == VK_SPACE.0 => Some(NamedKey::Space),
-        v if v == VK_TAB.0 => Some(NamedKey::Tab),
-        v if v == VK_ESCAPE.0 => Some(NamedKey::Escape),
-        v if v == VK_LEFT.0 => Some(NamedKey::Left),
-        v if v == VK_RIGHT.0 => Some(NamedKey::Right),
-        v if v == VK_HOME.0 => Some(NamedKey::Home),
-        v if v == VK_END.0 => Some(NamedKey::End),
-        v if v == VK_DELETE.0 => Some(NamedKey::Delete),
-        _ => None,
-    };
     if is_modifier(vk) {
-        let mut key = KeyEvent::named(NamedKey::Escape);
-        key.symbol = Some(MODIFIER_SYMBOL.into());
-        key.modifiers = modifiers;
-        return key;
+        return KeyEvent::symbol(MODIFIER_SYMBOL, modifiers);
     }
-    // Shift with a named key or a Ctrl letter is not something DDSKK is
-    // asked to handle (the routing does not tell them apart): leave those
-    // to the application as "other" keys.
-    if let Some(named) = named
-        && !shift
-    {
-        let mut key = KeyEvent::named(named);
-        key.modifiers = modifiers;
-        return key;
+    let mut with_shift = modifiers.clone();
+    if shift {
+        with_shift.push(Modifier::Shift);
     }
-    let letter = (u16::from(b'A')..=u16::from(b'Z')).contains(&vk);
-    if ctrl && !alt && !shift && letter {
-        return KeyEvent::ctrl(char::from(vk as u8));
+    if let Some(name) = name_of(vk) {
+        return KeyEvent::symbol(&name, with_shift);
     }
-    if named.is_none()
-        && !ctrl
-        && !alt
-        && let Some(c) = printable(vk, scan, state)
-    {
-        return KeyEvent::text(c);
+    if !alt {
+        let letter = (u16::from(b'A')..=u16::from(b'Z')).contains(&vk);
+        if ctrl && letter {
+            let c = char::from(vk as u8).to_ascii_lowercase();
+            return KeyEvent::symbol(&c.to_string(), with_shift);
+        }
+        if let Some(c) = printable(vk, scan, state) {
+            // With Ctrl, named as in Emacs: the character the key types,
+            // Shift included (C-+ rather than C-S-;).
+            return if ctrl {
+                KeyEvent::symbol(&c.to_string(), modifiers)
+            } else {
+                KeyEvent::text(c)
+            };
+        }
     }
-    // Function keys, arrows, Alt combinations, modifier keys themselves:
-    // the routing passes these to the application.
-    other(vk, modifiers, shift)
+    // Alt combinations, keys without a name: the routing passes these to
+    // the application.
+    KeyEvent::symbol(&format!("vk{vk:02x}"), with_shift)
+}
+
+/// The protocol's name of a key without a character of its own.
+fn name_of(vk: u16) -> Option<String> {
+    let name = match VIRTUAL_KEY(vk) {
+        VK_RETURN => NamedKey::Return.symbol(),
+        VK_BACK => NamedKey::Backspace.symbol(),
+        VK_SPACE => NamedKey::Space.symbol(),
+        VK_TAB => NamedKey::Tab.symbol(),
+        VK_ESCAPE => NamedKey::Escape.symbol(),
+        VK_LEFT => NamedKey::Left.symbol(),
+        VK_RIGHT => NamedKey::Right.symbol(),
+        VK_HOME => NamedKey::Home.symbol(),
+        VK_END => NamedKey::End.symbol(),
+        VK_DELETE => NamedKey::Delete.symbol(),
+        VK_UP => "up",
+        VK_DOWN => "down",
+        VK_PRIOR => "pageup",
+        VK_NEXT => "pagedown",
+        VK_INSERT => "insert",
+        VK_CONVERT => HENKAN_SYMBOL,
+        VK_NONCONVERT => MUHENKAN_SYMBOL,
+        VIRTUAL_KEY(v) if (VK_F1.0..=VK_F24.0).contains(&v) => {
+            return Some(format!("f{}", v - VK_F1.0 + 1));
+        }
+        _ => return None,
+    };
+    Some(name.to_owned())
 }
 
 /// Keys that only modify others or switch input methods: Shift, Ctrl,
-/// Alt, Windows, the lock keys and the Japanese keyboard's IME keys.
+/// Alt, Windows, the lock keys and the Japanese keyboard's IME keys
+/// other than henkan and muhenkan, which have names.
 fn is_modifier(vk: u16) -> bool {
     [
         VK_SHIFT, VK_CONTROL, VK_MENU, VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU,
@@ -106,20 +122,10 @@ fn is_modifier(vk: u16) -> bool {
     ]
     .iter()
     .any(|k| k.0 == vk)
-        // VK_KANA..VK_KANJI, VK_CONVERT..VK_MODECHANGE, VK_OEM_ATTN..VK_OEM_BACKTAB
+        // VK_KANA..VK_KANJI, VK_ACCEPT..VK_MODECHANGE, VK_OEM_ATTN..VK_OEM_BACKTAB
         || (0x15..=0x19).contains(&vk)
-        || (0x1C..=0x1F).contains(&vk)
+        || (0x1E..=0x1F).contains(&vk)
         || (0xF0..=0xF6).contains(&vk)
-}
-
-fn other(vk: u16, mut modifiers: Vec<Modifier>, shift: bool) -> KeyEvent {
-    if shift {
-        modifiers.push(Modifier::Shift);
-    }
-    let mut key = KeyEvent::named(NamedKey::Escape);
-    key.symbol = Some(format!("vk{vk:02x}"));
-    key.modifiers = modifiers;
-    key
 }
 
 /// The character the key types with the current layout, Shift applied.

@@ -4,10 +4,10 @@
 ;; ~/.ddskk-bridge/user/init.el（Windows では %USERPROFILE%\.ddskk-bridge\user\init.el）
 ;; にコピーして使う。DDSKK 標準の `skk-init-file' なので、通常の DDSKK と同じ
 ;; 変数・関数で書ける。DDSKK が最初の skk-mode 起動時に読み込む。
-;; 書き換えたら常駐 Emacs を再起動する（タスクマネージャーで emacs.exe を
-;; 終了してから C-j）。
+;; 書き換えたら常駐 Emacs を再起動する（タスクバーの入力モード表示を
+;; 右クリックし、「Emacs を再起動」）。
 ;;
-;; IME として必要な設定（辞書の置き場所、C-j・C-l の扱い）は
+;; IME として必要な設定（辞書の置き場所、C-j・C-l の既定の扱い）は
 ;; ddskk-bridge-init.el にあるので、ここには書かなくてよい。C-j は基本規則で
 ;; 割り当てているので、`skk-rom-kana-rule-list' を書き換えても消えない。
 
@@ -17,6 +17,40 @@
 ;; （Windows のメッセージ用フォントに対する百分率。50〜400、nil なら 150）。
 ;; (setq ddskk-bridge-panel-font "BIZ UDGothic")
 ;; (setq ddskk-bridge-panel-font-percent 175)
+
+;; 色は face で。使うのは文字色と背景色だけで、指定しない色は Windows の標準色。
+;; (set-face-attribute 'ddskk-bridge-panel nil :foreground "gray90" :background "gray15")
+;; (set-face-attribute 'ddskk-bridge-panel-key nil :foreground "SteelBlue")
+
+;; DDSKK のメッセージを出しておく秒数（既定は 5。nil なら次のキーまで）。
+;; (setq ddskk-bridge-message-timeout 10)
+;; メッセージを日本語にする（DDSKK の変数。既定は英語）。
+;; (setq skk-japanese-message-and-error t)
+
+;; 候補の注釈を出す（DDSKK の変数。既定は出さない）と、出るまでの秒数。
+;; (setq skk-show-annotation t)
+;; (setq skk-annotation-delay 0.5)
+
+;; タスクバーの表示文字（変えたいモードだけ、1文字で）。
+;; モードは latin・hiragana・katakana・jisx0208-latin・abbrev。
+;; (setq ddskk-bridge-mode-labels '((hiragana . "か") (latin . "_")))
+
+;;;; IME を使わないアプリ
+
+;; 実行ファイル名に一致する正規表現のリスト（大文字・小文字は区別しない）。
+;; 関数は書けない（`recentf-exclude' とは違う）: Emacs が動いていないときにも、
+;; ランチャーが判定するため。後方参照や \\s・\\c・\\_< も使えない。
+;; (add-to-list 'ddskk-bridge-disabled-applications "mstsc")
+
+;;;; IME が受け取るキー
+
+;; 未確定がないときにアプリから受け取るキー（既定は C-j と C-l）。
+;; 例: 変換キーで日本語入力、無変換キーで ASCII 入力。C-l はアプリに渡す。
+;; (keymap-set ddskk-bridge-latin-mode-map "<henkan>" #'ddskk-bridge-hiragana-set)
+;; (keymap-set ddskk-bridge-j-mode-map "<muhenkan>" #'skk-latin-mode)
+;; (keymap-unset ddskk-bridge-latin-mode-map "C-l" t)
+;; (keymap-unset ddskk-bridge-j-mode-map "C-l" t)
+;; 変換中（▽・▼）だけのキーは ddskk-bridge-henkan-map に（既定は ESC で取消）。
 
 ;;;; 辞書
 

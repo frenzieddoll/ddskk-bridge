@@ -155,6 +155,181 @@ after all commits and pass-through keys."
 (defconst ddskk-engine-test--list-keys "C-j Kanji SPC SPC SPC SPC SPC"
   "Keys that open the candidate list: 4 candidates inline, then the list.")
 
+;;;; 外の辞書
+
+(defun ddskk-engine-test--write-cdb (file entries)
+  "Write ENTRIES, an alist of unibyte strings, to FILE as a CDB."
+  (let* ((num (lambda (n) (unibyte-string (logand n 255) (logand (ash n -8) 255)
+                                          (logand (ash n -16) 255) (logand (ash n -24) 255))))
+         (tables (make-vector 256 nil))
+         (position 2048)
+         (records "") (header "") (hashes ""))
+    (pcase-dolist (`(,key . ,value) entries)
+      (let ((hash 5381))
+        (seq-doseq (c key)
+          (setq hash (logand (logxor (+ (ash hash 5) hash) c) #xffffffff)))
+        (push (cons hash position) (aref tables (logand hash 255)))
+        (let ((record (concat (funcall num (length key)) (funcall num (length value)) key value)))
+          (setq records (concat records record)
+                position (+ position (length record))))))
+    (seq-doseq (table tables)
+      (let* ((size (* 2 (length table)))
+             (slots (make-vector size '(0 . 0))))
+        (setq header (concat header (funcall num (+ position (length hashes))) (funcall num size)))
+        (dolist (entry table)
+          (let ((i (mod (ash (car entry) -8) size)))
+            (while (/= 0 (cdr (aref slots i)))
+              (setq i (mod (1+ i) size)))
+            (aset slots i entry)))
+        (seq-doseq (slot slots)
+          (setq hashes (concat hashes (funcall num (car slot)) (funcall num (cdr slot)))))))
+    (let ((coding-system-for-write 'no-conversion))
+      (write-region (concat header records hashes) nil file nil 'quiet))))
+
+(ert-deftest ddskk-engine-cdb-jisyo ()
+  (let ((file (make-temp-file "ddskk-bridge" nil ".cdb")))
+    (unwind-protect
+        (let ((skk-cdb-large-jisyo file))
+          (ddskk-engine-test--write-cdb
+           file (mapcar (lambda (e) (cons (encode-coding-string (car e) 'euc-jp)
+                                          (encode-coding-string (cdr e) 'euc-jp)))
+                        '(("すし" . "/鮨/寿司/") ("てんぷら" . "/天麩羅/"))))
+          (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Susi SPC SPC")) :preedit)
+                         "▼寿司"))
+          (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Tenpura SPC")) :preedit)
+                         "▼天麩羅")))
+      (when (fboundp 'cdb-uninit) (ignore-errors (cdb-uninit file)))
+      (ignore-errors (delete-file file)))))
+
+(ert-deftest ddskk-engine-skkserv ()
+  ;; この Emacs の中で動かす辞書サーバーで、変換と補完。
+  (require 'skk-server)
+  (require 'skk-server-completion)
+  (let* ((entries '(("さーば" . "/鯖/") ("さーばてすと" . "/試験/")))
+         (server (make-network-process
+                  :name "ddskk-bridge-test-skkserv" :server t :host "127.0.0.1" :service t
+                  :family 'ipv4 :coding 'euc-jp :noquery t
+                  :filter
+                  (lambda (process request)
+                    (when (string-match "\\`\\([14]\\)\\([^ ]+\\) " request)
+                      (let* ((key (match-string 2 request))
+                             (reply (if (equal (match-string 1 request) "1")
+                                        (cdr (assoc key entries))
+                                      (concat "/" (mapconcat #'car (seq-filter (lambda (e) (string-prefix-p key (car e))) entries) "/") "/"))))
+                        (process-send-string process
+                                             (if reply (concat "1" reply "\n") (concat "4" key " \n"))))))))
+         (skk-server-host "127.0.0.1")
+         (skk-server-portnum (process-contact server :service))
+         (skk-servers-list nil)
+         (skk-server-report-response nil)
+         (skkserv-process nil)
+         (skk-completion-prog-list (append skk-completion-prog-list
+                                           '((skk-comp-by-server-completion)))))
+    (unwind-protect
+        (progn
+          (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Sa-ba SPC")) :preedit)
+                         "▼鯖"))
+          (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Sa- TAB TAB")) :preedit)
+                         "▽さーばてすと")))
+      (when (processp skkserv-process) (delete-process skkserv-process))
+      (delete-process server))))
+
+(ert-deftest ddskk-engine-tankan-by-strokes ()
+  ;; 総画数による単漢字変換。同じ画数の中の順は環境で変わる。
+  (let ((skk-search-prog-list
+         (cons '(skk-tankan-search 'skk-search-jisyo-file skk-large-jisyo 10000)
+               skk-search-prog-list)))
+    (let ((last (cadr (ddskk-engine-test--run "C-j Q4@ SPC"))))
+      (should (string-match "\\`▼\\(\\cC\\)\\'" (plist-get last :preedit)))
+      (should (= 4 (nth 2 (skk-tankan-get-char-data
+                           (string-to-char (match-string 1 (plist-get last :preedit))))))))))
+
+(ert-deftest ddskk-engine-messages ()
+  (let ((says (lambda (keys) (plist-get (cadr (ddskk-engine-test--run keys)) :message))))
+    (should-not (funcall says "C-j Kanji SPC"))
+    (should (equal (funcall says "C-j KanjiK SPC") "No okurigana!"))
+    (should-not (funcall says "C-j KanjiK SPC C-g"))
+    ;; ミニバッファで尋ねる命令は取消され、DDSKK のメッセージはない。
+    (cl-letf (((symbol-function 'skk-previous-candidate)
+               (lambda (&rest _) (interactive) (read-string "? "))))
+      (should (equal (funcall says "C-j Kanji SPC x") "Not available in the IME")))
+    ;; 辞書の読み込みと Emacs の警告は、キーへの返事ではない。
+    (cl-letf (((symbol-function 'skk-previous-candidate)
+               (lambda (&rest _)
+                 (interactive)
+                 (display-warning 'test "a warning"))))
+      (should-not (funcall says "C-j Kanji SPC x")))
+    ;; 空のメッセージは消す。改行は空白にする。
+    (let ((ddskk-engine--message nil)
+          (ddskk-engine--catch-messages t))
+      (message "a\nb")
+      (should (equal ddskk-engine--message "a b"))
+      (message "")
+      (should-not ddskk-engine--message)
+      (message "%s" (make-string 500 ?x))
+      (should (<= (length ddskk-engine--message) 200)))
+    ;; キーを動かしていないときのものは拾わない。
+    (message "outside")
+    (should-not ddskk-engine--message)))
+
+(ert-deftest ddskk-engine-annotation-delay ()
+  ;; 候補が `skk-annotation-delay' の間とどまるまで待ち、その後の候補では待たない。
+  (let ((skk-show-annotation t)
+        (skk-annotation-delay 0.2)
+        (delay (lambda (context keys)
+                 (cdr (plist-get (cadr (ddskk-engine-test--run keys context)) :annotation)))))
+    (ddskk-engine-test--forget)
+    (let ((context (ddskk-engine-test--fresh-context)))
+      (should (equal (funcall delay context "C-j Kann SPC") 200))
+      ;; 待つ間に次の候補へ進めば、待ち直す。
+      (should (equal (funcall delay context "SPC") 200))
+      (sleep-for 0.25)
+      (should (equal (funcall delay context "x") 0))
+      (should (equal (funcall delay context "SPC") 0))
+      ;; 次の変換では、また待つ。
+      (should (equal (funcall delay context "C-g C-g C-g Kann SPC") 200)))))
+
+(ert-deftest ddskk-engine-annotation-copy ()
+  (let* ((skk-show-annotation t)
+         (copied nil)
+         (ddskk-engine-copy-function (lambda (text) (push text copied)))
+         (run (lambda (keys)
+                (ddskk-engine-test--forget)
+                (setq copied nil)
+                (let ((r (cadr (ddskk-engine-test--run keys))))
+                  (list copied (plist-get r :preedit) (plist-get r :message))))))
+    (dolist (key '("C-c" "C-w"))
+      (should (equal (funcall run (concat "C-j Kann SPC " key))
+                     '(("金属の容器") "▼缶" "Copying the current note...done"))))
+    ;; DDSKK の変数で変えたキーでも。
+    (let ((skk-annotation-copy-key "\C-y"))
+      (should (equal (car (funcall run "C-j Kann SPC C-y")) '("金属の容器"))))
+    ;; コピーできない環境では、したことにしない。
+    (let ((ddskk-engine-copy-function nil))
+      (should (equal (funcall run "C-j Kann SPC C-c") '(nil "▼缶" nil))))
+    ;; 注釈がなければ何もしない。
+    (should (equal (funcall run "C-j Kanji SPC C-c") '(nil "▼漢字" nil)))
+    (should (equal (funcall run "C-j Kann C-c") '(nil "▽かん" nil)))
+    (setq skk-show-annotation nil)
+    (should (equal (funcall run "C-j Kann SPC C-c") '(nil "▼缶" nil)))))
+
+(ert-deftest ddskk-engine-completion-continues ()
+  ;; 補完の直後の . と , は次・前の補完（`last-command' で決まる）。
+  (let ((c (ddskk-engine-test--fresh-context))
+        (preedit (lambda (r) (plist-get (cadr r) :preedit))))
+    (ddskk-engine-test--run "C-j" c)
+    (with-current-buffer (skk-get-jisyo-buffer (skk-jisyo) 'nomsg)
+      (let ((inhibit-read-only t))
+        (goto-char skk-okuri-nasi-min)
+        (insert "\nきかい /機械/\nきかん /期間/")))
+    (should (equal (funcall preedit (ddskk-engine-test--run "Kika TAB" c)) "▽きかい"))
+    (should (equal (funcall preedit (ddskk-engine-test--run "." c)) "▽きかん"))
+    (should (equal (funcall preedit (ddskk-engine-test--run "," c)) "▽きかい"))
+    (should (equal (funcall preedit (ddskk-engine-test--run "TAB" c)) "▽きかん"))
+    ;; カーソルを動かした後の . は句点。
+    (should (equal (funcall preedit (ddskk-engine-test--run "C-b C-e" c)) "▽きかん"))
+    (should-not (equal (funcall preedit (ddskk-engine-test--run "," c)) "▽きかい"))))
+
 (ert-deftest ddskk-engine-candidate-list ()
   ;; 5 回目の SPC で候補一覧。バッファには ▼ だけが残る（DDSKK と同じ）。
   (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run ddskk-engine-test--list-keys)))
@@ -167,6 +342,15 @@ after all commits and pass-through keys."
       (should (equal (plist-get list :keys) '("A" "S" "D" "F" "J" "K" "L")))
       (should (equal (plist-get list :items)
                      '("寛治" "莞爾" "完爾" "完治" "官寺" "換字" "冠辞"))))))
+
+(ert-deftest ddskk-engine-candidate-text-evaluates-lisp ()
+  ;; DDSKK の候補一覧と同じく、S式の候補は評価した結果を出す。
+  (should (equal (ddskk-engine--candidate-text "(concat \"今日\" \"は\")") "今日は"))
+  (should (equal (ddskk-engine--candidate-text "漢字;注釈") "漢字"))
+  ;; 評価に失敗したら書かれたまま出す。
+  (should (equal (ddskk-engine--candidate-text "(error \"x\")") "(error \"x\")"))
+  ;; 数値変換の候補 (元 . 変換後) は変換後を出す。
+  (should (equal (ddskk-engine--candidate-text '("#1" . "1")) "1")))
 
 (ert-deftest ddskk-engine-candidate-list-select ()
   ;; 選択キーで確定し、一覧は閉じる。大文字でもよい。
@@ -230,6 +414,42 @@ after all commits and pass-through keys."
     (let ((last (cadr (ddskk-engine-test--run "C-g" c))))
       (should (plist-get last :hide-registration))
       (should (equal (plist-get (plist-get last :candidates) :items) '("カンジ"))))))
+
+(ert-deftest ddskk-engine-candidate-list-forced-registration ()
+  ;; 一覧で . を押すと、候補が残っていても DDSKK と同じく辞書登録に入る。
+  (let* ((c (ddskk-engine-test--fresh-context))
+         (last (cadr (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " .") c))))
+    (should (equal (plist-get (plist-get last :registration) :prompt) "[辞書登録] かんじ: "))
+    (should (plist-get last :hide-candidates))
+    ;; 空の登録と C-g では、見ていたページに戻る。一覧はそのまま使える。
+    (dolist (key '("RET" ". C-g"))
+      (setq last (cadr (ddskk-engine-test--run key c)))
+      (should (plist-get last :hide-registration))
+      (should (equal (car (plist-get (plist-get last :candidates) :items)) "寛治")))
+    ;; 登録した語で確定し、次からその語が先頭に来る。
+    (should (equal (car (ddskk-engine-test--run ". tesuto RET" c)) "てすと"))
+    (should (equal (plist-get (cadr (ddskk-engine-test--run "Kanji SPC" c)) :preedit)
+                   "▼てすと"))))
+
+(ert-deftest ddskk-engine-candidate-list-decorated ()
+  ;; 候補の装飾の関数は、一覧では LISTING-P を non-nil にして呼ぶ。
+  (dolist (f (list (lambda (c listing) (concat (if listing "L" "I") c))
+                   (lambda (c _) (cons (concat "L" (car (split-string c ";"))) ";注"))
+                   (lambda (c _) (cons (concat "L" (car (split-string c ";"))) '("≒" . "注")))))
+    (let ((skk-treat-candidate-appearance-function f))
+      (should (equal (ddskk-engine--candidate-text "漢字;注釈") "L漢字"))
+      (should (equal (ddskk-engine--candidate-text '("#1" . "1")) "L1"))))
+  ;; 関数が失敗したら装飾しない。確定する文字には付かない。
+  (let ((skk-treat-candidate-appearance-function (lambda (&rest _) (error "x"))))
+    (should (equal (ddskk-engine--candidate-text "漢字;注釈") "漢字")))
+  (let ((skk-treat-candidate-appearance-function
+         (lambda (c listing) (if listing (concat "L" c) c))))
+    (pcase-let ((`(,text ,_ ,results)
+                 (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " d"))))
+      (should (equal text "完爾"))
+      (should (cl-some (lambda (r)
+                         (equal (car (plist-get (plist-get r :candidates) :items)) "L寛治"))
+                       results)))))
 
 (ert-deftest ddskk-engine-candidate-list-cancelled-by-focus ()
   (let ((c (ddskk-engine-test--fresh-context)))

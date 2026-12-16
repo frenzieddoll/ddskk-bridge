@@ -12,8 +12,8 @@
 ;; 個人の設定（ローマ字規則、変換の挙動、辞書の追加など）は DDSKK 標準の
 ;; `skk-init-file'、つまり ~/.ddskk-bridge/user/init.el（拡張子なしの init も可）に、通常の DDSKK と同じ
 ;; 書き方で書く。DDSKK が最初の skk-mode 起動時（ローマ字規則を組み立てる前）
-;; に読み込む。書き換えたら常駐 Emacs を再起動する（ランチャーを再起動するか、
-;; タスクマネージャーで emacs.exe を終了して C-j）。設定画面は設けない。
+;; に読み込む。書き換えたら常駐 Emacs を再起動する（タスクバーの入力モード表示を
+;; 右クリックし、「Emacs を再起動」）。設定画面は設けない。
 ;; 例: examples/user-init.el
 ;;
 ;; 通常の Emacs との違い:
@@ -24,7 +24,7 @@
 ;;   初期モード（ASCII）はサーバー側（ddskk-engine.el）が決める。
 ;;
 ;; DDSKK と共通辞書は、インストールしたもの（このファイルの lisp ディレクトリと
-;; 並ぶ ddskk と dict/SKK-JISYO.L）があればそれを、なければ ~/.ddskk-bridge の下の
+;; 並ぶ ddskk と dict/SKK-JISYO.*）があればそれを、なければ ~/.ddskk-bridge の下の
 ;; ものを使う（開発・テスト用）。
 
 ;;; Code:
@@ -58,11 +58,10 @@
 (setq skk-jisyo-code 'utf-8-unix)
 
 ;; 共有辞書（読み取り専用）。通常の Emacs と同じファイルを参照してよい。
-;; SKK-JISYO.L は配布元のまま EUC-JP。skk-jisyo-code が使われないよう、
-;; ファイルごとに文字コードを指定する。
-(setq skk-large-jisyo
-      (cons (ddskk-bridge--installed-or "dict/SKK-JISYO.L" "~/.ddskk-bridge/SKK-JISYO.L")
-            'euc-jp))
+(require 'ddskk-bridge-dictionaries
+         (expand-file-name "ddskk-bridge-dictionaries"
+                           (file-name-directory (or load-file-name buffer-file-name))))
+(setq skk-large-jisyo (ddskk-bridge-dictionaries-base))
 
 ;; DDSKK は skk-large-jisyo が文字列でないと「辞書がない」とみなし、
 ;; leim/ja-dic も検索してしまう（init.el では起きない）。
@@ -80,6 +79,11 @@
 ;; ネイティブコンパイル版の Emacs は、.elc を読み込むとその .eln を裏で作り
 ;; 始める（~/.emacs.d/eln-cache に書く）。常駐サーバーには不要な負荷なので止める。
 (setq native-comp-jit-compilation nil)
+
+;; この PC の外への接続を止める。DDSKK と個人設定より先に読む。
+(require 'ddskk-bridge-network
+         (expand-file-name "ddskk-bridge-network"
+                           (file-name-directory (or load-file-name buffer-file-name))))
 
 (add-to-list 'load-path ddskk-bridge-ddskk-directory)
 
@@ -100,6 +104,16 @@
          (expand-file-name "ddskk-bridge-jisyo"
                            (file-name-directory (or load-file-name buffer-file-name))))
 
+(require 'ddskk-bridge-keys
+         (expand-file-name "ddskk-bridge-keys"
+                           (file-name-directory (or load-file-name buffer-file-name))))
+(require 'ddskk-bridge-study
+         (expand-file-name "ddskk-bridge-study"
+                           (file-name-directory (or load-file-name buffer-file-name))))
+(require 'ddskk-bridge-frontend
+         (expand-file-name "ddskk-bridge-frontend"
+                           (file-name-directory (or load-file-name buffer-file-name))))
+
 (defun ddskk-bridge--normalize-jisyo (file &rest _)
   "Before DDSKK first reads the personal dictionary FILE, fix its coding.
 Only for a UTF-8 coding with explicit line ends (the default utf-8-unix):
@@ -116,10 +130,10 @@ a CRLF or EUC-JP file is rewritten, keeping the original as a backup."
 
 (advice-add 'skk-get-jisyo-buffer :before #'ddskk-bridge--normalize-jisyo)
 
-;; record（統計）と study（学習）は使わない。どちらも Emacs の終了時
-;; （kill-emacs-hook）にしか保存されず、常駐 Emacs はランチャーのジョブごと
-;; 強制終了されるので残らない。候補の順番の学習は個人辞書に入り、
-;; ddskk-server.el が更新のたびに保存する。
+;; record（統計）は使わない。Emacs の終了時（kill-emacs-hook）にしか保存され
+;; ず、見る画面もない。候補の順番の学習は個人辞書に入り、ddskk-server.el が
+;; 更新のたびに保存する。study（文脈の学習）は、個人設定に (require 'skk-study)
+;; と書いたときに使う（ddskk-bridge-study.el）。
 (setq skk-keep-record nil)
 
 ;; DDSKK はユーザー辞書を初めて作るとき、知らせるために 3 秒待つ
@@ -128,6 +142,122 @@ a CRLF or EUC-JP file is rewritten, keeping the original as a backup."
 ;; 初回起動ではユーザーディレクトリもまだないので作る。
 (make-directory skk-user-directory t)
 (skk-create-file (skk-jisyo))
+
+;;;; 個人設定の間違いで入力できなくならないようにする
+
+;; DDSKK は最初の `skk-mode' で個人設定（`skk-init-file'）を読む。そこで
+;; エラーが起きると起動が途中で止まり、日本語入力に入れない。次のようにする:
+;; - 読み込みのエラー: エラーの手前までの設定で動かす。
+;; - 読めたが、値がおかしくて DDSKK が起動できない: 変数を個人設定の前に
+;;   戻し、個人設定なしで起動し直す。
+;; 理由は `ddskk-bridge-config-errors' に残し、ランチャーが利用者に見せる
+;; （ddskk-server.el の config）。
+
+(defvar ddskk-bridge-config-errors nil
+  "Descriptions of what went wrong with the personal settings, in order.")
+
+(defun ddskk-bridge--config-error (format &rest args)
+  "Note a problem with the personal settings, also in the log.
+FORMAT and ARGS are as for `format'."
+  (let ((text (apply #'format format args)))
+    (setq ddskk-bridge-config-errors
+          (append ddskk-bridge-config-errors (list text)))
+    ;; ログは UTF-8。日本語版 Windows の Emacs は、そのままでは CP932 で書く。
+    (let ((locale-coding-system 'utf-8))
+      (message "ddskk-bridge: %s" text))))
+
+(defun ddskk-bridge--load-position ()
+  "Return \"FILE:LINE\" of the form being loaded, or nil if unknown."
+  (let ((buffer (car eval-buffer-list)))
+    (when (and load-file-name (buffer-live-p buffer))
+      (with-current-buffer buffer
+        (save-excursion
+          (save-restriction
+            (widen)
+            ;; 読み終えた式の後ろにいるので、式の先頭の行を答える。括弧が
+            ;; 閉じていないときは式の前にいる（空白を飛ばす）。余分な閉じ
+            ;; 括弧のときは、その直後にいる。
+            (with-syntax-table emacs-lisp-mode-syntax-table
+              (let ((parse-sexp-ignore-comments t))
+                (condition-case nil
+                    (backward-sexp)
+                  (error (unless (eq (char-before) ?\))
+                           (forward-comment (buffer-size)))))))
+            (format "%s:%d" (abbreviate-file-name load-file-name)
+                    (line-number-at-pos))))))))
+
+(defvar ddskk-bridge--ignore-personal nil
+  "Non-nil while DDSKK starts without the personal settings.")
+
+(defun ddskk-bridge--personal-file ()
+  "Return the name of the personal settings file, for messages."
+  (let ((file (expand-file-name skk-init-file)))
+    ;; DDSKK は拡張子なしで指定し、load が .el を先に探す。
+    (abbreviate-file-name
+     (if (file-exists-p (concat file ".el")) (concat file ".el") file))))
+
+(defun ddskk-bridge--load-personal (load file &rest args)
+  "Call LOAD with FILE and ARGS; survive errors in the personal settings."
+  (cond
+   ((not (equal file skk-init-file))
+    (apply load file args))
+   (ddskk-bridge--ignore-personal nil)
+   (t
+    (let (position)
+      (condition-case err
+          (handler-bind (((error quit)
+                          (lambda (_)
+                            (setq position (ddskk-bridge--load-position)))))
+            (apply load file args))
+        ((error quit)
+         (ddskk-bridge--config-error
+          "%s: %s\nこの行より前の設定だけで動いています。"
+          (or position (ddskk-bridge--personal-file))
+          (if (eq (car err) 'end-of-file)
+              "括弧か文字列が閉じていません"
+            (error-message-string err)))
+         nil))))))
+
+(defun ddskk-bridge--settings-snapshot ()
+  "Return the default values of the variables personal settings change."
+  (let (values)
+    (mapatoms
+     (lambda (symbol)
+       (when (and (string-match-p "\\`\\(?:ddskk-bridge\\|skk\\)-[^-]" (symbol-name symbol))
+                  (not (eq symbol 'ddskk-bridge-config-errors))
+                  (default-boundp symbol))
+         (push (cons symbol (default-value symbol)) values))))
+    values))
+
+(defun ddskk-bridge--first-skk-mode (skk-mode-function &rest args)
+  "Start DDSKK: call SKK-MODE-FUNCTION with ARGS for the first time.
+If that fails because of the personal settings, start without them."
+  (advice-remove 'skk-mode #'ddskk-bridge--first-skk-mode)
+  (let ((snapshot (ddskk-bridge--settings-snapshot)))
+    (advice-add 'load :around #'ddskk-bridge--load-personal)
+    (unwind-protect
+        (condition-case err
+            (apply skk-mode-function args)
+          ((error quit)
+           (ddskk-bridge--config-error
+            "%s: 設定の値に問題があり、DDSKK を起動できませんでした: %s\n個人設定を使わずに動いています。"
+            (ddskk-bridge--personal-file) (error-message-string err))
+           (pcase-dolist (`(,symbol . ,value) snapshot)
+             (unless (eq (default-value symbol) value)
+               (set-default symbol value)))
+           (ddskk-bridge-keys-reset)
+           (ddskk-bridge-frontend-reset)
+           (setq skk-mode nil)
+           (kill-local-variable 'skk-rule-tree)
+           (let ((ddskk-bridge--ignore-personal t))
+             (apply skk-mode-function args))))
+      (advice-remove 'load #'ddskk-bridge--load-personal)))
+  (ddskk-bridge-keys-finish)
+  (ddskk-bridge-frontend-finish)
+  (ddskk-bridge-network-finish)
+  (ddskk-bridge-study-finish))
+
+(advice-add 'skk-mode :around #'ddskk-bridge--first-skk-mode)
 
 ;;;; 入力モードの切り替え
 
@@ -150,14 +280,12 @@ a CRLF or EUC-JP file is rewritten, keeping the original as a backup."
                   rule))
               skk-rom-kana-base-rule-list))
 
-;; IME として扱う制御キーは C-j / C-l / C-g のみ（C-g は DDSKK 標準）。
-;; ASCII モードの C-j は DDSKK 標準の skk-latin-mode-map（skk-kakutei で
-;; ひらがなへ）が先に効く。
+;; 未確定がないときに IME が受け取るキーと、その割り当ては
+;; ddskk-bridge-keys.el の keymap にある。ここは変換中（▽・▼）の C-j・C-l の
+;; ため（C-g は DDSKK 標準）。変換中の C-j は普通は上のローマ字規則で効くが、
+;; 個人設定で `skk-kakutei-key' を変えると規則が別のキーに移り、ここが要る。
 (global-set-key (kbd "C-j") #'ddskk-bridge-hiragana-set)
 (global-set-key (kbd "C-l") #'skk-latin-mode)
-;; 辞書登録をミニバッファで行うとき用。
-(define-key minibuffer-local-map (kbd "C-j") #'skk-kakutei)
-(define-key minibuffer-local-map (kbd "C-l") #'skk-latin-mode)
 
 (provide 'ddskk-bridge-init)
 ;;; ddskk-bridge-init.el ends here

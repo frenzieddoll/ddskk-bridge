@@ -21,9 +21,11 @@ try {
 $cli = Join-Path $meta.target_directory 'debug\ddskk-cli.exe'
 
 # Shared with the TSF test (tests\run-tsf-test.ps1).
-$cases = Get-Content -LiteralPath (Join-Path $Root 'tests\fixtures\e2e-cases.txt') -Encoding UTF8 |
-    Where-Object { $_ -and -not $_.StartsWith('#') } |
-    ForEach-Object { , ($_ -split "`t", 2) }
+function Read-Cases([string]$Name) {
+    Get-Content -LiteralPath (Join-Path $Root "tests\fixtures\$Name") -Encoding UTF8 |
+        Where-Object { $_ -and -not $_.StartsWith('#') } |
+        ForEach-Object { , ($_ -split "`t", 2) }
+}
 
 $TestHome = New-TestHome $Root (Resolve-Path $DdskkDir).Path '' $Emacs
 # From here on, native commands write to stderr; with 'Stop', Windows
@@ -35,29 +37,69 @@ $failures = 0
 try {
     $env:HOME = $TestHome
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
-    foreach ($case in $cases) {
-        $keys, $expected = $case
-        $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') $keys 2>$null | Select-Object -Last 1
-        if ($out -eq $expected) {
-            Write-Output "ok    $keys"
-        } else {
-            Write-Output "FAIL  $keys"
-            Write-Output "  expected: $expected"
-            Write-Output "  actual:   $out"
-            $failures++
+    $sets = @(@('e2e-cases.txt', 'routing-sequences.txt'),
+              @('keys-cases.txt', 'keys-routing-sequences.txt'))
+    foreach ($set in $sets) {
+        if ($set[0] -eq 'keys-cases.txt') {
+            # The personal settings change the keys the IME takes.
+            $init = Join-Path $TestHome '.ddskk-bridge\user\init.el'
+            $more = [IO.File]::ReadAllText((Join-Path $Root 'tests\fixtures\keys-init.el'))
+            [IO.File]::AppendAllText($init, $more)
+        }
+        foreach ($case in (Read-Cases $set[0])) {
+            $keys, $expected = $case
+            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') ($keys -replace '\\$', '\\') 2>$null | Select-Object -Last 1
+            if ($out -eq $expected) {
+                Write-Output "ok    $keys"
+            } else {
+                Write-Output "FAIL  $keys"
+                Write-Output "  expected: $expected"
+                Write-Output "  actual:   $out"
+                $failures++
+            }
+        }
+        # Routing (the Rust prediction) must agree with the engine on every key.
+        $sequences = Get-Content (Join-Path $Root "tests\fixtures\$($set[1])") |
+            Where-Object { $_ }
+        foreach ($keys in $sequences) {
+            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') --check-routing $keys 2>&1
+            if ($LASTEXITCODE -eq 0) {
+                Write-Output "ok    routing: $keys"
+            } else {
+                Write-Output "FAIL  routing: $keys"
+                $out | Select-String -Pattern 'MISMATCH|ddskk-cli:' | ForEach-Object { "  $_" }
+                $failures++
+            }
         }
     }
-    # Routing (the Rust prediction) must agree with the engine on every key.
-    $sequences = Get-Content (Join-Path $Root 'tests\fixtures\routing-sequences.txt') |
-        Where-Object { $_ }
-    foreach ($keys in $sequences) {
-        $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') --check-routing $keys 2>&1
-        if ($LASTEXITCODE -eq 0) {
-            Write-Output "ok    routing: $keys"
+    # DDSKK's features that need settings: new personal settings and
+    # dictionary for each (see the comment in features-cases.txt).
+    $base = Join-Path $TestHome '.ddskk-bridge'
+    $utf8 = New-Object Text.UTF8Encoding $false
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $Root 'tests\fixtures\features-cases.txt'))) {
+        if (-not $line -or $line.StartsWith('#')) { continue }
+        if ($line.StartsWith('[')) {
+            Write-Output $line
+            foreach ($d in 'user', 'jisyo') {
+                $dir = Join-Path $base $d
+                if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+                New-Item -ItemType Directory -Path $dir | Out-Null
+            }
+            [IO.File]::WriteAllText((Join-Path $base 'user\init.el'), ";;; -*- lexical-binding: t; -*-`n", $utf8)
+        } elseif ($line -match '^(init|jisyo|extra): (.*)$') {
+            $file = @{ init = 'user\init.el'; jisyo = 'user\jisyo'; extra = 'jisyo\extra' }[$Matches[1]]
+            [IO.File]::AppendAllText((Join-Path $base $file), $Matches[2] + "`n", $utf8)
         } else {
-            Write-Output "FAIL  routing: $keys"
-            $out | Select-String -Pattern 'MISMATCH|ddskk-cli:' | ForEach-Object { "  $_" }
-            $failures++
+            $keys, $expected = $line -split "`t", 2
+            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') ($keys -replace '\\$', '\\') 2>$null | Select-Object -Last 1
+            if ($out -eq $expected) {
+                Write-Output "ok    $keys"
+            } else {
+                Write-Output "FAIL  $keys"
+                Write-Output "  expected: $expected"
+                Write-Output "  actual:   $out"
+                $failures++
+            }
         }
     }
 } finally {

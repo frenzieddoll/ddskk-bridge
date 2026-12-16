@@ -67,6 +67,12 @@ pub enum RequestBody {
     Shutdown {
         token: String,
     },
+    /// What is wrong with the personal settings (the launcher shows it).
+    /// Starts DDSKK, which reads them, if it has not started. Needs the
+    /// token like `MergeJisyo`.
+    Config {
+        token: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,6 +174,15 @@ impl KeyEvent {
         }
     }
 
+    /// Any key by its symbol, e.g. `("f13", [])` or `("space", [Shift])`.
+    pub fn symbol(symbol: &str, modifiers: Vec<Modifier>) -> Self {
+        KeyEvent {
+            symbol: Some(symbol.to_owned()),
+            modifiers,
+            ..Self::empty()
+        }
+    }
+
     /// Ctrl + a letter, e.g. `KeyEvent::ctrl('j')`.
     pub fn ctrl(c: char) -> Self {
         KeyEvent {
@@ -212,6 +227,25 @@ pub enum Effect {
     ShowRegistration(Registration),
     /// Close the dictionary registration.
     HideRegistration,
+    /// Show DDSKK's message until the next key. The server does not send
+    /// this: it is made from [`Response::message`].
+    ShowMessage {
+        text: String,
+    },
+    /// Show the candidate's annotation after `delay_ms`, until the next
+    /// key. Made from [`Response::annotation`].
+    ShowAnnotation(Annotation),
+    /// Remove the message or annotation; made by the frontend, never sent.
+    HideMessage,
+}
+
+/// The annotation of the candidate in the composition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Annotation {
+    pub text: String,
+    /// How long the candidate has to stay before it is shown.
+    #[serde(default)]
+    pub delay_ms: u32,
 }
 
 /// DDSKK's dictionary registration, shown in place of its minibuffer:
@@ -267,6 +301,13 @@ pub struct Response {
     pub composing: Option<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
+    /// What DDSKK said about the key (its echo area). Not an effect, so
+    /// that a DLL from before it was added can still read the reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The annotation of the candidate shown now; see `message`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotation: Option<Annotation>,
     /// Set when the engine cancelled input it cannot handle yet, e.g.
     /// `interaction-unsupported`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -280,6 +321,24 @@ pub struct Response {
     /// The reply of `stats`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stats: Option<ServerStats>,
+    /// The reply of `config`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<ConfigStatus>,
+}
+
+/// The reply of `config`: problems with the personal settings, ready to
+/// be shown to the user. Empty if all is well.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigStatus {
+    pub errors: Vec<String>,
+    /// As in the reply to `open`. The launcher keeps this and the next
+    /// for the time when Emacs is not running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frontend: Option<FrontendSettings>,
+    /// Regular expressions (of Rust's `regex`) for the names of the
+    /// applications without the IME.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disabled_applications: Option<Vec<String>>,
 }
 
 /// The reply of `stats`: open connections, their contexts, and the
@@ -314,6 +373,120 @@ pub struct FrontendSettings {
     /// Text size relative to Windows's message font, in percent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel_font_percent: Option<u32>,
+    /// The keys to take (`ddskk-bridge-latin-mode-map`...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<TakenKeys>,
+    /// The faces `ddskk-bridge-panel` and `ddskk-bridge-panel-key`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_colors: Option<PanelColors>,
+    /// How long a message stays without a key (default 5000; 0: until the
+    /// next key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_timeout_ms: Option<u32>,
+    /// Characters for the taskbar (`ddskk-bridge-mode-labels`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode_labels: Option<ModeLabels>,
+}
+
+/// Colors as `#rrggbb`; those missing are the colors of Windows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelColors {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub foreground: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// For selection keys and the registration's prompt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_foreground: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_background: Option<String>,
+}
+
+/// One character for each input mode; those missing have their default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModeLabels {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latin: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hiragana: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub katakana: Option<String>,
+    #[serde(rename = "jisx0208-latin", skip_serializing_if = "Option::is_none")]
+    pub jisx0208_latin: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub abbrev: Option<String>,
+}
+
+/// What the launcher tells an application's IME without asking Emacs,
+/// which may not be running: from the last time it was.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppSettings {
+    /// Whether the user wants no IME in this application. `None`: the
+    /// launcher does not know yet (Emacs never ran).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frontend: Option<FrontendSettings>,
+}
+
+/// A key to take, named as in [`KeyEvent`]: a symbol and its modifiers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeySpec {
+    pub symbol: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifiers: Vec<Modifier>,
+}
+
+impl KeySpec {
+    pub fn ctrl(c: char) -> Self {
+        KeySpec {
+            symbol: c.to_string(),
+            modifiers: vec![Modifier::Ctrl],
+        }
+    }
+
+    /// Whether `key` is this key (pressed or released).
+    pub fn matches(&self, key: &KeyEvent) -> bool {
+        key.symbol.as_deref() == Some(self.symbol.as_str())
+            && [Modifier::Ctrl, Modifier::Shift, Modifier::Alt]
+                .iter()
+                .all(|m| key.modifiers.contains(m) == self.modifiers.contains(m))
+    }
+}
+
+/// The keys the user's keymaps give to the IME. The default is also what
+/// the server sends without any settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TakenKeys {
+    /// Start Emacs if it is not running (these are also in `latin`).
+    pub start: Vec<KeySpec>,
+    /// Taken in ASCII mode.
+    pub latin: Vec<KeySpec>,
+    /// Taken in Japanese modes with nothing composed, besides the
+    /// printable characters and space.
+    pub japanese: Vec<KeySpec>,
+    /// Have a meaning of their own while composing. Every key but the
+    /// Japanese keyboard's IME keys is taken then anyway.
+    pub henkan: Vec<KeySpec>,
+}
+
+impl Default for TakenKeys {
+    fn default() -> Self {
+        let c = KeySpec::ctrl;
+        TakenKeys {
+            start: vec![c('j')],
+            latin: vec![c('j'), c('l')],
+            japanese: vec![c('j'), c('l')],
+            henkan: vec![KeySpec {
+                symbol: NamedKey::Escape.symbol().into(),
+                modifiers: Vec::new(),
+            }],
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -480,6 +653,48 @@ mod tests {
     }
 
     #[test]
+    fn colors_and_labels() {
+        let json = r##"{"panel_colors":{"background":"#112233"},"mode_labels":{"hiragana":"か","jisx0208-latin":"全"}}"##;
+        let f: FrontendSettings = serde_json::from_str(json).unwrap();
+        let labels = f.mode_labels.clone().unwrap();
+        assert_eq!(labels.hiragana.as_deref(), Some("か"));
+        assert_eq!(labels.jisx0208_latin.as_deref(), Some("全"));
+        assert_eq!(serde_json::to_string(&f).unwrap(), json);
+    }
+
+    #[test]
+    fn taken_keys() {
+        let keys: TakenKeys = serde_json::from_str(
+            r#"{"start":[{"symbol":"henkan"}],"latin":[{"symbol":"henkan"},{"symbol":"space","modifiers":["shift"]}]}"#,
+        )
+        .unwrap();
+        let s_spc = KeyEvent::symbol("space", vec![Modifier::Shift]);
+        assert!(keys.latin[1].matches(&s_spc));
+        assert!(!keys.latin[1].matches(&KeyEvent::named(NamedKey::Space)));
+        assert!(!keys.latin[0].matches(&KeyEvent::ctrl('j')));
+        // What is missing has its default.
+        assert_eq!(keys.japanese, TakenKeys::default().japanese);
+    }
+
+    #[test]
+    fn config_messages() {
+        let line = encode_request(&Request {
+            v: PROTOCOL_VERSION,
+            id: 6,
+            body: RequestBody::Config { token: "t".into() },
+        });
+        assert_eq!(
+            String::from_utf8(line).unwrap().trim_end(),
+            r#"{"v":1,"id":6,"op":"config","token":"t"}"#
+        );
+        let r = decode_response(
+            r#"{"v":1,"id":6,"ok":true,"config":{"errors":["init.el:2: だめ"]}}"#.as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(r.config.unwrap().errors, ["init.el:2: だめ"]);
+    }
+
+    #[test]
     fn decodes_frontend_settings() {
         let line = r#"{"v":1,"id":2,"ok":true,"context":"c","generation":1,"seq":0,"handled":false,"mode":"latin","composing":false,"effects":[],"frontend":{"panel_font":"BIZ UDGothic","panel_font_percent":175}}"#;
         let r: Response = serde_json::from_str(line).unwrap();
@@ -488,6 +703,7 @@ mod tests {
             Some(FrontendSettings {
                 panel_font: Some("BIZ UDGothic".into()),
                 panel_font_percent: Some(175),
+                ..Default::default()
             })
         );
         let r: Response =

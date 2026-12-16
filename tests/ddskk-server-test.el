@@ -174,16 +174,40 @@
     (unwind-protect
         (progn
           (ddskk-server-test--hello c)
-          ;; 既定値は送らない（フロントエンドの既定値を使う）。
+          ;; フォントは既定値なら送らない。受け取るキーはいつも送る。
           (let ((r (ddskk-server-test--req c :op "open" :context "a")))
             (should (assq 'frontend r))
-            (should-not (alist-get 'frontend r)))
+            (should (equal (alist-get 'frontend r)
+                           '((keys (start ((symbol . "j") (modifiers "ctrl")))
+                                   (latin ((symbol . "j") (modifiers "ctrl"))
+                                          ((symbol . "l") (modifiers "ctrl")))
+                                   (japanese ((symbol . "j") (modifiers "ctrl"))
+                                             ((symbol . "l") (modifiers "ctrl")))
+                                   (henkan ((symbol . "escape"))))))))
           (let ((ddskk-bridge-panel-font "BIZ UDGothic")
                 (ddskk-bridge-panel-font-percent 175))
-            (should (equal (alist-get 'frontend
-                                      (ddskk-server-test--req c :op "open" :context "b"))
+            (should (equal (assq-delete-all
+                            'keys
+                            (alist-get 'frontend
+                                       (ddskk-server-test--req c :op "open" :context "b")))
                            '((panel_font . "BIZ UDGothic")
                              (panel_font_percent . 175))))))
+      (delete-process c)
+      (ddskk-server-stop))))
+
+(ert-deftest ddskk-server-message ()
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (ddskk-server-test--hello c)
+          (ddskk-server-test--req c :op "open" :context "a")
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (let ((rs (ddskk-server-test--type c "a" "C-j KanjiK SPC a")))
+            ;; 古い DLL が読めるよう、effects には入れない。
+            (should (equal (alist-get 'message (car (last rs 2))) "No okurigana!"))
+            (should-not (string-match-p
+                         "okurigana" (format "%S" (alist-get 'effects (car (last rs 2))))))
+            (should-not (assq 'message (car (last rs))))))
       (delete-process c)
       (ddskk-server-stop))))
 
@@ -250,6 +274,22 @@
                (insert-file-contents (skk-jisyo))
                (buffer-string))))))
 
+;; 辞書が小さくなる（単語を消した）ときも、尋ねずに保存する。
+(ert-deftest ddskk-server-saves-a-smaller-dictionary ()
+  (let ((on-disk (lambda () (with-temp-buffer (insert-file-contents (skk-jisyo)) (buffer-string)))))
+    (with-current-buffer (skk-get-jisyo-buffer skk-jisyo t)
+      (goto-char (point-max))
+      (insert "けすてすと /消すテスト/\n"))
+    (ddskk-server--save-jisyo)
+    (should (string-match-p "^けすてすと /" (funcall on-disk)))
+    (with-current-buffer (skk-get-jisyo-buffer skk-jisyo t)
+      (goto-char (point-min))
+      (search-forward "けすてすと /消すテスト/\n")
+      (replace-match ""))
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) (error "Asked"))))
+      (ddskk-server--save-jisyo))
+    (should-not (string-match-p "けすてすと" (funcall on-disk)))))
+
 (ert-deftest ddskk-server-stats ()
   ;; 切断したクライアントのコンテキストは、エンジンのセッションごと消える。
   (let ((c (ddskk-server-test--connect))
@@ -301,6 +341,23 @@
             (while (and (process-live-p ddskk-server--process) (< (float-time) deadline))
               (accept-process-output nil 0.05)))
           (should-not (process-live-p ddskk-server--process)))
+      (delete-process c)
+      (ddskk-server-stop))))
+
+;; 個人設定の問題は、トークンを持つクライアント（launcher）にだけ答える。
+(ert-deftest ddskk-server-config ()
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (let ((ddskk-bridge-config-errors '("init.el:2: だめ")))
+          (ddskk-server-test--hello c)
+          (should (equal (alist-get 'code (alist-get 'error (ddskk-server-test--req c :op "config")))
+                         "unauthorized"))
+          (let ((r (ddskk-server-test--req c :op "config" :token ddskk-server-test--token)))
+            (should (equal (alist-get 'errors (alist-get 'config r)) '("init.el:2: だめ"))))
+          (setq ddskk-bridge-config-errors nil)
+          (let ((r (ddskk-server-test--req c :op "config" :token ddskk-server-test--token)))
+            (should (alist-get 'ok r))
+            (should (null (alist-get 'errors (alist-get 'config r))))))
       (delete-process c)
       (ddskk-server-stop))))
 
@@ -391,6 +448,58 @@
     (accept-process-output nil 0.2)
     (should-not (ddskk-server-test--z-buffer-p))
     (ddskk-server-stop)))
+
+;; skk-study の記録。読み込むと DDSKK に手が入るので、フックは戻す。
+(ert-deftest ddskk-server-study-is-kept ()
+  (defvar skk-study-file) (defvar skk-study-backup-file) (defvar skk-study-alist)
+  (let* ((skk-search-end-function skk-search-end-function)
+         (skk-update-end-function skk-update-end-function)
+         (dir (make-temp-file "ddskk-study" t))
+         (skk-study-file (expand-file-name "study" dir))
+         (skk-study-backup-file (expand-file-name "study.bak" dir))
+         (skk-study-alist nil)
+         (skk-jisyo-fix-order t)
+         (ddskk-bridge-study--changed nil)
+         (ddskk-bridge-config-errors nil)
+         (general (lambda () (cdr (assq 'okuri-nasi (cdr (assoc "general" skk-study-alist)))))))
+    (unwind-protect
+        (progn
+          (require 'skk-study)
+          (should-not (memq 'skk-study-save kill-emacs-hook))
+          ;; 読むだけなら待たない（DDSKK はメッセージを見せるために待つ）。
+          (cl-letf (((symbol-function 'sit-for) (lambda (&rest _) (error "Waited"))))
+            (ddskk-bridge-study-finish)
+            (should (assoc "general" skk-study-alist))
+            (should-not (funcall general))
+            (ddskk-server-test--study))
+          ;; 個人辞書と一緒に保存し、読み直せる。
+          (ddskk-server--save-jisyo)
+          (should-not ddskk-bridge-study--changed)
+          (let ((learned (funcall general)))
+            (should (equal (assoc "かみ" learned) '("かみ" (("あめ" . "雨") "髪"))))
+            (setq skk-study-alist nil)
+            (ddskk-bridge-study-finish)
+            (should (equal (funcall general) learned)))
+          (should-not ddskk-bridge-config-errors)
+          ;; 壊れた記録はよけて、新しく始める。
+          (write-region "((\"general\" . ((okuri-ari" nil skk-study-file nil 'silent)
+          (setq skk-study-alist nil)
+          (ddskk-bridge-study-finish)
+          (should (= 1 (length ddskk-bridge-config-errors)))
+          (should (assoc "general" skk-study-alist))
+          (should (= 1 (length (directory-files dir nil "\\.broken\\'")))))
+      (delete-directory dir t))))
+
+(defun ddskk-server-test--study ()
+  "Commit 雨 and then 髪, as if typed."
+  (with-temp-buffer
+    (skk-mode 1)
+    (insert "雨")
+    (ring-insert skk-study-data-ring '("あめ" . "雨"))
+    (skk-put-last-henkan-data
+     (list (cons 'henkan-buffer (current-buffer)) (cons 'henkan-point (point-marker))))
+    (insert "髪")
+    (skk-study-update (current-buffer) "かみ" nil "髪" nil)))
 
 (provide 'ddskk-server-test)
 ;;; ddskk-server-test.el ends here

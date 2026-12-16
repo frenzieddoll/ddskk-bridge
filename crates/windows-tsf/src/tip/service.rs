@@ -12,7 +12,12 @@ use std::rc::Rc;
 use ddskk_bridge_protocol::KeyKind;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
+use windows::Win32::System::Variant::{VT_I4, VariantClear};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
 use windows::Win32::UI::TextServices::{
+    GUID_COMPARTMENT_EMPTYCONTEXT, GUID_COMPARTMENT_KEYBOARD_DISABLED, ITfCompartmentMgr,
     ITfComposition, ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfDocumentMgr,
     ITfEditSession, ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItemMgr,
     ITfSource, ITfTextInputProcessor_Impl, ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl,
@@ -62,12 +67,16 @@ impl TextService {
         if trace::enabled() {
             trace::record(format_args!("service new {}", trace::now()));
         }
+        let exe = host_exe();
+        let disabled = disabled_by_default(&exe);
+        let mut frontend = Frontend::new(ServerConnector::new(exe));
+        frontend.set_disabled_default(disabled);
         TextService {
             state: ApartmentBound::new(State {
                 thread_mgr: RefCell::new(None),
                 client_id: Cell::new(0),
                 thread_mgr_sink_cookie: Cell::new(TF_INVALID_COOKIE),
-                frontend: RefCell::new(Frontend::new(ServerConnector::new())),
+                frontend: RefCell::new(frontend),
                 composition: Rc::new(RefCell::new(None)),
                 mode_button: ComObject::new(ModeButton::new()),
                 terminated: Cell::new(false),
@@ -85,14 +94,26 @@ impl Drop for TextService {
     }
 }
 
-/// IME keys must not reach Emacs's own windows through the IME: Emacs
+/// The name of this application's executable, without the directory.
+fn host_exe() -> String {
+    let mut buf = vec![0u16; 260];
+    loop {
+        // SAFETY: `None` means the executable of this process.
+        let len = unsafe { GetModuleFileNameW(None, &mut buf) } as usize;
+        // A full buffer means a cut path, whose end is what we need.
+        if len < buf.len() || buf.len() > 0x8000 {
+            let path = String::from_utf16_lossy(&buf[..len.min(buf.len())]);
+            return path.rsplit(['\\', '/']).next().unwrap_or("").to_owned();
+        }
+        buf.resize(buf.len() * 2, 0);
+    }
+}
+
+/// Whether the IME does nothing in `exe` until the launcher knows the
+/// user's `ddskk-bridge-disabled-applications`: its default, Emacs, which
 /// has DDSKK itself.
-fn host_is_emacs() -> bool {
-    let mut buf = [0u16; 260];
-    // SAFETY: `None` means the executable of this process.
-    let len = unsafe { GetModuleFileNameW(None, &mut buf) } as usize;
-    let path = String::from_utf16_lossy(&buf[..len.min(buf.len())]).to_lowercase();
-    let name = path.rsplit(['\\', '/']).next().unwrap_or("");
+fn disabled_by_default(exe: &str) -> bool {
+    let name = exe.to_lowercase();
     name.starts_with("emacs") && name.ends_with(".exe")
 }
 
@@ -134,12 +155,15 @@ impl TextService_Impl {
     /// Show the mode the frontend knows of in the taskbar.
     /// Also applies the frontend settings of a newly connected server.
     fn sync_mode(&self) {
-        let mode = self.state.frontend.borrow().mode();
-        self.state.mode_button.set_mode(mode);
         let settings = self.frontend().take_settings();
         if let Some(settings) = settings {
+            self.state
+                .mode_button
+                .set_labels(settings.mode_labels.clone().unwrap_or_default());
             let _ = panel::configure(&settings);
         }
+        let mode = self.state.frontend.borrow().mode();
+        self.state.mode_button.set_mode(mode);
     }
 
     /// Tell the frontend about a composition the application ended.
@@ -151,11 +175,25 @@ impl TextService_Impl {
         Ok(())
     }
 
-    fn test_key(&self, wparam: WPARAM, lparam: LPARAM, kind: KeyKind) -> Result<BOOL> {
+    fn test_key(
+        &self,
+        context: Ref<ITfContext>,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        kind: KeyKind,
+    ) -> Result<BOOL> {
         let t0 = trace::now();
         self.flush_terminated()?;
+        // Also for a key the application gets: OnKeyDown does not see it.
+        if kind == KeyKind::Down && !is_modifier(wparam) {
+            panel::hide_message();
+        }
         let key = key_event(wparam, lparam, kind);
-        let taken = self.frontend().test_key(&key);
+        let taken = if kind == KeyKind::Down && keyboard_disabled(context.as_ref()) {
+            false
+        } else {
+            self.frontend().test_key(&key)
+        };
         // Testing may have found a server started elsewhere.
         self.sync_mode();
         if trace::enabled() {
@@ -179,7 +217,14 @@ impl TextService_Impl {
     ) -> Result<BOOL> {
         let t0 = trace::now();
         self.flush_terminated()?;
+        if kind == KeyKind::Down && !is_modifier(wparam) {
+            panel::hide_message();
+        }
         let key = key_event(wparam, lparam, kind);
+        // The key-up of a key we took is still ours (the frontend knows).
+        if kind == KeyKind::Down && keyboard_disabled(context.as_ref()) {
+            return Ok(false.into());
+        }
         let outcome = self.frontend().key(key);
         let t1 = trace::now();
         self.sync_mode();
@@ -260,7 +305,7 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
             *self.state.thread_mgr.borrow_mut() = Some(thread_mgr);
             {
                 let mut frontend = self.frontend();
-                frontend.set_enabled(!host_is_emacs());
+                frontend.set_enabled(true);
                 frontend.set_focus(focused);
             }
             self.sync_mode();
@@ -286,6 +331,7 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
 
     fn OnSetFocus(&self, focus: Ref<ITfDocumentMgr>, _previous: Ref<ITfDocumentMgr>) -> Result<()> {
         guard(|| {
+            panel::hide_message();
             let ops = self.frontend().set_focus(!focus.is_null());
             self.sync_mode();
             self.apply(ops, None)
@@ -307,6 +353,7 @@ impl ITfCompositionSink_Impl for TextService_Impl {
             // We only own one composition at a time; it is gone now.
             self.state.composition.borrow_mut().take();
             panel::hide();
+            panel::hide_message();
             self.state.terminated.set(true);
             // The application ends the composition itself, e.g. when the
             // focus moves, before our own cancel arrives. Its text (▽...)
@@ -325,6 +372,43 @@ impl ITfCompositionSink_Impl for TextService_Impl {
     }
 }
 
+/// Whether the key is only a modifier, which does not remove a message.
+fn is_modifier(wparam: WPARAM) -> bool {
+    let vk = VIRTUAL_KEY(wparam.0 as u16);
+    [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_CAPITAL].contains(&vk)
+}
+
+/// Whether the application asked text services to leave the keyboard
+/// alone in `context`. Chromium-based browsers do so while no editable
+/// field has the focus (and in password fields): taking keys there would
+/// hide them from the page, e.g. Vimium's `j` never saw its key-up and
+/// kept scrolling.
+fn keyboard_disabled(context: Option<&ITfContext>) -> bool {
+    let Some(compartments) = context.and_then(|c| c.cast::<ITfCompartmentMgr>().ok()) else {
+        return false;
+    };
+    [
+        GUID_COMPARTMENT_KEYBOARD_DISABLED,
+        GUID_COMPARTMENT_EMPTYCONTEXT,
+    ]
+    .iter()
+    .any(|guid| {
+        // SAFETY: plain queries; the VARIANT is ours and cleared here.
+        unsafe {
+            let Ok(compartment) = compartments.GetCompartment(guid) else {
+                return false;
+            };
+            let Ok(mut value) = compartment.GetValue() else {
+                return false;
+            };
+            let on = value.Anonymous.Anonymous.vt == VT_I4
+                && value.Anonymous.Anonymous.Anonymous.lVal != 0;
+            let _ = VariantClear(&mut value);
+            on
+        }
+    })
+}
+
 fn thread_mgr_ref(cell: &RefCell<Option<ITfThreadMgr>>) -> Result<ITfThreadMgr> {
     cell.borrow()
         .clone()
@@ -338,12 +422,22 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
 
     // OnTest* only decide; they never change the document.
 
-    fn OnTestKeyDown(&self, _: Ref<ITfContext>, wparam: WPARAM, lparam: LPARAM) -> Result<BOOL> {
-        guard(|| self.test_key(wparam, lparam, KeyKind::Down))
+    fn OnTestKeyDown(
+        &self,
+        context: Ref<ITfContext>,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Result<BOOL> {
+        guard(|| self.test_key(context, wparam, lparam, KeyKind::Down))
     }
 
-    fn OnTestKeyUp(&self, _: Ref<ITfContext>, wparam: WPARAM, lparam: LPARAM) -> Result<BOOL> {
-        guard(|| self.test_key(wparam, lparam, KeyKind::Up))
+    fn OnTestKeyUp(
+        &self,
+        context: Ref<ITfContext>,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Result<BOOL> {
+        guard(|| self.test_key(context, wparam, lparam, KeyKind::Up))
     }
 
     fn OnKeyDown(&self, context: Ref<ITfContext>, wparam: WPARAM, lparam: LPARAM) -> Result<BOOL> {

@@ -4,7 +4,12 @@
 # are not used).
 # Usage (from the repository root, as the normal user):
 #   powershell -ExecutionPolicy Bypass -File tests\run-tsf-bench.ps1 DDSKK_CHECKOUT_DIR SKK_JISYO_L `
-#       [-Rounds 20] [-Gap 30] [-Control edit|richedit] [-Emacs PATH]
+#       [-Rounds 20] [-Gap 30] [-Control edit|richedit] [-Ime ddskk|corvus|msime] [-Emacs PATH]
+# -Ime corvus types the same keys through CorvusSKK (installed and in the
+# user's input methods), with its mode keys read from its settings, for
+# comparison: compare "SendInput -> redrawn (all keys)". CorvusSKK uses
+# the user's own settings and dictionaries. -Ime msime types the same
+# text through Microsoft IME with keys of its own.
 # The installed DLL must be a build that writes the trace (TSF loads the
 # registered DLL; see tests\run-tsf-test.ps1 -Install). Do not type or
 # click while it runs: the keys go to the focused window, and the run
@@ -19,6 +24,7 @@ param(
     [int]$Rounds = 20,
     [int]$Gap = 30,
     [ValidateSet('edit', 'richedit')][string]$Control = 'edit',
+    [ValidateSet('ddskk', 'corvus', 'msime')][string]$Ime = 'ddskk',
     [string]$Emacs = 'emacs'
 )
 $ErrorActionPreference = 'Continue'
@@ -41,7 +47,7 @@ try {
     $out = Join-Path $h 'bench-out.txt'
     $err = Join-Path $h 'bench-err.txt'
     $p = Start-Process -FilePath (Join-Path $release 'ddskk-bridge-tsf-harness.exe') -NoNewWindow -Wait -PassThru `
-        -ArgumentList @('bench', '--rounds', $Rounds, '--gap', $Gap, '--control', $Control) `
+        -ArgumentList @('bench', '--rounds', $Rounds, '--gap', $Gap, '--control', $Control, '--ime', $Ime) `
         -RedirectStandardOutput $out -RedirectStandardError $err
     Get-Content $out -Encoding UTF8
     Get-Content $err -Encoding UTF8

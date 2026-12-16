@@ -7,10 +7,13 @@
 # not used). -Control lifetime (also part of all, but not with
 # -AppContainer) switches input methods and exits applications while the
 # IME has state, and checks that nothing is left behind (COM lifetime).
+# With -Settings keys (also part of all), it types keys-cases.txt and
+# keys-tsf-cases.txt with the personal settings of keys-init.el, which
+# change the keys the IME takes (EDIT and RichEdit only).
 # Usage (from the repository root, as the normal user):
 #   powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 DDSKK_CHECKOUT_DIR `
 #       [-Control edit|richedit|password|lifetime|all] [-Gap 30] [-Emacs PATH] [-Install] [-AppContainer]
-#       [-Arch x64|x86]
+#       [-Arch x64|x86] [-Settings default|keys|all]
 # The installed DLL must be a build that writes the trace (TSF loads the
 # registered DLL). -Install builds and installs it first, which asks for
 # administrator rights (UAC). Do not type or click while it runs: the
@@ -29,7 +32,8 @@ param(
     [string]$Emacs = 'emacs',
     [switch]$Install,
     [switch]$AppContainer,
-    [ValidateSet('x64', 'x86')][string]$Arch = 'x64'
+    [ValidateSet('x64', 'x86')][string]$Arch = 'x64',
+    [ValidateSet('default', 'keys', 'all')][string]$Settings = 'all'
 )
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -72,14 +76,27 @@ $controls = if ($Control -ne 'all') { @($Control) }
 # The lifetime test asks the server for its connections (with the token of
 # the discovery file) and runs itself again: not from inside an AppContainer.
 if ($AppContainer -and $controls -contains 'lifetime') { throw '-Control lifetime cannot run with -AppContainer' }
+$runs = @()
+if ($Settings -ne 'keys') { $runs += @($controls | ForEach-Object { @{ Control = $_; Keys = $false } }) }
+if ($Settings -ne 'default') {
+    $runs += @($controls | Where-Object { $_ -in 'edit', 'richedit' } |
+        ForEach-Object { @{ Control = $_; Keys = $true } })
+}
+if ($runs.Count -eq 0) { throw "-Settings keys has no test for -Control $Control" }
 $failed = $false
 try {
-    foreach ($c in $controls) {
+    foreach ($run in $runs) {
+        $c = $run.Control
         # A fresh server per control: the cases teach the dictionary.
         Remove-Item -LiteralPath (Join-Path $h '.ddskk-bridge\user') -Recurse -Force -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Path (Join-Path $h '.ddskk-bridge\user') | Out-Null
         Copy-Item -LiteralPath (Join-Path $Root 'examples\user-init.el') `
             -Destination (Join-Path $h '.ddskk-bridge\user\init.el')
+        if ($run.Keys) {
+            'settings: keys-init.el'
+            $more = [IO.File]::ReadAllText((Join-Path $Root 'tests\fixtures\keys-init.el'))
+            [IO.File]::AppendAllText((Join-Path $h '.ddskk-bridge\user\init.el'), $more)
+        }
         $server = Start-TestServer (Join-Path $release 'ddskk-bridge-server.exe') $h (Join-Path $Root 'lisp') $Emacs
         try {
             # Through files, not a pipeline: PowerShell 5.1 waits on pipes
@@ -87,12 +104,16 @@ try {
             $out = Join-Path $h 'out.txt'
             $err = Join-Path $h 'err.txt'
             # Emacs cannot be killed from inside an AppContainer.
-            $cases = if ($c -eq 'password') { @('e2e-password-cases.txt') }
+            $cases = if ($run.Keys -and $AppContainer) { @('keys-cases.txt') }
+                     elseif ($run.Keys) { @('keys-cases.txt', 'keys-tsf-cases.txt') }
+                     elseif ($c -eq 'password') { @('e2e-password-cases.txt') }
                      elseif ($AppContainer) { @('e2e-cases.txt') }
                      else { @('e2e-cases.txt', 'e2e-tsf-cases.txt') }
             $harnessArgs = if ($c -eq 'lifetime') { @('lifetime', '--gap', $Gap) }
                            else { @('test') + @($cases | ForEach-Object { "`"$(Join-Path $Root "tests\fixtures\$_")`"" }) +
                                   @('--control', $c, '--gap', $Gap) }
+            # C-l does not return to ASCII input with these settings.
+            if ($run.Keys) { $harnessArgs += @('--reset', '"<escape> <escape> <escape> <escape> <muhenkan>"') }
             if ($AppContainer) { $harnessArgs = @('--appcontainer') + $harnessArgs }
             $p = Start-Process -FilePath $harness -NoNewWindow -Wait -PassThru `
                 -ArgumentList $harnessArgs `
