@@ -795,6 +795,19 @@ after all commits and pass-through keys."
     (ddskk-engine-close a)
     (ddskk-engine-close b)))
 
+;; l で始まる規則を足すと、▽ の中の l は途中のローマ字になる。そこで矢印を
+;; 押すと l の規則（英数へ）が働き、▽ は確定する。
+(ert-deftest ddskk-engine-motion-ends-pending-mode-key ()
+  (let* ((skk-rom-kana-rule-list (cons '("la" nil "ぁ") skk-rom-kana-rule-list))
+         (skk-rule-tree (skk-compile-rule-list skk-rom-kana-base-rule-list
+                                               skk-rom-kana-rule-list)))
+    (dolist (keys '("C-j A l <right>" "C-j A l C-b"))
+      (pcase-let ((`(,text ,last) (ddskk-engine-test--run keys)))
+        (should (equal text "あ"))
+        (should (equal (plist-get last :preedit) ""))
+        (should-not (plist-get last :composing))
+        (should (eq (plist-get last :mode) 'latin))))))
+
 (ert-deftest ddskk-engine-reset-cancels ()
   (let ((c (ddskk-engine-test--fresh-context)))
     (ddskk-engine-test--run "C-j Kanji SPC" c)
