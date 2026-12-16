@@ -28,6 +28,14 @@ DDSKK Bridge と比べている間に見つけた、本家 DDSKK（17.2、e8bf68
 - 原因: =skk-kana-input= の比較（skk.el:1288）が、カーソルの後ろの文字を =skk-char-to-unibyte-string= （skk-macs.el:168）で ISO-8859-1 にしている。日本語の括弧は変換できないので、決して一致しない。 =skk-jisx0208-latin-insert= は =char-to-string= で比べている
 - 確認が要ること: どちらの動きが意図したものか。入れ子の括弧を続けて打つには、重ねるほうが便利
 
+* ローマ字の途中で Q、DEL と打つと、▽ のない変換中に取り残される
+- 設定: =l= で始まるローマ字の規則を足す。 =(setq skk-rom-kana-rule-list '(("la" nil "ぁ")))=
+- 操作: ひらがなモードで =a l Q DEL=
+- 結果: ▽ は消えるが、 =skk-henkan-mode= は =on= のまま。 =ki= と打つと「き」にならず、ki がそのまま入る。C-g では抜けられず、C-j で戻る
+- 期待: ▽ が消えたら、ひらがなの入力に戻る。 =a k Q DEL= ではそうなる
+- 原因（推定）: Q の後も =skk-current-rule-tree= に l の途中が残る。 =skk-delete-backward-char= は途中のローマ字がないときだけ確定するので、▽ の文字だけを消す
+- 確かめ方: キーボードマクロ（2026-12-17）。 =emacs -nw= ではまだ試していない
+
 * 数値変換のタイプの説明に #8 がない
 - =skk-show-num-type-info= （skk.el:2413）が出す説明に、 =#8= （桁区切り、1,234,567）がない。 =skk-num-type-alist= と =skk-num-exp= の説明にはある
 

@@ -318,8 +318,8 @@ pub struct Response {
     /// The annotation of the candidate shown now; see `message`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotation: Option<Annotation>,
-    /// Set when the engine cancelled input it cannot handle yet, e.g.
-    /// `interaction-unsupported`.
+    /// `command-error` if a command ended with an error; `message` has its
+    /// text.  (Up to 0.2.1 also `interaction-unsupported`.)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
     /// The user's frontend settings, in the reply to `open`.

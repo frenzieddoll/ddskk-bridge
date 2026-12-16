@@ -150,6 +150,7 @@ Rustの依存は初期段階ではserde、serde_json、windows系を中心とし
 - 入力モード（ASCII／ひらがな／カタカナ等）は全体で1つとし、フォーカスを得たセッションに現在のモードを適用する。フォーカス喪失で未確定を取消すため、同時に未確定を持つのは1セッションのみとなる。DDSKKバッファを1つだけ使い回す方式で足りるかをPhase 1で検証する。
 
 ** Phase 1の実装（lisp/ddskk-engine.el）
+最初の作りの記録。今の作り（DDSKK を止めずに、コマンドループの中で待たせる）は [[file:ddskk-bridge-engine-refactoring-plan.org][ddskk-bridge-engine-refactoring-plan.org]] にある。
 - キーは `execute-kbd-macro' で1キーずつEmacsのコマンドループに通す。DDSKKは this-command-keys や last-command-event、pre/post-command-hook、newline・keyboard-quit等へのadviceに依存するため、コマンドを直接 funcall するより忠実。コマンドループは選択ウィンドウのバッファで実行するので、セッションバッファを選択ウィンドウに表示する。
 - バッファは「確定済み＋未確定（▽/▼以降）」で、ローマ字の途中は skk-prefix（オーバーレイ表示）にある。確定済みの終端をマーカーで覚えて差分を確定文字列とし、未確定が無くなったときだけバッファを空にする。ローマ字途中に確定済み部分を消すとポイントが動き、DDSKKがprefixを捨てる（KiNInaru が「気にある」になる）ため。
 - 候補一覧（skk-henkan-show-candidates の read-event）と辞書登録（ミニバッファ）は未対応。read-event系がマクロ終端で呼ばれた時点、またはミニバッファに入る時点で検出し、DDSKK標準のC-gで取消して interaction-unsupported を返す。
