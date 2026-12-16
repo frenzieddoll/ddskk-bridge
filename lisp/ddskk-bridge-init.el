@@ -229,15 +229,15 @@ FORMAT and ARGS are as for `format'."
          (push (cons symbol (default-value symbol)) values))))
     values))
 
-(defun ddskk-bridge--first-skk-mode (skk-mode-function &rest args)
-  "Start DDSKK: call SKK-MODE-FUNCTION with ARGS for the first time.
+(defun ddskk-bridge--first-skk-mode (orig &rest args)
+  "Start DDSKK: call ORIG with ARGS for the first time.
 If that fails because of the personal settings, start without them."
   (advice-remove 'skk-mode #'ddskk-bridge--first-skk-mode)
   (let ((snapshot (ddskk-bridge--settings-snapshot)))
     (advice-add 'load :around #'ddskk-bridge--load-personal)
     (unwind-protect
         (condition-case err
-            (apply skk-mode-function args)
+            (apply orig args)
           ((error quit)
            (ddskk-bridge--config-error
             "%s: 設定の値に問題があり、DDSKK を起動できませんでした: %s\n個人設定を使わずに動いています。"
@@ -250,7 +250,7 @@ If that fails because of the personal settings, start without them."
            (setq skk-mode nil)
            (kill-local-variable 'skk-rule-tree)
            (let ((ddskk-bridge--ignore-personal t))
-             (apply skk-mode-function args))))
+             (apply orig args))))
       (advice-remove 'load #'ddskk-bridge--load-personal)))
   (ddskk-bridge-keys-finish)
   (ddskk-bridge-frontend-finish)

@@ -19,6 +19,7 @@ try {
         -l "$Root\tests\ddskk-engine-test.el" `
         -l "$Root\tests\ddskk-server-test.el" `
         -l "$Root\tests\ddskk-bridge-jisyo-test.el" `
+        -l "$Root\tests\ddskk-dependencies-test.el" `
         -f ert-run-tests-batch-and-exit
     $code = $LASTEXITCODE
 } finally {
