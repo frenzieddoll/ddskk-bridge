@@ -233,7 +233,11 @@ impl<C: Connector> Frontend<C> {
             self.probe();
         }
         if self.ready() {
-            self.state.takes_key(key)
+            let taken = self.state.takes_key(key);
+            if !taken {
+                self.state.note_app_key(key);
+            }
+            taken
         } else {
             // C-j starts the server if needed; without one, C-j and C-l
             // (or the user's keys for them) are taken and do nothing.
@@ -383,12 +387,14 @@ impl<C: Connector> Frontend<C> {
                     Action::SendKey {
                         context,
                         generation,
+                        after_app_key,
                         key,
                     } => {
                         outcome.taken = true;
                         let body = RequestBody::Key {
                             context: context.clone(),
                             generation: Some(generation),
+                            after_app_key,
                             key: key.clone(),
                         };
                         queue.push_back(match self.call(body) {

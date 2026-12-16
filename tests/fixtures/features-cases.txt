@@ -280,3 +280,52 @@ jisyo: てすと /一;壱/二;弐/三/四/五;いつつ/
 C-j Tesuto SPC	document: ""  preedit: "▼一"  message: 壱
 C-j Tesuto SPC SPC SPC SPC SPC	document: ""  preedit: "▼"  list: A:五; [rest 0]
 C-j Hoge SPC Tesuto SPC	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: ▼一|
+
+[直前の文字を見る入力]
+init: (setq skk-use-auto-kutouten t)
+C-j ohsaka ohta	document: "おおさかおおた"  preedit: ""
+C-j o q hta	document: "おオタ"  preedit: ""
+C-j 1.2,a.	document: "1.2,あ。"  preedit: ""
+C-j 1 BS .	document: "。"  preedit: ""
+
+[補完で前の候補に戻る]
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: かしたんぽ /瑕疵担保/
+jisyo: かしや /貸家/
+C-j Kasi TAB TAB S-TAB	document: ""  preedit: "▽かしたんぽ"
+
+[登録の中の RET]
+C-j Tesuto SPC Kanji SPC RET	document: "漢字"  preedit: ""
+C-j Tesuto SPC kan RET	document: "かん"  preedit: ""
+
+[▽の移動と打ちかけのローマ字]
+C-j Kan C-b SPC	document: ""  preedit: "▼かん"  registration: [辞書登録] か: |
+C-j Kank C-b	document: ""  preedit: "▽かん"
+
+[登録の中の RET で確定だけする]
+init: (setq skk-egg-like-newline t)
+C-j Tesuto SPC Kanji SPC RET	document: ""  preedit: "▼てすと"  registration: [辞書登録] てすと: 漢字|
+C-j Tesuto SPC Kanji SPC RET RET	document: "漢字"  preedit: ""
+
+[登録の初期値]
+init: (setq skk-read-from-minibuffer-function (lambda () skk-henkan-key))
+C-j Hoge SPC	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: ほげ|
+C-j Hoge SPC RET	document: "ほげ"  preedit: ""
+
+[登録での送り仮名の確認]
+init: (setq skk-check-okurigana-on-touroku t)
+C-j TobidaSu tobidasu RET y	document: "とびす"  preedit: ""
+C-j TobidaSu tobidasu RET n	document: "とびだすす"  preedit: ""
+
+[打ちかけのローマ字を出さない]
+init: (setq skk-echo nil)
+C-j k	document: ""  preedit: ""
+C-j Kak	document: ""  preedit: "▽か"
+C-j kya	document: "きゃ"  preedit: ""
+
+[数値変換の空の候補]
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: # /#1/#0/#3/#2/#5/#9/#8/
+C-j Q1234 SPC SPC SPC SPC SPC	document: ""  preedit: "▼"  list: A:壱阡弐百参拾四 S:1,234 [rest 0]

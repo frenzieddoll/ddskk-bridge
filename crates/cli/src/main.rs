@@ -327,6 +327,9 @@ impl Session {
         for (label, key) in parse_keys(notation)? {
             self.doc.message = None;
             let taken = self.state.takes_key(&key);
+            if !taken {
+                self.state.note_app_key(&key);
+            }
             if !taken && !self.check_routing {
                 self.doc.pass_through(&key);
                 if !self.quiet {
@@ -334,12 +337,18 @@ impl Session {
                 }
                 continue;
             }
+            let after_app_key = self
+                .state
+                .focus
+                .as_mut()
+                .is_some_and(|f| std::mem::take(&mut f.app_key));
             let start = Instant::now();
             let response = self
                 .client
                 .call(RequestBody::Key {
                     context: CONTEXT.into(),
                     generation: None,
+                    after_app_key,
                     key: key.clone(),
                 })
                 .map_err(|e| e.to_string())?;

@@ -525,7 +525,7 @@ the engine still sees it, to commit before the application gets it."
           (t
            (plist-put state :seq (1+ (plist-get state :seq)))
            (ddskk-server--result-reply id context state
-                                       (ddskk-engine-key eid event))))))
+                                       (ddskk-engine-key eid event (alist-get 'after_app_key req)))))))
       ("focus"
        (let ((focused (alist-get 'focused req)))
          (unless focused

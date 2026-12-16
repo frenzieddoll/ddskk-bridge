@@ -60,7 +60,7 @@ launcher は Emacs を起動するたびに %LOCALAPPDATA%\ddskk-bridge\emacs.lo
 | hello | token | 認証。応答に server（=ddskk-bridge (Emacs <版>; <DDSKK の版>)=）, mode |
 | ping | | 疎通確認 |
 | open | context | 入力コンテキストを作る（世代1） |
-| key | context, generation?, key | キーを1つ処理する |
+| key | context, generation?, after_app_key?, key | キーを1つ処理する |
 | focus | context, focused | フォーカスの取得・喪失。喪失は未確定を取消し世代を進める |
 | reset | context | 未確定を取消し世代を進める |
 | close | context | コンテキストを破棄する |
@@ -87,6 +87,7 @@ config も token を要る（利用者のファイルのパスを含むため）
 個人設定なしで動いている。
 
 context は接続ごとの名前空間。切断すると、その接続のコンテキストはすべて破棄される。
+after_app_key が true なら、前の key の後にアプリが別のキーを受け取った（カーソルの前の文字は、最後に確定した文字とは限らない）。
 key の generation が現在の世代と違えば =stale_generation= で拒否する（省略時は検査しない）。
 
 ** キー

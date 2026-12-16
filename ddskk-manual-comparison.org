@@ -13,15 +13,20 @@ DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説
 * まとめ
 | 判定 | 意味                                                             |            数 |
 |------+------------------------------------------------------------------+---------------|
-| ○    | 本物と比べて、入力の結果が同じ                                   |           101 |
+| ○    | 本物と比べて、入力の結果が同じ                                   |           109 |
 | ◇    | Bridge で動くことは確かめてある（本物とは比べていない）          |            10 |
-| △    | 使えるが、違うところがある                                       |            21 |
+| △    | 使えるが、違うところがある                                       |            13 |
 | 未   | 未実装。これから作る予定か、止めてあるもの                       |            13 |
 | －   | 対象外。Emacs の画面・バッファ、外部のプログラム、通信の機能など | 124 + face 24 |
 | ？   | まだ確かめていない                                               |            10 |
 
 * 見つかった差
-「原因」に（推定）とあるもの以外は、コードで確かめた。
+0.2.0 で見つかった差。「原因」に（推定）とあるもの以外は、コードで確かめた。
+
+このうち 1・3・4・5・6・7・9・12 は 0.2.0 の後に直した（2026-12-16、同じケースで本物と一致）。下の表の判定は、直した後のもの。
+- 1・7: 直前の文字を見るのは、その文字を確定した後に、アプリがほかのキー（BS・矢印・RET など）を受け取っていないときだけ。マウスでカーソルを動かしたことは分からないので、そのときは動かす前の文字で決まる
+- 12: 本物は空の候補で一覧を切り、その後ろの候補を選べなくする。Bridge は空の候補だけを除く
+- 2・8・10 は後で直す。11 は、キーの意味が OS で違うので、要望が出たら決める
 
 | 差 | 打つキーと設定                                                                                  | 本物の DDSKK                 | Bridge                                       | 原因                                                                                                        |
 |----+-------------------------------------------------------------------------------------------------+------------------------------+----------------------------------------------+-------------------------------------------------------------------------------------------------------------|
@@ -70,8 +75,8 @@ DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説
 | =skk-previous-candidate-keys=             | ○    |                                                                    | 次候補・前候補               |
 | =skk-show-candidates-nth-henkan-char=     | ○    |                                                                    | 次候補・前候補               |
 | =skk-henkan-number-to-display-candidates= | ○    |                                                                    | 次候補・前候補               |
-| =skk-read-from-minibuffer-function=       | △    | 差 5                                                               | 辞書登録モード               |
-| =skk-check-okurigana-on-touroku=          | △    | 差 3                                                               | 送り仮名が有る場合の辞書登録 |
+| =skk-read-from-minibuffer-function=       | ○    | 0.2.0 では差 5                                                     | 辞書登録モード               |
+| =skk-check-okurigana-on-touroku=          | ○    | 0.2.0 では差 3                                                     | 送り仮名が有る場合の辞書登録 |
 | =skk-isearch-mode-string-alist=           | －   | Emacs の検索                                                       | skk-isearch と入力モード     |
 | =skk-tut-file=                            | －   | チュートリアル                                                     | チュートリアル               |
 | =skk-tut-lang=                            | －   | チュートリアル                                                     | チュートリアル               |
@@ -105,8 +110,8 @@ DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説
 | =skk-try-completion-char=                       | ○    |                                                                                                                               | 読みの補完                                                           |
 | =skk-next-completion-char=                      | ○    |                                                                                                                               | 読みの補完                                                           |
 | =skk-previous-completion-char=                  | ○    |                                                                                                                               | 読みの補完                                                           |
-| =skk-previous-completion-use-backtab=           | △    | 差 6                                                                                                                          | 読みの補完                                                           |
-| =skk-previous-completion-backtab-key=           | △    | 差 6                                                                                                                          | 読みの補完                                                           |
+| =skk-previous-completion-use-backtab=           | ○    | 0.2.0 では差 6                                                                                                                | 読みの補完                                                           |
+| =skk-previous-completion-backtab-key=           | ○    | 0.2.0 では差 6                                                                                                                | 読みの補完                                                           |
 | =skk-comp-lisp-symbol=                          | ○    |                                                                                                                               | 読みの補完                                                           |
 | =skk-start-henkan-with-completion-char=         | ○    | 既定の M-SPC は Windows のキーなので、別のキーに変えて比べた                                                                  | 補完しながら変換                                                     |
 | =skk-dcomp-activate=                            | △    | 文字は同じ。補完した部分の見分けがつかない                                                                                    | 動的補完                                                             |
@@ -130,15 +135,15 @@ DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説
 | =skk-itaiji-jisyo=                              | 未   | 再変換が要る                                                                                                                  | 異体字へ変換する                                                     |
 | =skk-search-itaiji=                             | 未   | 再変換が要る                                                                                                                  | 異体字へ変換する                                                     |
 | =skk-j-mode-function-key-usage=                 | ○    | conversion だけ。F2・F7〜F10 で比べた                                                                                         | ファンクションキーの使い方                                           |
-| =skk-kana-input-search-function=                | △    | 差 1。▽の中では同じ                                                                                                           | ■モードに関連するその他の変数                                        |
+| =skk-kana-input-search-function=                | ○    | 0.2.0 では差 1                                                                                                                | ■モードに関連するその他の変数                                        |
 | =skk-kutouten-type=                             | ○    |                                                                                                                               | ■モードに関連するその他の変数                                        |
-| =skk-use-auto-kutouten=                         | △    | 差 7                                                                                                                          | ■モードに関連するその他の変数                                        |
+| =skk-use-auto-kutouten=                         | ○    | 0.2.0 では差 7                                                                                                                | ■モードに関連するその他の変数                                        |
 | =skk-auto-paren-string-alist=                   | △    | 差 2                                                                                                                          | 閉じ括弧の自動入力                                                   |
 | =skk-use-auto-enclose-pair-of-region=           | －   | Emacs のバッファや編集の機能                                                                                                  | リージョンを括弧で囲む                                               |
 | =skk-kakutei-key=                               | ○    | 英字入力から始めるキーにもするには ddskk-bridge-latin-mode-map にも書く。カタカナでは、ひらがなに戻る（bridge の C-j と同じ） | 確定するキー                                                         |
 | =skk-henkan-show-candidates-keys=               | ○    |                                                                                                                               | 候補の選択に用いるキー                                               |
 | =skk-henkan-rest-indicator=                     | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | 候補の選択に用いるキー                                               |
-| =skk-egg-like-newline=                          | △    | 差 4。登録の外では同じ                                                                                                        | ▼モードでの RET                                                      |
+| =skk-egg-like-newline=                          | ○    | 0.2.0 では差 4                                                                                                                | ▼モードでの RET                                                      |
 | =skk-delete-implies-kakutei=                    | ○    |                                                                                                                               | ▼モードでの BS                                                       |
 | =skk-delete-okuri-when-quit=                    | ○    |                                                                                                                               | 送りあり変換中の C-g                                                 |
 | =skk-sticky-double-interval=                    | △    | 差 8                                                                                                                          | 変換位置の指定方法                                                   |
@@ -237,7 +242,7 @@ DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説
 | =skk-look-expanded-word-only=                   | －   | 外部のプログラムが要る                                                                                                        | 英単語をあいまいに変換して取り出した後、更に再帰的な英和変換を行う   |
 | =skk-search-lisp-symbol=                        | ○    |                                                                                                                               | Lisp シンボル名の補完検索変換                                        |
 | =skk-completion-search-char=                    | ○    |                                                                                                                               | Lisp シンボル名の補完検索変換                                        |
-| =skk-echo=                                      | △    | 差 9                                                                                                                          | 仮名文字のローマ字プレフィックスのエコー                             |
+| =skk-echo=                                      | ○    | 0.2.0 では差 9                                                                                                                | 仮名文字のローマ字プレフィックスのエコー                             |
 | =skk-use-color-cursor=                          | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                                                            | 入力モードを示すカーソル色に関する設定                               |
 | =skk-show-inline=                               | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | 現在のウィンドウにインライン表示する                                 |
 | =skk-inline-show-background-color=              | －   | 候補一覧の出し方。IME のウィンドウに出す。設定しても選び方は変わらない                                                        | 現在のウィンドウにインライン表示する                                 |
