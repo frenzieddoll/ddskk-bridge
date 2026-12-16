@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">DDSKK Bridge</title>
+  <desc id="desc">An outlined downward triangle separated by a diagonal gap from a curved bridge that joins a filled downward triangle, on a purple rounded square.</desc>
+  <defs>
+    <linearGradient id="purple" x1="0" y1="0" x2="0.82" y2="1">
+      <stop offset="0" stop-color="#714AA6"/>
+      <stop offset="0.55" stop-color="#55358D"/>
+      <stop offset="1" stop-color="#392263"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="252" height="252" rx="53" fill="url(#purple)"/>
+  <path d="M121 83 C156 83 185 109 197 148 L185 148 C174 116 146 92 114 95 Z" fill="#FFFFFF"/>
+  <path d="M29 59 H122 L75.5 139 Z" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M138 145 H226 L182 221 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round"/>
+</svg>

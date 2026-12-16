@@ -1,6 +1,8 @@
 #+TITLE: DDSKK Bridge
 #+LANGUAGE: ja
 
+[[file:assets/icon-128.png]]
+
 GNU Emacs 上の本物の DDSKK を変換エンジンとする Windows の IME（Text Services Framework）。
 SKK の再実装ではなく、ローマ字規則・送り仮名・変換・辞書登録・個人設定は DDSKK がそのまま決める。
 名前の Bridge は、DDSKK 本体には一切手を加えず、Windows と DDSKK をつなぐ部分だけを作っていることを表す。
@@ -239,6 +241,8 @@ Emacs と、その DLL（libgmp・libwinpthread）のソースは、0.2.0 から
 | crates/cli | ddskk-cli。端末から本物の DDSKK を動かす（テスト・計測用） |
 | crates/tsf-harness | TSF を通した結合テスト・計測用のテストウィンドウ |
 | lisp/ | ddskk-bridge-init.el（IME に要る DDSKK 設定）、ddskk-engine.el（DDSKK を外から1キーずつ動かす）、ddskk-server.el（常駐サーバー）、ddskk-bridge-jisyo.el（個人辞書の正規化・マージ）、ddskk-bridge-dictionaries.el（共通・追加の辞書）、ddskk-bridge-keys.el（受け取るキー）、ddskk-bridge-frontend.el（色・表示文字・使わないアプリ）、ddskk-bridge-network.el（外への接続を止める）、ddskk-bridge-study.el（文脈の学習の保存） |
+| assets/ | アイコン。原本は icon.svg（24 px 以下は icon-small.svg）で、ほかは tools/generate-icons.py で作る |
+| tools/ | アイコンの生成と、EXE・DLL への埋め込み（windows-resource.rs） |
 | installer/ | setup.exe の作成（build-package.ps1、ddskk-bridge.iss）と開発用の登録スクリプト（install.ps1） |
 | tests/ | ERT、結合テストのスクリプトと fixtures |
 | release-notes/ | リリースの説明。タグと同じ名前のファイルを CI が使う |
