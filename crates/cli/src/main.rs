@@ -219,6 +219,8 @@ impl Drop for EmacsServer {
 #[derive(Default)]
 struct Document {
     text: String,
+    /// Bytes of `text` after the caret.
+    after: usize,
     preedit: String,
     candidates: Option<CandidateList>,
     registration: Option<Registration>,
@@ -230,7 +232,13 @@ impl Document {
     fn apply_effects(&mut self, effects: &[Effect]) {
         for effect in effects {
             match effect {
-                Effect::Commit { text } => self.text.push_str(text),
+                Effect::Commit { text, cursor } => {
+                    self.insert(text);
+                    let units = text.encode_utf16().count();
+                    let cursor = cursor.map_or(units, |c| c as usize).min(units);
+                    let after: Vec<u16> = text.encode_utf16().skip(cursor).collect();
+                    self.after += String::from_utf16_lossy(&after).len();
+                }
                 Effect::SetPreedit { text, .. } => self.preedit = text.clone(),
                 Effect::ClearPreedit => self.preedit.clear(),
                 Effect::ShowCandidates(list) => self.candidates = Some(list.clone()),
@@ -244,17 +252,24 @@ impl Document {
         }
     }
 
+    fn insert(&mut self, text: &str) {
+        self.text.insert_str(self.text.len() - self.after, text);
+    }
+
     fn pass_through(&mut self, key: &KeyEvent) {
         match (
             key.text.as_deref(),
             key.symbol.as_deref(),
             key.modifiers.is_empty(),
         ) {
-            (Some(t), _, _) => self.text.push_str(t),
-            (_, Some("return"), true) => self.text.push('\n'),
-            (_, Some("space"), true) => self.text.push(' '),
+            (Some(t), _, _) => self.insert(t),
+            (_, Some("return"), true) => self.insert("\n"),
+            (_, Some("space"), true) => self.insert(" "),
             (_, Some("backspace"), true) => {
-                self.text.pop();
+                let at = self.text.len() - self.after;
+                if let Some((start, _)) = self.text[..at].char_indices().next_back() {
+                    self.text.remove(start);
+                }
             }
             _ => {}
         }
@@ -271,7 +286,12 @@ fn describe(label: &str, taken: bool, response: Option<&Response>) -> String {
     }
     for effect in &response.effects {
         match effect {
-            Effect::Commit { text } => out += &format!(" commit={text:?}"),
+            Effect::Commit { text, cursor } => {
+                out += &format!(" commit={text:?}");
+                if let Some(cursor) = cursor {
+                    out += &format!("@{cursor}");
+                }
+            }
             Effect::SetPreedit { text, cursor } => out += &format!(" preedit={text:?}@{cursor}"),
             Effect::ClearPreedit => {}
             Effect::ShowCandidates(list) => out += &format!(" list=[{list}]"),
@@ -593,6 +613,7 @@ mod tests {
         doc.apply_effects(&[
             Effect::Commit {
                 text: "漢字".into(),
+                cursor: None,
             },
             Effect::SetPreedit {
                 text: "▽か".into(),
@@ -601,5 +622,14 @@ mod tests {
         ]);
         assert_eq!(doc.text, "a\n漢字");
         assert_eq!(doc.preedit, "▽か");
+        doc.apply_effects(&[Effect::Commit {
+            text: "「」".into(),
+            cursor: Some(1),
+        }]);
+        doc.pass_through(&KeyEvent::text('x'));
+        assert_eq!(doc.text, "a\n漢字「x」");
+        doc.pass_through(&KeyEvent::named(NamedKey::Backspace));
+        doc.pass_through(&KeyEvent::named(NamedKey::Backspace));
+        assert_eq!(doc.text, "a\n漢字」");
     }
 }

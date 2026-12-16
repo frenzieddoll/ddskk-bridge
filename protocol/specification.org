@@ -131,12 +131,12 @@ frontend は個人設定（~/.ddskk-bridge/user/init.el）の変数から作る�
   - =henkan= 変換中に独自の意味があるもの。変換中はどのキーも送るが、henkan・muhenkan だけはここにあるときに限る。既定は ESC
 
 effects:
-- ={"type":"commit","text":"漢字"}= 文書に挿入する
+- ={"type":"commit","text":"漢字"}= 文書に挿入する。cursor があれば、挿入した文字の中のその位置（UTF-16 code unit）にカーソルを置く（自動で入れた括弧の間。={"type":"commit","text":"「」","cursor":1}=）。なければ末尾
 - ={"type":"set_preedit","text":"▽か","cursor":2}= 未確定文字列を置き換える。cursor は UTF-16 code unit
 - ={"type":"clear_preedit"}=
 - ={"type":"show_candidates","keys":["A","S"],"items":["寛治","莞爾"],"rest":1,"more":true}= 候補一覧（1ページ分）を出す、または差し替える。items[i] は keys[i] で選ぶ。items は表示用の文字で、skk-show-annotation に従って注釈が付く（=巻;まき=）。rest はこのページより後に見つかっている候補の数、more はさらに探せば増えうるか
 - ={"type":"hide_candidates"}= 候補一覧を閉じる（前の応答で出ていた一覧がなくなったとき）
-- ={"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3}= DDSKKの辞書登録（ミニバッファの代わり）を出す、または更新する。cursor は text の中の UTF-16 code unit。入れ子の登録では prompt が =[[辞書登録]]= になり、一番内側だけを出す。DDSKKの yes-or-no-p による確認（▼でXの辞書から削除）も同じ effect で、prompt は =Really purge "かんじ /漢字/ "? (yes or no) = のようになり、text は英字のまま入力する
+- ={"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3}= DDSKKの辞書登録（ミニバッファの代わり）を出す、または更新する。cursor は text の中の UTF-16 code unit。help があれば、欄の下に出す案内（改行を含む。数値変換のタイプの説明）。入れ子の登録では prompt が =[[辞書登録]]= になり、一番内側だけを出す。DDSKKの yes-or-no-p による確認（▼でXの辞書から削除）も同じ effect で、prompt は =Really purge "かんじ /漢字/ "? (yes or no) = のようになり、text は英字のまま入力する
 - ={"type":"hide_registration"}= 辞書登録を閉じる
 
 commit は常に preedit より前に来る（1キーで確定と次の未確定が同時に起きる）。辞書登録、候補一覧の effect はその後に来る。

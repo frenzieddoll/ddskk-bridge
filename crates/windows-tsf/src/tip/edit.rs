@@ -124,12 +124,11 @@ impl Inner {
         // SAFETY: see DoEditSession.
         unsafe {
             match op {
-                DocOp::Commit(text) => match current {
+                DocOp::Commit { text, cursor } => match current {
                     Some(c) => {
                         let range = c.composition.GetRange()?;
                         range.SetText(ec, 0, &wide(text))?;
-                        range.Collapse(ec, TF_ANCHOR_END)?;
-                        set_caret(&c.context, ec, range)?;
+                        move_caret(&c.context, ec, &range, *cursor)?;
                         c.composition.EndComposition(ec)?;
                     }
                     None => {
@@ -139,8 +138,7 @@ impl Inner {
                             INSERT_TEXT_AT_SELECTION_FLAGS(0),
                             &wide(text),
                         )?;
-                        range.Collapse(ec, TF_ANCHOR_END)?;
-                        set_caret(&self.context, ec, range)?;
+                        move_caret(&self.context, ec, &range, *cursor)?;
                     }
                 },
                 DocOp::SetPreedit { text, cursor } => {
@@ -150,12 +148,7 @@ impl Inner {
                     };
                     let range = c.composition.GetRange()?;
                     range.SetText(ec, 0, &wide(text))?;
-                    let caret = range.Clone()?;
-                    caret.Collapse(ec, TF_ANCHOR_START)?;
-                    let mut moved = 0;
-                    caret.ShiftStart(ec, *cursor as i32, &mut moved, std::ptr::null())?;
-                    caret.Collapse(ec, TF_ANCHOR_START)?;
-                    set_caret(&c.context, ec, caret)?;
+                    move_caret(&c.context, ec, &range, Some(*cursor))?;
                     *self.slot.borrow_mut() = Some(c);
                 }
                 DocOp::EndComposition => {
@@ -231,6 +224,28 @@ unsafe fn range_rect(context: &ITfContext, ec: u32, range: &ITfRange) -> Option<
         let mut clipped = BOOL::default();
         view.GetTextExt(ec, range, &mut rect, &mut clipped).ok()?;
         (rect != RECT::default()).then_some(rect)
+    }
+}
+
+/// Put the caret `cursor` UTF-16 units into `range`, or at its end.
+unsafe fn move_caret(
+    context: &ITfContext,
+    ec: u32,
+    range: &ITfRange,
+    cursor: Option<u32>,
+) -> Result<()> {
+    // SAFETY: see DoEditSession.
+    unsafe {
+        let caret = range.Clone()?;
+        if let Some(cursor) = cursor {
+            caret.Collapse(ec, TF_ANCHOR_START)?;
+            let mut moved = 0;
+            caret.ShiftStart(ec, cursor as i32, &mut moved, std::ptr::null())?;
+            caret.Collapse(ec, TF_ANCHOR_START)?;
+        } else {
+            caret.Collapse(ec, TF_ANCHOR_END)?;
+        }
+        set_caret(context, ec, caret)
     }
 }
 

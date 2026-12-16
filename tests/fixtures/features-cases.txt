@@ -329,3 +329,28 @@ jisyo: ;; okuri-ari entries.
 jisyo: ;; okuri-nasi entries.
 jisyo: # /#1/#0/#3/#2/#5/#9/#8/
 C-j Q1234 SPC SPC SPC SPC SPC	document: ""  preedit: "▼"  list: A:壱阡弐百参拾四 S:1,234 [rest 0]
+
+[自動で入れた括弧の間に入力する]
+init: (setq skk-auto-insert-paren t)
+C-j [ka	document: "「か」"  preedit: ""
+C-j [Kanji SPC	document: "「」"  preedit: "▼漢字"
+C-j [Kanji SPC C-j ka	document: "「漢字か」"  preedit: ""
+C-j [[ka	document: "「「か」」"  preedit: ""
+C-j Kanji SPC [ka	document: "漢字「か」"  preedit: ""
+C-j [ DEL	document: "」"  preedit: ""
+C-j [ka]a	document: "「か」あ」"  preedit: ""
+C-j L(a	document: "（ａ）"  preedit: ""
+
+[2 つのキーの同時打鍵]
+init: (setq skk-sticky-key '(?f ?j) skk-sticky-double-interval 5)
+C-j fjkanji SPC	document: ""  preedit: "▼漢字"
+C-j jfkanji SPC	document: ""  preedit: "▼漢字"
+C-j fa	document: "ふぁ"  preedit: ""
+C-j fja	document: ""  preedit: "▽あ"
+C-j ffa	document: "っふぁ"  preedit: ""
+C-j fujia	document: "ふじあ"  preedit: ""
+C-j f C-l j	document: "j"  preedit: ""
+
+[同時打鍵の時間を過ぎたとき]
+init: (setq skk-sticky-key '(?f ?j) skk-sticky-double-interval 0)
+C-j fja	document: "じゃ"  preedit: ""

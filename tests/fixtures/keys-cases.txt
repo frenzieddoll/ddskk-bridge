@@ -4,3 +4,9 @@ C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	document: "カabc"  preed
 C-j ka	document: "ka"  preedit: ""
 <henkan> Kann SPC	document: ""  preedit: "▼缶"  message: 金属の容器
 <henkan> Kann SPC SPC <henkan>	document: "勘"  preedit: ""
+<henkan> [ka	document: "「か」"  preedit: ""
+<henkan> [Kanji SPC	document: "「」"  preedit: "▼漢字"
+<henkan> [Kanji SPC <henkan> ka	document: "「漢字か」"  preedit: ""
+<henkan> Kanji SPC [ka	document: "漢字「か」"  preedit: ""
+<henkan> [ DEL ka	document: "か」"  preedit: ""
+<henkan> fjka	document: ""  preedit: "▽か"

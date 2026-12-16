@@ -514,6 +514,39 @@ after all commits and pass-through keys."
       (funcall forget)
       (should (equal (car (ddskk-engine-test--run "ta" c)) "た")))))
 
+(ert-deftest ddskk-engine-number-help ()
+  ;; 数を含む語の登録には、DDSKK の数値変換タイプの案内が付く。
+  (dolist (show '(t nil))
+    (let* ((skk-show-num-type-info show)
+           (c (ddskk-engine-test--fresh-context))
+           (r (plist-get (cadr (ddskk-engine-test--run "C-j Q2hoge SPC SPC" c))
+                         :registration)))
+      (should r)
+      (should (eq show (and (plist-get r :help)
+                            (string-search "#1 全角数字" (plist-get r :help))
+                            t)))
+      ;; 登録が終われば残らない。
+      (ddskk-engine-test--run "C-g C-g C-g" c)
+      (should (null (plist-get (plist-get (cadr (ddskk-engine-test--run
+                                                 "Hoge SPC SPC" c))
+                                          :registration)
+                               :help))))))
+
+(ert-deftest ddskk-engine-paren-cursor ()
+  (let ((skk-auto-insert-paren t)
+        (c (ddskk-engine-test--fresh-context)))
+    (let ((last (cadr (ddskk-engine-test--run "C-j [" c))))
+      (should (equal (plist-get last :commit) "「」"))
+      (should (eql (plist-get last :commit-cursor) 1)))
+    (let ((last (cadr (ddskk-engine-test--run "a" c))))
+      (should (equal (plist-get last :commit) "あ"))
+      (should (null (plist-get last :commit-cursor))))
+    ;; 全英モードの DDSKK は、閉じ括弧がカーソルの後ろにあれば重ねない
+    ;; （ひらがなモードでは重ねる）。アプリがキーを受け取れば分からなくなる。
+    (should (equal (plist-get (cadr (ddskk-engine-test--run "L (" c)) :commit) "（）"))
+    (should (equal (plist-get (cadr (ddskk-engine-test--run "a (" c)) :commit) "（"))
+    (should (equal (plist-get (ddskk-engine-key c ?\( t) :commit) "（）"))))
+
 (ert-deftest ddskk-engine-okurigana-question ()
   ;; 登録の終わりに DDSKK が 1 キーで尋ねる。ほかのキーは無視する。
   (let ((skk-check-okurigana-on-touroku 'ask)

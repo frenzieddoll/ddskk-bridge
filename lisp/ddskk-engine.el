@@ -332,12 +332,33 @@ the engine."
     (ddskk-engine--push-registration (car args) (cadr args))
     (signal 'ddskk-engine-register nil))))
 
+(defvar ddskk-engine--registration-help nil
+  "DDSKK's help for the registration about to start, or nil.")
+
 (defun ddskk-engine--mark-registration (orig &rest args)
   "Call ORIG with ARGS, marking its minibuffer as dictionary registration."
-  (let ((ddskk-engine--in-registration t))
+  (let ((ddskk-engine--in-registration t)
+        (ddskk-engine--registration-help nil))
     (apply orig args)))
 
 (advice-add 'skk-henkan-in-minibuff :around #'ddskk-engine--mark-registration)
+
+(defun ddskk-engine--note-num-type-info (orig &rest args)
+  "Keep the help on number types that ORIG shows in a window.
+It is shown with the registration.  Call ORIG with ARGS."
+  (if (not ddskk-engine--running)
+      (apply orig args)
+    (let ((name " *数値変換タイプ*"))
+      (when (get-buffer name)
+        (kill-buffer name))
+      (save-window-excursion
+        (save-current-buffer (apply orig args)))
+      (when-let* ((buf (get-buffer name)))
+        (setq ddskk-engine--registration-help
+              (with-current-buffer buf (buffer-string)))
+        (kill-buffer buf)))))
+
+(advice-add 'skk-show-num-type-info :around #'ddskk-engine--note-num-type-info)
 
 (dolist (f '(read-event read-char read-char-exclusive read-key))
   (advice-add f :around #'ddskk-engine--guard-read))
@@ -384,6 +405,62 @@ Call ORIG with ARGS outside the engine."
     (signal 'ddskk-engine-register nil))))
 
 (advice-add 'y-or-n-p :around #'ddskk-engine--guard-y-or-n)
+
+;;;; Two keys pressed together (`skk-sticky-key' as a list)
+;;
+;; DDSKK は 1 つ目のキーの後、`skk-sticky-double-interval' 秒だけ次のキーを
+;; 待つ。IME では、待つ間アプリが止まり、次のキーはその後で届く。代わりに、
+;; 1 つ目のキーをすぐ処理し、時間内に 2 つ目が来たら 1 つ目を取り消す。
+
+(defvar ddskk-engine--key-count 0
+  "Number of the keys processed so far.")
+
+(defvar-local ddskk-engine--chord nil
+  "The first key of a possible chord: (CHAR COUNT TIME UNDO), or nil.
+UNDO is a function that takes back what CHAR did.")
+
+(defun ddskk-engine--chord-undo (mode prefix point)
+  "Return a function to undo the key just processed, or nil if impossible.
+MODE, PREFIX and POINT are `skk-henkan-mode', the pending romaji and the
+point before it."
+  (cond
+   ((equal (ddskk-engine--prefix) (char-to-string last-command-event))
+    (lambda () (skk-erase-prefix 'clean)))
+   ((and (eq mode 'on) (eq skk-henkan-mode 'on) (string-empty-p prefix)
+         (string-empty-p (ddskk-engine--prefix))
+         (< point (point)))
+    (let ((end (point)))
+      (lambda () (delete-region point end))))))
+
+(defun ddskk-engine--insert (orig &rest args)
+  "Detect the chord of `skk-sticky-key' without waiting.
+Call ORIG, `skk-insert' with DDSKK's own detection, with ARGS."
+  (if (not (and ddskk-engine--running (consp skk-sticky-key)))
+      (apply orig args)
+    (pcase-let ((`(,char ,count ,time ,undo) ddskk-engine--chord)
+                (key (memq last-command-event skk-sticky-key)))
+      (setq ddskk-engine--chord nil)
+      (if (and key char
+               (not (eq last-command-event char))
+               (= ddskk-engine--key-count (1+ count))
+               (< (- (float-time) time) skk-sticky-double-interval))
+          (progn
+            (funcall undo)
+            (skk-sticky-set-henkan-point))
+        (let ((mode skk-henkan-mode)
+              (prefix (ddskk-engine--prefix))
+              (point (point)))
+          (let ((skk-sticky-key nil))
+            (apply orig args))
+          (when-let* ((key)
+                      (undo (ddskk-engine--chord-undo mode prefix point)))
+            (setq ddskk-engine--chord
+                  (list last-command-event ddskk-engine--key-count
+                        (float-time) undo))))))))
+
+;; DDSKK の advice（待つ方）の外側に付ける。
+(with-eval-after-load 'skk-sticky
+  (advice-add 'skk-insert :around #'ddskk-engine--insert))
 
 ;;;; Candidate list
 ;;
@@ -675,7 +752,8 @@ INITIAL is what the field starts with (`skk-read-from-minibuffer-function')."
         (key (replace-regexp-in-string
               "\\`\\[*辞書登録\\]* \\|: \\'" "" prompt)))
     (push (list :buffer buf :requester (current-buffer) :key key
-                :forced ddskk-engine--registration-forced)
+                :forced ddskk-engine--registration-forced
+                :help ddskk-engine--registration-help)
           ddskk-engine--registrations)
     (with-current-buffer buf
       (setq buffer-undo-list t)
@@ -712,6 +790,7 @@ INITIAL is what the field starts with (`skk-read-from-minibuffer-function')."
                                 (if (plist-get level :single)
                                     "(y or n) "
                                   "(yes or no) ")))
+              :help (plist-get level :help)
               :text (concat before (buffer-substring-no-properties (point) (point-max)))
               :cursor (ddskk-engine--utf16-length before))))))
 
@@ -926,8 +1005,20 @@ The cursor never leaves the reading; elsewhere MOTION does nothing."
 (defvar-local ddskk-engine--before-size 0
   "Size of the text in the buffer put there by `ddskk-engine--put-before'.")
 
+(defvar-local ddskk-engine--after nil
+  "The character after the cursor if the engine committed it there, or nil.
+It is the closing paren of `skk-auto-insert-paren'.")
+
+(defvar-local ddskk-engine--after-put nil
+  "Non-nil while `ddskk-engine--after' is in the session buffer.")
+
+(defvar-local ddskk-engine--commit-cursor nil
+  "Where the cursor goes in the text last committed, or nil for its end.
+In UTF-16 code units.")
+
 (defun ddskk-engine--take-commit ()
   "Return the text committed since the last call.
+Set `ddskk-engine--commit-cursor' for it.
 The buffer is emptied only when nothing is being composed: deleting
 text while DDSKK holds a romaji prefix moves point, and DDSKK then
 drops the prefix."
@@ -935,10 +1026,22 @@ drops the prefix."
     (setq ddskk-engine--commit-end (copy-marker (point-min))))
   (let* ((start (max (point-min) ddskk-engine--commit-end))
          (end (max start (ddskk-engine--preedit-start)))
-         (text (buffer-substring-no-properties start end)))
+         (text (buffer-substring-no-properties start end))
+         (inside (and (null skk-henkan-mode) (<= start (point)) (< (point) end)
+                      (point))))
     (set-marker ddskk-engine--commit-end end)
+    (setq ddskk-engine--commit-cursor
+          (and inside (ddskk-engine--utf16-length
+                       (buffer-substring-no-properties start inside))))
     (unless (string-empty-p text)
-      (setq ddskk-engine--before (substring text -1)))
+      (unless (eql inside start)
+        (setq ddskk-engine--before
+              (char-to-string (char-before (or inside end))))))
+    (when inside
+      ;; 閉じ括弧はアプリのカーソルの後ろにある。ここに残すと、この後の入力が
+      ;; その前に入り、確定した文字として数えられない。
+      (setq ddskk-engine--after (char-to-string (char-after inside)))
+      (delete-region inside end))
     (when (ddskk-engine--idle-p)
       (ddskk-engine--count-erased)
       (erase-buffer)
@@ -958,6 +1061,22 @@ drops the prefix."
     (unless (markerp ddskk-engine--commit-end)
       (setq ddskk-engine--commit-end (make-marker)))
     (set-marker ddskk-engine--commit-end (point))))
+
+;; 自動で入れた閉じ括弧の前で同じ括弧を打つと、DDSKK は閉じ括弧を重ねない。
+;; カーソルの後ろの文字を見て決めるので、キーを処理する間だけ戻す。
+
+(defun ddskk-engine--put-after ()
+  "Put the character after the cursor back for the next key."
+  (when (and ddskk-engine--after (null skk-henkan-mode) (eobp))
+    (save-excursion (insert ddskk-engine--after))
+    (setq ddskk-engine--after-put t)))
+
+(defun ddskk-engine--drop-after ()
+  "Remove what `ddskk-engine--put-after' inserted."
+  (when ddskk-engine--after-put
+    (setq ddskk-engine--after-put nil)
+    (when (equal (char-before (point-max)) (string-to-char ddskk-engine--after))
+      (delete-region (1- (point-max)) (point-max)))))
 
 ;; skk-study は、直前の確定から `skk-study-max-distance' 文字より離れた語を
 ;; 関連付けない。確定した文字は消しているので、消した分を数えて補う。
@@ -1033,6 +1152,8 @@ candidate and the time to wait for it (see `ddskk-engine--annotation').  During 
     (prog1
         (list :handled handled
               :commit commit
+              :commit-cursor (and (not (string-empty-p commit))
+                                  ddskk-engine--commit-cursor)
               :preedit (car preedit)
               :cursor (cdr preedit)
               :mode (if (and registration
@@ -1112,7 +1233,8 @@ candidate and the time to wait for it (see `ddskk-engine--annotation').  During 
     ;; 登録も含めて取消す。
     (ddskk-engine--drop-registrations))
   (setq ddskk-engine--list nil)
-  (setq ddskk-engine--before nil)
+  (setq ddskk-engine--before nil
+        ddskk-engine--after nil)
   ;; 個人設定のキーに関係なく、DDSKK の C-g を使う。
   (ddskk-bridge-keys-select nil)
   (let ((tries 0))
@@ -1212,6 +1334,9 @@ Return a plist:
   :handled    non-nil if the engine consumed EVENT; nil means the
               application should receive it (after :commit)
   :commit     text to insert into the document
+  :commit-cursor  where the cursor goes in :commit in UTF-16 code units
+              (between the parens of `skk-auto-insert-paren'), or nil for
+              the end
   :preedit    uncommitted text, including ▽/▼ and romaji in progress
   :cursor     cursor position in :preedit in UTF-16 code units
   :mode       the input mode after EVENT
@@ -1223,11 +1348,13 @@ Return a plist:
               interactive input and the conversion was cancelled"
   (unless (equal ddskk-engine--focused context-id)
     (ddskk-engine-focus context-id t))
+  (cl-incf ddskk-engine--key-count)
   (let ((session (ddskk-engine--buffer context-id))
         (ddskk-engine--message nil))
     (ddskk-engine--with-session context-id
       (when after-app-key
-        (setq ddskk-engine--before nil))
+        (setq ddskk-engine--before nil
+              ddskk-engine--after nil))
       (when (and (eq event ?\S-\t)
                  (or ddskk-engine--registrations (not (ddskk-engine--idle-p)))
                  (not (ddskk-bridge-keys-command ddskk-bridge-henkan-map event)))
@@ -1269,6 +1396,7 @@ Return a plist:
        (t
         (when (ddskk-engine--idle-p)
           (ddskk-engine--put-before))
+        (ddskk-engine--put-after)
         (let ((error-kind (ddskk-engine--run
                            (lambda ()
                              (let ((ddskk-engine--key-event event))
@@ -1277,6 +1405,7 @@ Return a plist:
                                  (ddskk-engine--execute event)
                                  nil)))))
               (commit ""))
+          (ddskk-engine--drop-after)
           (if (eq error-kind 'interaction-unsupported)
               (ddskk-engine--cancel)
             (setq commit (ddskk-engine--take-commit)))
