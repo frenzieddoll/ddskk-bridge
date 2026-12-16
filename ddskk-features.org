@@ -3,7 +3,7 @@
 
 DDSKK のマニュアルにある機能のうち、IME で使えるもの・使えないものと、使うための設定。
 設定は =~/.ddskk-bridge/user/init.el= に書き、タスクバーのメニューの「Emacs を再起動」で反映する。
-変数の詳しい意味は DDSKK のマニュアル（ddskk/doc/skk.texi）を参照。
+=skk-= で始まる変数の詳しい意味は [[https://ddskk.readthedocs.io/ja/latest/][DDSKK のマニュアル]] を、=ddskk-bridge-= で始まるものは [[file:ddskk-bridge-manual.org][ddskk-bridge-manual.org]] を参照。
 
 - 0.2.0 について書いている。v0.1.0 で違うところは「v0.1.0 との違い」にまとめた。
 - キーは DDSKK の既定の設定のもの。=examples/user-init.el=（作者の設定）を使うと、=l= や =@= などは変わる。
@@ -26,7 +26,7 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 | 読みの補完 | ▽で =TAB=。続けて =.= で次、=,= で前、=C-g= で元の読み。個人辞書にある語が対象 |
 | 接頭辞・接尾辞 | =Tyou>= → 超、=Kanji SPC >teki SPC= → 漢字的 |
 | 数値変換 | =Dai12kai SPC= → 第１２回・第12回・第十二回 など（辞書の =#0= 〜 =#5=、=#8=） |
-| S式の候補（プログラム実行変換） | 辞書の候補に S式を書くと、評価した結果が出る（実行されるので、信頼できる辞書だけを使う）。日付の辞書は README の「辞書」を参照 |
+| S式の候補（プログラム実行変換） | 辞書の候補に S式を書くと、評価した結果が出る（実行されるので、信頼できる辞書だけを使う）。日付の辞書は [[file:ddskk-bridge-manual.org][ddskk-bridge-manual.org]] の「辞書」を参照 |
 | DDSKK のメッセージ（補完の候補がない、など） | 未確定文字列の下に出る。次のキーか 5 秒で消える（=ddskk-bridge-message-timeout= で変えられる） |
 | 変換の学習 | 確定した候補が次から先頭に来る |
 
@@ -50,7 +50,7 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 | 大文字の代わりに =;= で変換を始める | =(setq skk-sticky-key ";")= |
 | 候補が1つだけなら確定する | =(setq skk-kakutei-when-unique-candidate t)= |
 | 確定辞書（必ずこの候補で確定する語） | =(setq skk-kakutei-jisyo '("~/.ddskk-bridge/jisyo/kakutei" . utf-8))= |
-| 辞書を足す | =(ddskk-bridge-add-jisyo "SKK-JISYO.jinmei")=。インストーラーで選んだ辞書か、=~/.ddskk-bridge/jisyo= に置いた辞書。README の「辞書」を参照 |
+| 辞書を足す | =(ddskk-bridge-add-jisyo "SKK-JISYO.jinmei")=。インストーラーで選んだ辞書か、=~/.ddskk-bridge/jisyo= に置いた辞書。[[file:ddskk-bridge-manual.org][ddskk-bridge-manual.org]] の「辞書」を参照 |
 | CDB 形式の辞書 | =(setq skk-cdb-large-jisyo "~/.ddskk-bridge/jisyo/SKK-JISYO.L.cdb")= |
 | Emacs 付属の辞書（ja-dic） | =(setq skk-large-jisyo nil skk-inhibit-ja-dic-search nil)= |
 | 辞書サーバー（skkserv） | =(setq skk-server-host "127.0.0.1" skk-server-portnum 1178)=。この PC の中のサーバーだけ（安全のため、ほかの PC にはつながらない）。サーバーが止まっていると、候補がなくなるたびに数秒待つ |
