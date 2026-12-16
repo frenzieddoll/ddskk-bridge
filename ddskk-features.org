@@ -5,7 +5,7 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 設定は =~/.ddskk-bridge/user/init.el= に書き、タスクバーのメニューの「Emacs を再起動」で反映する。
 =skk-= で始まる変数の詳しい意味は [[https://ddskk.readthedocs.io/ja/latest/][DDSKK のマニュアル]] を、 =ddskk-bridge-= で始まるものは [[file:ddskk-bridge-manual.org][ddskk-bridge-manual.org]] を参照。
 
-- 0.2.0 について書いている。v0.1.0 で違うところは「v0.1.0 との違い」にまとめた。
+- 0.2.1 について書いている。前の版で違うところは「0.2.0 との違い」「v0.1.0 との違い」にまとめた。
 - キーは DDSKK の既定の設定のもの。 =examples/user-init.el= （作者の設定）を使うと、 =l= や =@= などは変わる。
 - 使える機能のほとんどは自動テストで守っている（ =tests/fixtures/features-cases.txt= と =tests/ddskk-engine-test.el= ）。
 - 確かめた方法と項目ごとの結果は [[file:ddskk-feature-check.org][ddskk-feature-check.org]] にある。
@@ -96,6 +96,13 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 | 個人辞書の編集（skk-edit-jisyo）、統計の表示 | Emacs の画面がない |
 | ベイズ統計の学習、skk-look、skk-lookup | Windows にない外部のプログラムが要る |
 | TUT-code、交ぜ書き変換 | 同梱している DDSKK に含まれていない |
+
+* 0.2.0 との違い
+0.2.0 では、次のものが DDSKK と違う動きをする。
+- 長音の h（ =ohsaka= ）と、数字の後の句読点（ =skk-use-auto-kutouten= ）
+- 読みの補完の Shift+Tab、数値変換の空の候補、 =skk-echo=
+- 辞書登録での送り仮名の確認、 =skk-egg-like-newline= 、登録欄の初期値、数値変換のタイプの説明
+- 自動で入れた括弧の間にカーソルが入らない、2 つのキーの同時打鍵で変換を始められない
 
 * v0.1.0 との違い
 v0.1.0 では、次のものが使えない。
