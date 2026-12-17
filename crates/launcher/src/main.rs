@@ -20,11 +20,15 @@
 //! ddskk-bridge-server               # Windows: wait for requests (default)
 //! ddskk-bridge-server --foreground  # start Emacs now (tests; elsewhere: exit when it exits)
 //! ddskk-bridge-server --merge-jisyo FILE  # merge FILE into the personal dictionary
+//! ddskk-bridge-server --command COMMAND   # do an item of the IME's menu (Windows)
 //! ```
 //!
 //! `--merge-jisyo` (see `merge`) prints its result when its standard
 //! output is redirected, and otherwise shows it in a message box (the
-//! launcher has no console).
+//! launcher has no console). So does `--command` when it fails: it hands
+//! COMMAND (one of `pipe::COMMANDS`) to the running launcher, as the
+//! menu does, and returns once it is taken. Emacs runs it for the
+//! commands typed as dictionary words (lisp/ddskk-bridge-commands.el).
 //!
 //! Settings (environment variables):
 //! - `DDSKK_BRIDGE_EMACS`: Emacs executable. Default: the Emacs installed
@@ -263,6 +267,38 @@ fn tell_user(text: &str, error: bool) {
     }
 }
 
+/// Hand `command`, an item of the IME's menu, to the running launcher.
+fn run_command(command: &str) -> ExitCode {
+    #[cfg(windows)]
+    {
+        use ddskk_bridge_ipc_client::pipe;
+        if !pipe::COMMANDS.contains(&command) {
+            tell_user(
+                &format!(
+                    "unknown command {command:?} (one of: {})",
+                    pipe::COMMANDS.join(", ")
+                ),
+                true,
+            );
+            return ExitCode::FAILURE;
+        }
+        let sent = pipe::default_name()
+            .and_then(|name| pipe::command(&name, command, std::time::Duration::from_secs(5)));
+        match sent {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                tell_user(&format!("{command}: {e}"), true);
+                ExitCode::FAILURE
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        tell_user(&format!("--command {command}: Windows only"), true);
+        ExitCode::FAILURE
+    }
+}
+
 fn main() -> ExitCode {
     let config = match Config::resolve() {
         Ok(config) => config,
@@ -285,10 +321,11 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             };
         }
+        ["--command", command] => return run_command(command),
         _ => {
             tell_user(
                 &format!(
-                    "usage: ddskk-bridge-server [--foreground | --merge-jisyo FILE]\n(got: {})",
+                    "usage: ddskk-bridge-server [--foreground | --merge-jisyo FILE | --command COMMAND]\n(got: {})",
                     args.join(" ")
                 ),
                 true,

@@ -14,6 +14,8 @@ init.el で使うもの。くわしくは、下の同じ名前の見出しか、
 | =ddskk-bridge-henkan-map= | keymap | ESC | 変換中（▽・▼）だけのキー |
 | =ddskk-bridge-hiragana-set= | 命令 | | 日本語入力に入る・確定する |
 | =ddskk-bridge-add-jisyo= | 関数 | | 辞書を足す |
+| =ddskk-bridge-on-commit= | 関数 | | 確定したときに実行する候補（コマンド） |
+| =ddskk-bridge-menu= | 関数 | | メニューの操作をする |
 | =ddskk-bridge-panel-font= | 変数 | nil | 候補一覧・辞書登録のフォント |
 | =ddskk-bridge-panel-font-percent= | 変数 | nil（150） | 同じく、文字の大きさ |
 | =ddskk-bridge-panel= | face | Windows の色 | 同じく、文字と背景の色 |
@@ -247,6 +249,48 @@ DDSKK の =skk-large-jisyo= ・ =skk-extra-jisyo-file-list= ・ =skk-search-prog
 
 *辞書の候補が S式なら、DDSKK はそれを実行する。* 出所の分からない辞書は使わないこと。
 
+* コマンド
+** /@restart など
+インストーラーで「bridge: IME のコマンド」を選ぶと（既定では選ばない）、メニューと同じ操作を文字で打てる。
+init.el に =(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")= と書けば使える（インストールした後で初めて使い始める
+ときは、自動で書かれる）。
+| 打つもの | すること |
+|----------+----------|
+| =/@restart SPC RET= | Emacs を再起動する（init.el を読み直す） |
+| =/@init SPC RET= | init.el を開く |
+| =/@folder SPC RET= | 設定のフォルダーを開く |
+| =/@log SPC RET= | ログ（ =emacs.log= ）を開く |
+| =/@merge SPC RET= | 個人辞書に辞書を取り込む |
+| =/@version SPC RET= | 版を表示する |
+- =/= で SKK abbrev モードに入り、 =@= から始まる見出しを変換する。 =SPC= では =[Emacs を再起動]= のような説明が出るだけ。
+- RET（または =skk-kakutei-key= 、ふつうは C-j）で確定すると、yes か no かを尋ねる。 =yes RET= で実行する。
+- ほかの確定（▼ のまま続けて打つなど）では、説明が消えるだけで何もしない。
+- 文書には何も入らず、個人辞書にも覚えない。
+
+** ddskk-bridge-on-commit
+- 種類: 関数 =(ddskk-bridge-on-commit 説明 &rest コマンド)=
+- 辞書の候補に書くと、変換では =説明= を見せ、RET か =skk-kakutei-key= で確定したときに =コマンド= を順に実行する。
+  コマンドは ='(式)= か =(lambda () 式…)= で書く（DDSKK は候補を見せるたびに評価するので、そのままの式は書かない）。
+- 自分の辞書（ =~/.ddskk-bridge/jisyo= ）にも書ける。見出しは =@= で始めると、ふつうの言葉と混ざらない。
+#+begin_example
+;; okuri-ari entries.
+;; okuri-nasi entries.
+@date /(ddskk-bridge-on-commit "[日付をメッセージに]" '(message "%s" (format-time-string "%F")))/
+@save /(ddskk-bridge-on-commit "[辞書を保存]" '(when (yes-or-no-p "個人辞書を保存しますか？ ") (skk-save-jisyo)))/
+#+end_example
+- 候補の中に =;= は書けない（DDSKK はそこから後ろを注釈とみなす）。
+- 尋ねるときは =yes-or-no-p= ・ =y-or-n-p= ・ =read-string= などが使える（候補一覧の場所に出る）。
+- コマンドのエラーはメッセージに出る。
+- *取り返しのつかない操作（ファイルを消すなど）は書かないこと。* コマンドはキーで起動するので、キーを送り込める
+  プログラム（自動化ツール・リモート操作のソフトなど）からも起動できる。 =yes-or-no-p= で尋ねても、答えのキーも
+  送り込まれれば止められない（うっかり確定するのを防ぐだけ）。
+
+** ddskk-bridge-menu
+- 種類: 関数 =(ddskk-bridge-menu 操作)=
+- メニューの操作をする。 =操作= は ="restart"= ・ ="open-settings"= ・ ="open-folder"= ・ ="open-log"= ・ ="merge"= ・
+  ="version"= のどれか。実際にはランチャーが行う（下の =--command= ）。
+- =SKK-JISYO.bridge= の候補は、 =(ddskk-bridge-menu-confirm 操作 問い)= で、尋ねてから呼んでいる。
+
 * 個人辞書
 ** 文字コード
 個人辞書は UTF-8・改行 LF。改行が CRLF のものや EUC-JP のものは、最初に読むときに直す（元のファイルは
@@ -313,6 +357,7 @@ init.el に次のように書くと、DDSKK の =skk-study= が使える。既�
 |------+----------|
 | なし | 常駐する |
 | =--merge-jisyo ファイル= | 個人辞書に取り込む（上の「取り込む」） |
+| =--command 操作= | メニューの操作をする（ =ddskk-bridge-menu= と同じ操作。常駐しているランチャーに頼む） |
 | =--foreground= | 最初のキーを待たずに、すぐ Emacs を起動する（開発・テスト用） |
 
 ** 環境変数
