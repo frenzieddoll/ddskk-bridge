@@ -36,6 +36,14 @@ DDSKK Bridge と比べている間に見つけた、本家 DDSKK（17.2、e8bf68
 - 原因（推定）: Q の後も =skk-current-rule-tree= に l の途中が残る。 =skk-delete-backward-char= は途中のローマ字がないときだけ確定するので、▽ の文字だけを消す
 - 確かめ方: キーボードマクロ（2026-12-17）。 =emacs -nw= ではまだ試していない
 
+* skk-study を使うと、変換する前の確定の取り消しがエラーになる
+- 設定: =(require 'skk-study)=
+- 操作: Emacs を起動し、まだ何も変換していないときに =M-x skk-undo-kakutei=
+- 結果: 「アンドゥデータがありません」の後に、エラーが出る
+- 期待: 「アンドゥデータがありません」だけが出る
+- 原因: =skk-undo-kakutei= の advice（skk-study.el の skk-study-ad）が、 =skk-study-data-ring= が空（または nil）でも読む。同じファイルの =skk-study-get-last-henkan-data= は確かめている
+- 確かめ方: キーボードマクロ（2026-12-17）
+
 * 数値変換のタイプの説明に #8 がない
 - =skk-show-num-type-info= （skk.el:2413）が出す説明に、 =#8= （桁区切り、1,234,567）がない。 =skk-num-type-alist= と =skk-num-exp= の説明にはある
 

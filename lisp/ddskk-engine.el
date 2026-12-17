@@ -22,10 +22,11 @@
 ;; 入力モードは全体で 1 つ（`ddskk-engine-mode'）。フォーカスを得た
 ;; コンテキストに適用し、フォーカスを失ったコンテキストの未確定は取消す。
 
-;; ファイルは 3 つに分かれる。
+;; ファイルは 4 つに分かれる。
 ;; - ddskk-engine-loop.el: スレッドとコマンドループ（Emacs だけに頼る）
-;; - ddskk-engine-adapter.el: DDSKK の内部に触るもの
-;; - このファイル: セッション、確定と未確定の取り出し、キーの振り分け
+;; - ddskk-engine-adapter.el: DDSKK への advice と、状態の読み取り
+;; - ddskk-engine-document.el: 確定と未確定の取り出し、アプリの文書の写し
+;; - このファイル: セッション、キーの振り分け、結果
 
 ;;; Code:
 
@@ -35,6 +36,7 @@
 (require 'ddskk-bridge-keys)
 (require 'ddskk-engine-loop)
 (require 'ddskk-engine-adapter)
+(require 'ddskk-engine-document)
 
 (defvar ddskk-engine-mode 'latin
   "Current input mode shared by all contexts.
@@ -53,141 +55,48 @@ DDSKK advises or remaps these to commit or cancel the conversion.")
   "Context id that has the focus, or nil.")
 
 ;;;; Result
+;;
+;; 結果は、DDSKK がキーを処理し終えたときの画面の状態（view）から作る。view を
+;; 読むだけでは、候補や注釈の S 式は評価されず、DDSKK の状態も変わらない。
 
-(defvar-local ddskk-engine--commit-end nil
-  "Marker after the text already reported as committed.")
+(defvar-local ddskk-engine--published nil
+  "The view in the last result of this session.")
 
-(defvar-local ddskk-engine--before nil
-  "The last committed character if the cursor is still after it, or nil.")
-
-(defvar-local ddskk-engine--after nil
-  "The character after the cursor if the engine committed it there, or nil.
-It is the closing paren of `skk-auto-insert-paren'.")
-
-(defvar-local ddskk-engine--after-put nil
-  "Non-nil while `ddskk-engine--after' is in the session buffer.")
-
-(defvar-local ddskk-engine--commit-cursor nil
-  "Where the cursor goes in the text last committed, or nil for its end.
-In UTF-16 code units.")
-
-(defun ddskk-engine--take-commit ()
-  "Return the text committed since the last call.
-Set `ddskk-engine--commit-cursor' for it.
-The buffer is emptied only when nothing is being composed: deleting
-text while DDSKK holds a romaji prefix moves point, and DDSKK then
-drops the prefix."
-  (unless (markerp ddskk-engine--commit-end)
-    (setq ddskk-engine--commit-end (copy-marker (point-min))))
-  (let* ((start (max (point-min) ddskk-engine--commit-end))
-         (end (max start (ddskk-engine--preedit-start)))
-         (text (buffer-substring-no-properties start end))
-         (inside (and (null skk-henkan-mode) (<= start (point)) (< (point) end)
-                      (point))))
-    (set-marker ddskk-engine--commit-end end)
-    (setq ddskk-engine--commit-cursor
-          (and inside (ddskk-engine--utf16-length
-                       (buffer-substring-no-properties start inside))))
-    (unless (string-empty-p text)
-      (unless (eql inside start)
-        (setq ddskk-engine--before
-              (char-to-string (char-before (or inside end))))))
-    (when inside
-      ;; 閉じ括弧はアプリのカーソルの後ろにある。ここに残すと、この後の入力が
-      ;; その前に入り、確定した文字として数えられない。
-      (setq ddskk-engine--after (char-to-string (char-after inside)))
-      (delete-region inside end))
-    (when (ddskk-engine--idle-p)
-      (ddskk-engine--count-erased)
-      (erase-buffer)
-      (setq ddskk-engine--before-size 0))
-    text))
-
-;; DDSKK は、直前の文字を見て入力を変えることがある（お の後の h は長音、
-;; 数字の後の句読点は `skk-use-auto-kutouten'）。確定した文字は消しているので、
-;; 最後の 1 文字を覚えておき、キーを処理する前にバッファへ戻す。アプリが別の
-;; キーを受け取ったら、カーソルの前の文字は分からないので忘れる。
-
-(defun ddskk-engine--put-before ()
-  "Put the character before the cursor back into the idle session buffer."
-  (when (and ddskk-engine--before (bobp) (eobp))
-    (insert ddskk-engine--before)
-    (setq ddskk-engine--before-size (length ddskk-engine--before))
-    (unless (markerp ddskk-engine--commit-end)
-      (setq ddskk-engine--commit-end (make-marker)))
-    (set-marker ddskk-engine--commit-end (point))))
-
-;; 自動で入れた閉じ括弧の前で同じ括弧を打つと、DDSKK は閉じ括弧を重ねない。
-;; カーソルの後ろの文字を見て決めるので、キーを処理する間だけ戻す。
-
-(defun ddskk-engine--put-after ()
-  "Put the character after the cursor back for the next key."
-  (when (and ddskk-engine--after (null skk-henkan-mode) (eobp))
-    (save-excursion (insert ddskk-engine--after))
-    (setq ddskk-engine--after-put t)))
-
-(defun ddskk-engine--drop-after ()
-  "Remove what `ddskk-engine--put-after' inserted."
-  (when ddskk-engine--after-put
-    (setq ddskk-engine--after-put nil)
-    (when (equal (char-before (point-max)) (string-to-char ddskk-engine--after))
-      (delete-region (1- (point-max)) (point-max)))))
-
-(defun ddskk-engine--preedit ()
-  "Return (TEXT . CURSOR) for the uncommitted text.
-CURSOR counts UTF-16 code units from the start of TEXT."
-  (let* ((start (max (ddskk-engine--preedit-start)
-                     ;; DDSKK は、▽ を消しても変換中のままのことがある
-                     ;; （ローマ字の途中で Q、DEL）。その前は確定した文字。
-                     (if (markerp ddskk-engine--commit-end)
-                         ddskk-engine--commit-end
-                       (point-min))))
-         (pt (max start (point)))
-         (before (concat (buffer-substring-no-properties start pt)
-                         (ddskk-engine--shown-prefix)))
-         (after (buffer-substring-no-properties pt (point-max))))
-    (cons (concat before after) (ddskk-engine--utf16-length before))))
-
-(defvar-local ddskk-engine--registration-shown nil
-  "Non-nil if the last result of this session showed a registration.")
+(defun ddskk-engine--view ()
+  "Return what the current (session) buffer shows, as a plist.
+During a registration, :mode is that of its minibuffer."
+  (let* ((mine (eq (current-buffer) ddskk-engine--session))
+         (minibuffer (and mine (ddskk-engine--minibuffer)))
+         (preedit (ddskk-engine--preedit)))
+    (list :preedit (car preedit)
+          :cursor (cdr preedit)
+          :mode (if (and minibuffer (buffer-local-value 'skk-mode minibuffer))
+                    (with-current-buffer minibuffer (ddskk-engine--current-mode))
+                  ddskk-engine-mode)
+          :composing (or (and mine ddskk-engine--waiting t)
+                         (not (ddskk-engine--idle-p)))
+          :candidates (and mine ddskk-engine--list)
+          :registration (and mine (ddskk-engine--minibuffer-info))
+          :message ddskk-engine--message
+          :annotation (with-current-buffer (or minibuffer (current-buffer))
+                        (ddskk-engine--annotation))
+          :error ddskk-engine--error)))
 
 (defun ddskk-engine--result (handled commit)
   "Build a key result plist for the current (session) buffer.
-HANDLED and COMMIT are stored as given; `ddskk-engine-key' describes the
-rest.  :candidates is the candidate list (see `ddskk-engine--show-list'),
-:registration what DDSKK asks (see `ddskk-engine--minibuffer-info').
+HANDLED is stored as given, and COMMIT is a plist from
+`ddskk-engine--take-commit'; `ddskk-engine-key' describes the rest.
 :hide-candidates and :hide-registration are non-nil when one shown by an
-earlier result has gone.  During a registration, :mode is that of its
-minibuffer."
-  (let* ((mine (eq (current-buffer) ddskk-engine--session))
-         (minibuffer (and mine (ddskk-engine--minibuffer)))
-         (preedit (ddskk-engine--preedit))
-         (registration (and mine (ddskk-engine--minibuffer-info)))
-         (list (and mine ddskk-engine--list))
-         (annotation (with-current-buffer (or minibuffer (current-buffer))
-                       (ddskk-engine--annotation (and minibuffer t)))))
+earlier result has gone."
+  (let* ((view (ddskk-engine--view))
+         (gone (lambda (what)
+                 (and (plist-get ddskk-engine--published what)
+                      (not (plist-get view what))))))
     (prog1
-        (list :handled handled
-              :commit commit
-              :commit-cursor (and (not (string-empty-p commit))
-                                  ddskk-engine--commit-cursor)
-              :preedit (car preedit)
-              :cursor (cdr preedit)
-              :mode (if (and minibuffer (buffer-local-value 'skk-mode minibuffer))
-                        (with-current-buffer minibuffer (ddskk-engine--current-mode))
-                      ddskk-engine-mode)
-              :composing (or (and mine ddskk-engine--waiting t)
-                             (not (ddskk-engine--idle-p)))
-              :candidates list
-              :hide-candidates (and ddskk-engine--list-shown (not list))
-              :registration registration
-              :hide-registration (and ddskk-engine--registration-shown
-                                      (not registration))
-              :message ddskk-engine--message
-              :annotation annotation
-              :error ddskk-engine--error)
-      (setq ddskk-engine--list-shown (and list t))
-      (setq ddskk-engine--registration-shown (and registration t)))))
+        (append (list :handled handled) commit view
+                (list :hide-candidates (funcall gone :candidates)
+                      :hide-registration (funcall gone :registration)))
+      (setq ddskk-engine--published view))))
 
 ;;;; Sessions
 
@@ -208,7 +117,7 @@ minibuffer."
       (unless skk-mode
         (skk-mode 1))
       (ddskk-engine--apply-mode ddskk-engine-mode)
-      (ddskk-engine--result nil ""))))
+      (ddskk-engine--result nil ddskk-engine--no-commit))))
 
 (defun ddskk-engine-close (context-id)
   "Discard the session of CONTEXT-ID."
@@ -255,14 +164,18 @@ Its commands and minibuffers are left without going on."
     (while (and (not (ddskk-engine--idle-p)) (< tries 3))
       (cl-incf tries)
       (ddskk-engine--feed ?\C-g)
-      (ddskk-engine--take-commit)))
+      (unless ddskk-engine--document
+        (ddskk-engine--take-commit))))
   (setq ddskk-engine--message nil
         ddskk-engine--error nil)
   (ddskk-engine--abandon)
   (unless (ddskk-engine--idle-p)
     (skk-erase-prefix 'clean)
     (setq skk-henkan-mode nil)
-    (erase-buffer))
+    (unless ddskk-engine--document
+      (erase-buffer)))
+  ;; 確定の取り消しなどで文書から消えた文字を、失わせない。
+  (ddskk-engine--restore-origin)
   (when (eq (ddskk-engine--current-mode) 'abbrev)
     (skk-j-mode-on))
   ;; フォーカスを失ったコンテキストのモードは全体のモードに反映しない。
@@ -275,7 +188,14 @@ Its commands and minibuffers are left without going on."
   "Cancel the uncommitted input of CONTEXT-ID and return its key result."
   (with-current-buffer (ddskk-engine--buffer context-id)
     (ddskk-engine--cancel)
-    (ddskk-engine--result nil "")))
+    (ddskk-engine--result nil (ddskk-engine--cancelled-commit))))
+
+(defun ddskk-engine--cancelled-commit ()
+  "Return the commit after `ddskk-engine--cancel'.
+Only a known document may have something to put back."
+  (if ddskk-engine--document
+      (ddskk-engine--take-commit)
+    ddskk-engine--no-commit))
 
 (defun ddskk-engine-focus (context-id focused)
   "Tell the engine that CONTEXT-ID got (FOCUSED non-nil) or lost the focus.
@@ -289,10 +209,33 @@ Losing the focus cancels the uncommitted input.  Return the key result."
         (setq ddskk-engine--focused context-id)
         (with-current-buffer (ddskk-engine--buffer context-id)
           (ddskk-engine--apply-mode ddskk-engine-mode)
-          (ddskk-engine--result nil "")))
+          (ddskk-engine--result nil ddskk-engine--no-commit)))
     (when (equal ddskk-engine--focused context-id)
       (setq ddskk-engine--focused nil))
-    (ddskk-engine-reset context-id)))
+    (prog1 (ddskk-engine-reset context-id)
+      ;; 戻ってくるまでに、文書は変わるかもしれない。
+      (with-current-buffer (ddskk-engine--buffer context-id)
+        (ddskk-engine--forget-document)))))
+
+(defun ddskk-engine-set-document (context-id before &optional after selected)
+  "Tell the engine the text around the cursor of CONTEXT-ID.
+BEFORE and AFTER are the text before and after the cursor, or around the
+SELECTED text; they need not be all of it.  BEFORE nil means that it is
+not known (any more).
+
+Only for an application whose text can be replaced: from now on, results
+may have :commit-replaces.  It lasts until the application gets a key
+\(see AFTER-APP-KEY in `ddskk-engine-key') or CONTEXT-ID loses the focus.
+Return non-nil if the engine knows the document now.  While something is
+being composed, only BEFORE nil has an effect."
+  (with-current-buffer (ddskk-engine--buffer context-id)
+    (cond
+     ((null before)
+      (ddskk-engine--forget-document))
+     ((and (ddskk-engine--idle-p)
+           (not (and ddskk-engine--waiting (eq (current-buffer) ddskk-engine--session))))
+      (ddskk-engine--learn-document before (or after "") (or selected ""))))
+    (and ddskk-engine--document t)))
 
 ;;;; Keys
 
@@ -313,10 +256,9 @@ and the keys Windows sends for them (AutoHotkey) mean the same."
   "Function putting its argument, a string, on the clipboard.
 nil: annotations cannot be copied.")
 
-(defun ddskk-engine--annotation-key (event registration)
+(defun ddskk-engine--annotation-key (event)
   "Do what EVENT means for annotations in the current buffer.
-Return non-nil if it means something.  REGISTRATION is as in
-`ddskk-engine--annotation-text'."
+Return non-nil if it means something."
   (cond
    ((null event) nil)
    (ddskk-engine--list nil)
@@ -325,7 +267,7 @@ Return non-nil if it means something.  REGISTRATION is as in
          (or (equal (vector event) (vconcat skk-annotation-copy-key))
              (and (eq event ?\C-c)
                   (not (ddskk-bridge-keys-command ddskk-bridge-henkan-map event)))))
-    (when-let* ((text (ddskk-engine--annotation-text registration)))
+    (when-let* ((text (car (ddskk-engine--annotation))))
       (condition-case err
           (progn
             (funcall ddskk-engine-copy-function text)
@@ -413,6 +355,9 @@ Return a plist:
   :commit-cursor  where the cursor goes in :commit in UTF-16 code units
               (between the parens of `skk-auto-insert-paren'), or nil for
               the end
+  :commit-replaces  (BEFORE . AFTER): how much text before and after the
+              cursor (the selection) :commit replaces, in UTF-16 code
+              units, or nil.  Only after `ddskk-engine-set-document'
   :preedit    uncommitted text, including ▽/▼ and romaji in progress
   :cursor     cursor position in :preedit in UTF-16 code units
   :mode       the input mode after EVENT
@@ -428,6 +373,7 @@ Return a plist:
         ddskk-engine--error nil)
   (with-current-buffer (ddskk-engine--buffer context-id)
     (when after-app-key
+      (ddskk-engine--forget-document)
       (setq ddskk-engine--before nil
             ddskk-engine--after nil))
     (let* ((composing (or ddskk-engine--waiting (not (ddskk-engine--idle-p))))
@@ -442,8 +388,8 @@ Return a plist:
           (setq event (ddskk-engine--backtab-event)))))
       (cond
        ((with-current-buffer (or minibuffer (current-buffer))
-          (ddskk-engine--annotation-key event (and minibuffer t)))
-        (ddskk-engine--result t ""))
+          (ddskk-engine--annotation-key event))
+        (ddskk-engine--result t ddskk-engine--no-commit))
        ((eq ddskk-engine--waiting 'event)
         ;; 候補一覧など。文字でないキーと移動のキーには意味がない。
         (when (and (characterp event) (not (ddskk-engine--motion event)))
@@ -466,19 +412,19 @@ Return a plist:
        ((not (and event (ddskk-engine--wants-key-p event)))
         ;; 変換中に DDSKK の使わないキー（↑↓、Ctrl+Z など）は何もしない。
         ;; 変換中でなければアプリへ。
-        (ddskk-engine--result composing ""))
+        (ddskk-engine--result composing ddskk-engine--no-commit))
        (t
-        (unless composing
-          (ddskk-engine--put-before))
-        (ddskk-engine--put-after)
-        (ddskk-engine--feed event)
-        (ddskk-engine--drop-after)
+        (ddskk-engine--around-key composing
+                                  (lambda () (ddskk-engine--feed event)))
         (ddskk-engine--key-result))))))
 
 (defun ddskk-engine--key-result ()
   "Return the result after DDSKK processed a key in the current buffer."
   (let ((commit (ddskk-engine--take-commit)))
     (setq ddskk-engine-mode (ddskk-engine--current-mode))
+    (let ((minibuffer (ddskk-engine--minibuffer)))
+      (with-current-buffer (or minibuffer (current-buffer))
+        (ddskk-engine--prepare-annotation (and minibuffer t))))
     (ddskk-engine--result t commit)))
 
 (provide 'ddskk-engine)

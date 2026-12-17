@@ -18,6 +18,10 @@
 
 (defvar ddskk-engine-test--counter 0)
 
+(defvar skk-study-alist)
+(defvar skk-study-data-ring)
+(defvar skk-study-search-times)
+
 (defmacro ddskk-engine-test--with (bindings &rest body)
   "Run BODY with BINDINGS, as in `let*', of global variables.
 A `let' would not reach the thread that runs DDSKK."
@@ -27,6 +31,12 @@ A `let' would not reach the thread that runs DDSKK."
 
 (defun ddskk-engine-test--forget ()
   "Empty the user dictionary so that earlier tests do not reorder candidates."
+  ;; 読み込まれていれば、skk-study の記録も（ddskk-dependencies-test.el が読み込む）。
+  (when (featurep 'skk-study)
+    (setq skk-study-alist (copy-tree '(("general" . ((okuri-ari) (okuri-nasi)))))
+          skk-study-data-ring (make-ring skk-study-search-times))
+    ;; 空だと、確定の取り消しがエラーになる（ddskk-upstream-bugs.org）。
+    (ring-insert skk-study-data-ring (cons "" "")))
   (when (file-exists-p (skk-jisyo))
     (with-current-buffer (skk-get-jisyo-buffer (skk-jisyo) 'nomsg)
       (let ((inhibit-read-only t))
@@ -1075,6 +1085,26 @@ They must end with nothing being asked.")
       (should (equal (car (plist-get list :items)) "1"))
       (should (equal (plist-get (ddskk-engine-key c nil) :candidates) list))
       (should (= ddskk-engine-test--count count)))))
+
+(ert-deftest ddskk-engine-annotation-evaluated-once ()
+  ;; 注釈の S式は、候補が出たときに 1 回だけ。DDSKK に渡らないキーや、結果を
+  ;; 作り直すときには評価しない。
+  (let ((skk-show-annotation t)
+        (skk-annotation-delay 0)
+        (c (ddskk-engine-test--fresh-context)))
+    (ddskk-engine-test--run "C-j" c)
+    (with-current-buffer (skk-get-jisyo-buffer (skk-jisyo) 'nomsg)
+      (let ((inhibit-read-only t))
+        (goto-char skk-okuri-nasi-min)
+        (insert "\nほげ /a;(number-to-string (cl-incf ddskk-engine-test--count))/b/")))
+    (setq ddskk-engine-test--count 0)
+    (should (equal (car (plist-get (cadr (ddskk-engine-test--run "Hoge SPC" c)) :annotation))
+                   "1"))
+    (dolist (event '(nil up f5))
+      (should (equal (car (plist-get (ddskk-engine-key c event) :annotation)) "1")))
+    (with-current-buffer (ddskk-engine--buffer c)
+      (should (equal (ddskk-engine--view) (ddskk-engine--view))))
+    (should (= ddskk-engine-test--count 1))))
 
 (provide 'ddskk-engine-test)
 ;;; ddskk-engine-test.el ends here

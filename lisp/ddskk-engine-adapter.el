@@ -63,6 +63,9 @@
   "Return the length of STRING in UTF-16 code units."
   (cl-loop for c across string sum (if (> c #xFFFF) 2 1)))
 
+(defvar ddskk-engine--key-count 0
+  "Number of the keys processed so far.")
+
 ;;;; Messages
 
 (dolist (f '(skk-get-jisyo-buffer display-warning))
@@ -146,10 +149,14 @@ REGISTRATION is non-nil if the buffer is that of a registration."
                    (ignore-errors (funcall skk-annotation-function note)))))
     (ddskk-engine--one-line (ddskk-engine--note-text note))))
 
-(defun ddskk-engine--annotation (registration)
-  "Return (TEXT . DELAY) for the candidate in the current buffer, or nil.
-DELAY is in milliseconds.  REGISTRATION is as in
-`ddskk-engine--annotation-text'."
+(defvar-local ddskk-engine--prepared-annotation nil
+  "The annotation after the last key: (TEXT DELAY KEY-COUNT TIME), or nil.")
+
+(defun ddskk-engine--prepare-annotation (registration)
+  "Note the annotation of the candidate in the current buffer, after a key.
+REGISTRATION is as in `ddskk-engine--annotation-text'.  This is where a
+Lisp annotation is evaluated; `ddskk-engine--annotation' only reads it."
+  (setq ddskk-engine--prepared-annotation nil)
   (when (and skk-show-annotation (eq skk-henkan-mode 'active))
     (let ((now (float-time)))
       (cond
@@ -159,19 +166,30 @@ DELAY is in milliseconds.  REGISTRATION is as in
        ((and ddskk-engine--annotation-start
              (< (- now ddskk-engine--annotation-start) skk-annotation-delay))
         (setq ddskk-engine--annotation-start now))
-       (t (setq ddskk-engine--annotation-start nil))))
-    (when-let* ((text (ddskk-engine--annotation-text registration)))
-      (cons text (if ddskk-engine--annotation-start
-                     (max 0 (round (* 1000 skk-annotation-delay)))
-                   0)))))
+       (t (setq ddskk-engine--annotation-start nil)))
+      (when-let* ((text (ddskk-engine--annotation-text registration)))
+        (setq ddskk-engine--prepared-annotation
+              (list text
+                    (if ddskk-engine--annotation-start
+                        (max 0 (round (* 1000 skk-annotation-delay)))
+                      0)
+                    ddskk-engine--key-count now))))))
+
+(defun ddskk-engine--annotation ()
+  "Return (TEXT . DELAY) of the annotation in the current buffer, or nil.
+DELAY is in milliseconds, and what is left of it for a later key that
+DDSKK did not get."
+  (pcase ddskk-engine--prepared-annotation
+    (`(,text ,delay ,count ,time)
+     (cons text
+           (if (eql count ddskk-engine--key-count)
+               delay
+             (max 0 (- delay (round (* 1000 (- (float-time) time))))))))))
 
 ;;;; Candidate list
 ;;
 ;; 一覧のキー（選択、次・前のページ、登録、取消）は DDSKK のループがそのまま
 ;; 処理する。ここでは、DDSKK が画面に出すものを受け取るだけ。
-
-(defvar-local ddskk-engine--list-shown nil
-  "Non-nil if the last result of this session showed a candidate list.")
 
 (defun ddskk-engine--show-list (orig keys candidates)
   "Take the list DDSKK is about to show: KEYS for the first of CANDIDATES.
@@ -333,9 +351,6 @@ a key itself and shows no candidate list."
 ;; 待つ。IME では、待つ間アプリが止まり、次のキーはその後で届く。代わりに、
 ;; 1 つ目のキーをすぐ処理し、時間内に 2 つ目が来たら 1 つ目を取り消す。
 
-(defvar ddskk-engine--key-count 0
-  "Number of the keys processed so far.")
-
 (defvar-local ddskk-engine--chord nil
   "The first key of a possible chord: (CHAR COUNT TIME UNDO), or nil.
 UNDO is a function that takes back what CHAR did.")
@@ -383,36 +398,13 @@ Call ORIG, `skk-insert' with DDSKK's own detection, with ARGS."
 (with-eval-after-load 'skk-sticky
   (advice-add 'skk-insert :around #'ddskk-engine--insert))
 
-;;;; Moving the cursor
-;;
-;; 未確定文字列はアプリの文書の中にあり、エンジンのバッファには未確定の
-;; 部分しかない。DDSKK は ▽・▼ の外へもカーソルを動かせるが、IME では
-;; 外の文字が見えない。そこで ▽ の読みの中だけ DDSKK と同じに動かし、
-;; 読みの外へは出さない。▼ での移動は何もしない（▼ の中で動かしても、
-;; 確定後のカーソルの位置をアプリに伝えられない）。
+;;;; Romaji in progress
 
 (defun ddskk-engine--finish-romaji ()
   "End the romaji in progress as DDSKK does before a command of another kind.
 A pending n becomes ん; anything else is dropped."
   (unless (string-empty-p (ddskk-engine--prefix))
     (skk-kana-cleanup 'force)))
-
-(defun ddskk-engine--composition-motion (motion)
-  "Do MOTION inside the ▽ reading of the current buffer, if possible.
-The cursor never leaves the reading; elsewhere MOTION does nothing."
-  ;; コマンドループは、この後で `this-command' を `last-command' に写す。
-  (setq this-command nil)
-  (when (eq skk-henkan-mode 'on)
-    (ddskk-engine--finish-romaji))
-  (when (and (eq skk-henkan-mode 'on)
-             (markerp skk-henkan-start-point))
-    (let ((start (marker-position skk-henkan-start-point)))
-      (pcase motion
-        ('left (when (> (point) start) (backward-char)))
-        ('right (unless (eobp) (forward-char)))
-        ('home (goto-char start))
-        ('end (goto-char (point-max)))
-        ('delete (unless (eobp) (delete-char 1)))))))
 
 ;;;; Distance from the last conversion (skk-study)
 ;;

@@ -261,9 +261,11 @@
 
 (ert-deftest ddskk-server-saves-the-dictionary ()
   ;; 常駐 Emacs は強制終了されるので、更新のたびに（少し後で）保存する。
-  (let ((ddskk-server-jisyo-save-delay 0.05)
-        (c (ddskk-engine-test--fresh-context)))
-    (ddskk-engine-test--run "C-j Kanji SPC SPC C-j" c)
+  (ddskk-engine-test--with ((ddskk-server-jisyo-save-delay 0.05))
+    (when (timerp ddskk-server--save-timer)
+      (cancel-timer ddskk-server--save-timer)
+      (setq ddskk-server--save-timer nil))
+    (ddskk-engine-test--run "C-j Kanji SPC SPC C-j" (ddskk-engine-test--fresh-context))
     (should (timerp ddskk-server--save-timer))
     (let ((deadline (+ (float-time) 3)))
       (while (and ddskk-server--save-timer (< (float-time) deadline))
