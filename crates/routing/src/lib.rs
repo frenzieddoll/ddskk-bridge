@@ -104,10 +104,9 @@ fn listed(keys: &[KeySpec], key: &KeyEvent) -> bool {
 }
 
 /// Whether DDSKK should receive a key-down, given the cached engine state
-/// and the user's `keys` (by default C-j and C-l; see `TakenKeys`).
+/// and the user's `keys` (by default C-j; see `TakenKeys`).
 ///
-/// * Nothing composed, latin mode: only `keys.latin`. (C-l does nothing
-///   there, but the IME's keys never reach the application.)
+/// * Nothing composed, latin mode: only `keys.latin`.
 /// * Nothing composed, Japanese modes: printable keys, SPC and
 ///   `keys.japanese`. By default RET, BS, TAB, C-g and every other key go
 ///   to the application.
@@ -549,12 +548,11 @@ mod tests {
     }
 
     #[test]
-    fn latin_takes_only_cj_and_cl() {
+    fn latin_takes_only_cj() {
         let s = ready(InputMode::Latin, false);
         assert!(s.takes_key(&KeyEvent::ctrl('j')));
-        // C-l is the IME's key even when it changes nothing.
-        assert!(s.takes_key(&KeyEvent::ctrl('l')));
         for key in [
+            KeyEvent::ctrl('l'),
             KeyEvent::text('a'),
             KeyEvent::text('A'),
             KeyEvent::ctrl('g'),
@@ -570,12 +568,13 @@ mod tests {
         let idle = ready(InputMode::Hiragana, false);
         for key in [
             KeyEvent::text('a'),
+            KeyEvent::text('l'),
             KeyEvent::ctrl('j'),
-            KeyEvent::ctrl('l'),
         ] {
             assert!(idle.takes_key(&key), "{key:?}");
         }
         for key in [
+            KeyEvent::ctrl('l'),
             KeyEvent::ctrl('g'),
             KeyEvent::ctrl('c'),
             KeyEvent::ctrl('v'),

@@ -12,6 +12,7 @@
 ;
 ; 始める前に: 入力方式を DDSKK Bridge にして、英数（C-l の状態）にしておく。
 ; 各デモは C-j でひらがなにして始め、C-l で英数に戻して終わる。
+; C-l は既定では効かない。examples/user-init.el の C-l の割り当てを init.el に書く。
 
 #NoEnv
 #SingleInstance Force

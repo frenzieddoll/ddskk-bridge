@@ -9,8 +9,8 @@ DDSKK の機能のうち IME で使えるもの・使えないものは [[file:d
 init.el で使うもの。くわしくは、下の同じ名前の見出しか、「受け取るキー」「そのほかの変数」にある。
 | 名前 | 種類 | 既定値 | 何をするか |
 |------+------+--------+------------|
-| =ddskk-bridge-latin-mode-map= | keymap | C-j、C-l | ASCII 入力で IME が受け取るキー |
-| =ddskk-bridge-j-mode-map= | keymap | C-j、C-l | 日本語入力で、未確定がないときに受け取るキー |
+| =ddskk-bridge-latin-mode-map= | keymap | C-j | ASCII 入力で IME が受け取るキー |
+| =ddskk-bridge-j-mode-map= | keymap | C-j | 日本語入力で、未確定がないときに受け取るキー |
 | =ddskk-bridge-henkan-map= | keymap | ESC | 変換中（▽・▼）だけのキー |
 | =ddskk-bridge-hiragana-set= | 命令 | | 日本語入力に入る・確定する |
 | =ddskk-bridge-add-jisyo= | 関数 | | 辞書を足す |
@@ -74,7 +74,6 @@ DDSKK の既定と違うもの。init.el で設定すれば、そちらが優先
 | =skk-server-host= | =nil= | 辞書サーバーは使わない |
 | =skk-keep-record= | =nil= | 統計は記録しない（見る画面がない） |
 | C-j | =ddskk-bridge-hiragana-set= | カタカナモードからは、確定してひらがなモードに戻る |
-| C-l | =skk-latin-mode= | =l= と同じく、ASCII 入力にする |
 
 個人辞書は、DDSKK のように終了時ではなく、更新から 3 秒後に保存する。
 
@@ -82,7 +81,7 @@ DDSKK の既定と違うもの。init.el で設定すれば、そちらが優先
 IME がアプリから受け取るキーは、3 つの keymap に Emacs の =keymap-set= ・ =keymap-unset= で割り当てる。
 | keymap | いつ効くか | 既定 |
 |--------+------------+------|
-| =ddskk-bridge-latin-mode-map= | ASCII 入力 | C-j → =ddskk-bridge-hiragana-set= 、C-l → =skk-latin-mode= |
+| =ddskk-bridge-latin-mode-map= | ASCII 入力 | C-j → =ddskk-bridge-hiragana-set= |
 | =ddskk-bridge-j-mode-map= | 日本語入力で、未確定がないとき | 同上 |
 | =ddskk-bridge-henkan-map= | 変換中（▽・▼） | ESC → =keyboard-quit= （取消） |
 
@@ -94,14 +93,20 @@ IME がアプリから受け取るキーは、3 つの keymap に Emacs の =key
   変換・無変換キーだけは、ここに割り当てたときに受け取る。
 
 ** 例
-変換キーで日本語入力、無変換キーで ASCII 入力にし、C-j・C-l はアプリに渡す:
+C-l で ASCII 入力に戻る。ローマ字の規則に =la= などを足すと、 =l= は次のキーを待つので、代わりのキーがあるとよい:
+#+begin_src emacs-lisp
+(dolist (map (list ddskk-bridge-j-mode-map       ; 日本語入力で、未確定がないとき
+                   ddskk-bridge-henkan-map       ; 変換中（▽・▼）
+                   ddskk-bridge-latin-mode-map)) ; ASCII 入力（アプリに渡さないため）
+  (keymap-set map "C-l" #'skk-latin-mode))
+#+end_src
+
+変換キーで日本語入力、無変換キーで ASCII 入力にし、C-j はアプリに渡す:
 #+begin_src emacs-lisp
 (keymap-set ddskk-bridge-latin-mode-map "<henkan>" #'ddskk-bridge-hiragana-set)
 (keymap-set ddskk-bridge-j-mode-map "<muhenkan>" #'skk-latin-mode)
 (keymap-unset ddskk-bridge-latin-mode-map "C-j" t)
-(keymap-unset ddskk-bridge-latin-mode-map "C-l" t)
 (keymap-unset ddskk-bridge-j-mode-map "C-j" t)
-(keymap-unset ddskk-bridge-j-mode-map "C-l" t)
 #+end_src
 
 Shift+Space で、日本語入力と ASCII 入力を切り替える:

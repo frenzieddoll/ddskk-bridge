@@ -78,9 +78,15 @@ after all commits and pass-through keys."
     (switch-to-buffer (current-buffer))
     (skk-mode 1)
     (skk-latin-mode 1)
-    (condition-case nil
-        (execute-kbd-macro (kbd keys))
-      (quit nil))
+    ;; テスト用の個人設定は C-l を IME の keymap に割り当てている。
+    (let ((old (keymap-global-lookup "C-l")))
+      (unwind-protect
+          (progn
+            (keymap-global-set "C-l" #'skk-latin-mode)
+            (condition-case nil
+                (execute-kbd-macro (kbd keys))
+              (quit nil)))
+        (keymap-global-set "C-l" old)))
     (concat (buffer-substring-no-properties (point-min) (point-max))
             (if (and (stringp skk-prefix)) skk-prefix ""))))
 
@@ -222,7 +228,7 @@ They must end with nothing being asked.")
     (should (cl-notany (lambda (r) (plist-get r :handled)) results))))
 
 (ert-deftest ddskk-engine-cl-consumed-in-latin ()
-  ;; ASCII モードの C-l も IME のキー。何も変えないが、アプリには渡さない。
+  ;; 個人設定（examples/user-init.el）で割り当てた C-l は、ASCII でも IME のキー。何も変えないが、アプリには渡さない。
   (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "a C-l b")))
     (should (equal text "ab"))
     (should (eq (plist-get last :mode) 'latin)))

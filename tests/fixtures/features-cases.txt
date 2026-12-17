@@ -220,7 +220,7 @@ C-j Ame SPC C-j aaaaaaaaaaaaaaaaaaaaaaaaaaa Kami SPC SPC C-j Ame SPC C-j Kami SP
 C-j Ame SPC C-j aaaaaaaaaaaaaaaaaaaaaaaaaaaa Kami SPC SPC C-j Ame SPC C-j Kami SPC	document: "雨ああああああああああああああああああああああああああああ髪雨"  preedit: "▼紙"
 
 [注釈つきの登録]
-C-j Tesuto SPC C-l abc;memo RET Tesuto SPC	document: "abc;memo"  preedit: "▼abc"
+C-j Tesuto SPC l abc;memo RET Tesuto SPC	document: "abc;memo"  preedit: "▼abc"
 
 [候補の装飾]
 init: (setq skk-treat-candidate-appearance-function (lambda (c listing) (if listing (concat "*" c) c)))
@@ -350,7 +350,7 @@ C-j fa	document: "ふぁ"  preedit: ""
 C-j fja	document: ""  preedit: "▽あ"
 C-j ffa	document: "っふぁ"  preedit: ""
 C-j fujia	document: "ふじあ"  preedit: ""
-C-j f C-l j	document: "j"  preedit: ""
+C-j f l j	document: "j"  preedit: ""
 
 [同時打鍵の時間を過ぎたとき]
 init: (setq skk-sticky-key '(?f ?j) skk-sticky-double-interval 0)

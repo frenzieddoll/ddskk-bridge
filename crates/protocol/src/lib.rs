@@ -489,8 +489,8 @@ impl Default for TakenKeys {
         let c = KeySpec::ctrl;
         TakenKeys {
             start: vec![c('j')],
-            latin: vec![c('j'), c('l')],
-            japanese: vec![c('j'), c('l')],
+            latin: vec![c('j')],
+            japanese: vec![c('j')],
             henkan: vec![KeySpec {
                 symbol: NamedKey::Escape.symbol().into(),
                 modifiers: Vec::new(),

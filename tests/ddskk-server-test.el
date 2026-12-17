@@ -183,7 +183,8 @@
                                           ((symbol . "l") (modifiers "ctrl")))
                                    (japanese ((symbol . "j") (modifiers "ctrl"))
                                              ((symbol . "l") (modifiers "ctrl")))
-                                   (henkan ((symbol . "escape"))))))))
+                                   (henkan ((symbol . "escape"))
+                                           ((symbol . "l") (modifiers "ctrl"))))))))
           (let ((ddskk-bridge-panel-font "BIZ UDGothic")
                 (ddskk-bridge-panel-font-percent 175))
             (should (equal (assq-delete-all
