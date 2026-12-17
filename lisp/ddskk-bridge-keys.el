@@ -9,7 +9,7 @@
 ;;
 ;;   (keymap-set ddskk-bridge-latin-mode-map "<henkan>" #'ddskk-bridge-hiragana-set)
 ;;   (keymap-set ddskk-bridge-j-mode-map "<muhenkan>" #'skk-latin-mode)
-;;   (keymap-unset ddskk-bridge-latin-mode-map "C-l" t)
+;;   (keymap-unset ddskk-bridge-latin-mode-map "C-j" t)
 ;;
 ;; 未確定がないとき、IME はここにあるキー（と日本語での印字可能文字）だけを
 ;; 受け取り、ほかはアプリに渡す。DDSKK の keymap から決めないのは、
@@ -43,12 +43,9 @@ this map comes before them.")
   "Give the three keymaps their default contents."
   (pcase-dolist (`(,map . ,keys)
                  `((,ddskk-bridge-latin-mode-map
-                    ("C-j" . ddskk-bridge-hiragana-set)
-                    ;; ASCII では何も変わらないが、IME のキーはアプリに渡さない。
-                    ("C-l" . skk-latin-mode))
+                    ("C-j" . ddskk-bridge-hiragana-set))
                    (,ddskk-bridge-j-mode-map
-                    ("C-j" . ddskk-bridge-hiragana-set)
-                    ("C-l" . skk-latin-mode))
+                    ("C-j" . ddskk-bridge-hiragana-set))
                    (,ddskk-bridge-henkan-map
                     ;; AutoHotkey で C-g を ESC にしていても使えるように。
                     ("<escape>" . keyboard-quit))))

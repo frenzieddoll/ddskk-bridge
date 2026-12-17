@@ -14,8 +14,7 @@
 //! Emacs is started lazily (ADR-010): the first C-j with no server asks
 //! the connector to start one and waits for it.
 //!
-//! C-j and C-l are the IME's keys: while the IME is selected they never
-//! reach the application, even without a server (then they do nothing).
+//! The IME's keys (C-j, or what the user sets) never reach the application, even without a server (then they do nothing).
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -246,8 +245,8 @@ impl<C: Connector> Frontend<C> {
             }
             taken
         } else {
-            // C-j starts the server if needed; without one, C-j and C-l
-            // (or the user's keys for them) are taken and do nothing.
+            // C-j starts the server if needed; without one, the IME's
+            // keys are taken and do nothing.
             is_down_of(&self.state.keys.latin, key)
         }
     }
@@ -732,6 +731,8 @@ mod tests {
     #[test]
     fn without_a_server_ime_keys_do_nothing() {
         let (mut f, log) = frontend(false, false, vec![]);
+        assert!(!f.test_key(&KeyEvent::ctrl('l'))); // not a key by default
+        f.state.keys.latin.push(KeySpec::ctrl('l'));
         ops(&log);
         for key in [KeyEvent::ctrl('j'), KeyEvent::ctrl('l')] {
             assert!(f.test_key(&key));
@@ -746,9 +747,10 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_l_in_latin_mode_is_taken() {
+    fn a_users_key_in_latin_mode_is_taken() {
         let script = vec![reply(InputMode::Latin, true, false, vec![])];
         let (mut f, log) = frontend(true, false, script);
+        f.state.keys.latin.push(KeySpec::ctrl('l'));
         ops(&log);
         let cl = KeyEvent::ctrl('l');
         assert!(f.test_key(&cl));
