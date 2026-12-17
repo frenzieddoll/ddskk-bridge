@@ -256,5 +256,35 @@ KEYS are typed between BEFORE and AFTER, from latin mode."
   (let ((r (nth 2 (ddskk-engine-test--run "C-j Kanji SPC RET KaKu C-j Hoge C-g"))))
     (should-not (seq-some (lambda (x) (plist-get x :commit-replaces)) r))))
 
+(ert-deftest ddskk-document-kakutei-jisyo-undo ()
+  ;; 確定辞書で確定した直後の x は、確定を取り消して次の候補を出す。
+  (let ((file (make-temp-file "ddskk-kakutei-jisyo")))
+    (unwind-protect
+        (progn
+          (with-temp-file file
+            (insert ";; okuri-ari entries.\n;; okuri-nasi entries.\nかんじ /漢字/\n"))
+          (ddskk-engine-test--with ((skk-kakutei-jisyo file))
+            (setq skk-kakutei-jisyo-cache-buffer-alist nil)
+            (pcase-dolist (`(,keys ,expected)
+                           '(("Kanji SPC x" ("前" "▼幹事" "後"))
+                             ("Kanji SPC x x" ("前" "▼漢字" "後"))
+                             ("Kanji SPC x C-g" ("前" "▽かんじ" "後"))
+                             ("Kanji SPC x SPC RET" ("前監事" "" "後"))))
+              (let ((c (ddskk-document-test--open "前" "後")))
+                (should (equal (cons keys (butlast (ddskk-document-test--keys
+                                                    c (concat "C-j " keys))))
+                               (cons keys expected)))
+                (ddskk-engine-close c)))
+            ;; 辞書登録のミニバッファの中では、文書を知らなくても取り消せる。
+            (ddskk-document-test--with-undo-key
+             (ddskk-engine-test--should-match-ddskk "Hoge KaKu C-j C-^ C-j RET"))
+            ;; 文書を知らなければ、取り消せないと知らせるだけ。
+            (pcase-let ((`(,text ,last ,_)
+                         (ddskk-engine-test--run "C-j Kanji SPC x a")))
+              (should (equal text "漢字あ"))
+              (should-not (plist-get last :composing)))))
+      (setq skk-kakutei-jisyo-cache-buffer-alist nil)
+      (delete-file file))))
+
 (provide 'ddskk-engine-document-test)
 ;;; ddskk-engine-document-test.el ends here

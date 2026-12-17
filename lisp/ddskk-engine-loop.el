@@ -152,6 +152,29 @@ A session buffer must not be current there when it is killed.")
 (defvar ddskk-engine--macro nil
   "The keyboard macro of the running command loop: its first key.")
 
+(defvar ddskk-engine--last-command nil
+  "(LAST-COMMAND . REAL-LAST-COMMAND) when the last command loop ended.
+Each key with nothing being composed runs a new keyboard macro, and
+Emacs starts one with `last-command' nil; the first command gets these
+back, as it would in Emacs (DDSKK looks at `last-command' after a
+commit).  nil after the application got a key.")
+
+(defvar ddskk-engine--first-command nil
+  "Non-nil until the first command of the running command loop starts.")
+
+(defun ddskk-engine--restore-last-command ()
+  "Give the first command of a command loop the last one's `last-command'.
+For `pre-command-hook'."
+  (when (and ddskk-engine--first-command
+             (eq executing-kbd-macro ddskk-engine--macro))
+    (setq ddskk-engine--first-command nil
+          last-command (car ddskk-engine--last-command)
+          real-last-command (cdr ddskk-engine--last-command))))
+
+(defun ddskk-engine-forget-last-command ()
+  "Forget the last command: something else had the key since."
+  (setq ddskk-engine--last-command nil))
+
 (defun ddskk-engine--command-loop (event)
   "Run Emacs's command loop in the session buffer, from the key EVENT.
 Return when nothing is being composed any more.  The keys after EVENT
@@ -160,8 +183,10 @@ come from `ddskk-engine--next-key'."
       (progn
         (set-window-buffer (selected-window) ddskk-engine--session)
         (set-buffer ddskk-engine--session)
-        (setq ddskk-engine--macro (vector event))
+        (setq ddskk-engine--macro (vector event)
+              ddskk-engine--first-command t)
         ;; hook の関数は、一度でもエラーになると Emacs が外してしまう。
+        (add-hook 'pre-command-hook #'ddskk-engine--restore-last-command)
         (add-hook 'post-command-hook #'ddskk-engine--next-key 100)
         (ddskk-engine--safely
          (lambda () (execute-kbd-macro ddskk-engine--macro))))
@@ -189,6 +214,8 @@ none, and ends as any keyboard macro does."
   (when (and ddskk-engine--running
              (eq executing-kbd-macro ddskk-engine--macro)
              (> executing-kbd-macro-index 0))
+    ;; Emacs はこの後で、これを `last-command' に写す。
+    (setq ddskk-engine--last-command (cons this-command real-this-command))
     (while (and (null unread-command-events)
                 (or (active-minibuffer-window)
                     (not (ddskk-engine--idle-p))))

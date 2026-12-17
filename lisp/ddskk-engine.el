@@ -186,6 +186,7 @@ Its commands and minibuffers are left without going on."
 
 (defun ddskk-engine-reset (context-id)
   "Cancel the uncommitted input of CONTEXT-ID and return its key result."
+  (ddskk-engine-forget-last-command)
   (with-current-buffer (ddskk-engine--buffer context-id)
     (ddskk-engine--cancel)
     (ddskk-engine--result nil (ddskk-engine--cancelled-commit))))
@@ -373,6 +374,7 @@ Return a plist:
         ddskk-engine--error nil)
   (with-current-buffer (ddskk-engine--buffer context-id)
     (when after-app-key
+      (ddskk-engine-forget-last-command)
       (ddskk-engine--forget-document)
       (setq ddskk-engine--before nil
             ddskk-engine--after nil))
