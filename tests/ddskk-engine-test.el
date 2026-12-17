@@ -1106,5 +1106,40 @@ They must end with nothing being asked.")
       (should (equal (ddskk-engine--view) (ddskk-engine--view))))
     (should (= ddskk-engine-test--count 1))))
 
+(defvar ddskk-engine-test--last-commands nil)
+
+(defun ddskk-engine-test--note-last-command ()
+  "Note `last-command', for `ddskk-engine-last-command-carried-over'."
+  (interactive)
+  (push (list last-command real-last-command) ddskk-engine-test--last-commands))
+
+(ert-deftest ddskk-engine-last-command-carried-over ()
+  ;; 何も入力していないときは、キーごとに新しいキーボードマクロになる。
+  ;; DDSKK は、確定の後のキーで `last-command' を見る（確定辞書の直後の x）。
+  (let ((maps (list skk-j-mode-map ddskk-bridge-j-mode-map ddskk-bridge-henkan-map)))
+    (unwind-protect
+        (progn
+          (dolist (map maps)
+            (keymap-set map "C-o" #'ddskk-engine-test--note-last-command))
+          (dolist (keys '("a" "Kanji SPC RET" "Ka"))
+            (let ((plain (progn (setq ddskk-engine-test--last-commands nil)
+                                (ddskk-engine-test--reference (concat "C-j " keys " C-o"))
+                                ddskk-engine-test--last-commands))
+                  (context (ddskk-engine-test--fresh-context)))
+              (setq ddskk-engine-test--last-commands nil)
+              (ddskk-engine-test--run (concat "C-j " keys " C-o") context)
+              (should (equal (cons keys ddskk-engine-test--last-commands)
+                             (cons keys plain)))
+              (ddskk-engine-close context)))
+          ;; アプリがキーを受け取った後は、前のコマンドを引き継がない。
+          (let ((context (ddskk-engine-test--fresh-context)))
+            (ddskk-engine-test--run "C-j a" context)
+            (setq ddskk-engine-test--last-commands nil)
+            (ddskk-engine-key context ?\C-o t)
+            (should (equal ddskk-engine-test--last-commands '((nil nil))))
+            (ddskk-engine-close context)))
+      (dolist (map maps)
+        (keymap-unset map "C-o" t)))))
+
 (provide 'ddskk-engine-test)
 ;;; ddskk-engine-test.el ends here

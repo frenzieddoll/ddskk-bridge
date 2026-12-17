@@ -398,6 +398,24 @@ Call ORIG, `skk-insert' with DDSKK's own detection, with ARGS."
 (with-eval-after-load 'skk-sticky
   (advice-add 'skk-insert :around #'ddskk-engine--insert))
 
+;;;; Undoing a commit
+;;
+;; `skk-undo-kakutei' と、確定辞書で確定した直後の x は、確定した語を文書から
+;; 消して ▼ に戻す。文書を知らないときは、その語がバッファにない（ミニバッファ
+;; の中の語は、ミニバッファにある）。
+
+(defvar ddskk-engine--document)         ; ddskk-engine-document.el
+
+(defun ddskk-engine--undo-kakutei (orig &rest args)
+  "Call ORIG with ARGS when the committed word can be seen.
+Without the document, show why nothing happens."
+  (if (or (not ddskk-engine--running) (minibufferp) ddskk-engine--document)
+      (apply orig args)
+    (skk-message "このアプリでは確定アンドゥできません"
+                 "Cannot undo kakutei in this application")))
+
+(advice-add 'skk-undo-kakutei-subr :around #'ddskk-engine--undo-kakutei)
+
 ;;;; Romaji in progress
 
 (defun ddskk-engine--finish-romaji ()
