@@ -113,6 +113,9 @@
 (require 'ddskk-bridge-frontend
          (expand-file-name "ddskk-bridge-frontend"
                            (file-name-directory (or load-file-name buffer-file-name))))
+(require 'ddskk-bridge-commands
+         (expand-file-name "ddskk-bridge-commands"
+                           (file-name-directory (or load-file-name buffer-file-name))))
 
 (defun ddskk-bridge--normalize-jisyo (file &rest _)
   "Before DDSKK first reads the personal dictionary FILE, fix its coding.

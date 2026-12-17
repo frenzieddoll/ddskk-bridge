@@ -1,0 +1,18 @@
+;; -*- mode: fundamental; coding: utf-8 -*-
+;; SKK-JISYO.bridge: DDSKK Bridge のコマンド。
+;;
+;; /@restart SPC RET のように打つと、IME のメニューと同じ操作をする。どれも
+;; 実行する前に yes か no を尋ねる。表示されるのは [ ] の中の説明だけで、文書
+;; には何も入らず、個人辞書にも覚えない（ddskk-bridge-on-commit）。
+;;
+;; Copyright (C) 2026  frenzieddoll
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;;
+;; okuri-ari entries.
+;; okuri-nasi entries.
+@folder /(ddskk-bridge-on-commit "[設定のフォルダーを開く]" '(ddskk-bridge-menu-confirm "open-folder" "設定のフォルダーを開きますか？ "))/
+@init /(ddskk-bridge-on-commit "[init.el を開く]" '(ddskk-bridge-menu-confirm "open-settings" "init.el を開きますか？ "))/
+@log /(ddskk-bridge-on-commit "[ログを開く]" '(ddskk-bridge-menu-confirm "open-log" "ログ（emacs.log）を開きますか？ "))/
+@merge /(ddskk-bridge-on-commit "[辞書を取り込む]" '(ddskk-bridge-menu-confirm "merge" "個人辞書に辞書を取り込みますか？ "))/
+@restart /(ddskk-bridge-on-commit "[Emacs を再起動]" '(ddskk-bridge-menu-confirm "restart" "Emacs を再起動しますか？ "))/
+@version /(ddskk-bridge-on-commit "[版を表示]" '(ddskk-bridge-menu-confirm "version" "版を表示しますか？ "))/
