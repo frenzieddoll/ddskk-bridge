@@ -261,9 +261,11 @@
 
 (ert-deftest ddskk-server-saves-the-dictionary ()
   ;; 常駐 Emacs は強制終了されるので、更新のたびに（少し後で）保存する。
-  (let ((ddskk-server-jisyo-save-delay 0.05)
-        (c (ddskk-engine-test--fresh-context)))
-    (ddskk-engine-test--run "C-j Kanji SPC SPC C-j" c)
+  (ddskk-engine-test--with ((ddskk-server-jisyo-save-delay 0.05))
+    (when (timerp ddskk-server--save-timer)
+      (cancel-timer ddskk-server--save-timer)
+      (setq ddskk-server--save-timer nil))
+    (ddskk-engine-test--run "C-j Kanji SPC SPC C-j" (ddskk-engine-test--fresh-context))
     (should (timerp ddskk-server--save-timer))
     (let ((deadline (+ (float-time) 3)))
       (while (and ddskk-server--save-timer (< (float-time) deadline))
@@ -501,6 +503,99 @@
      (list (cons 'henkan-buffer (current-buffer)) (cons 'henkan-point (point-marker))))
     (insert "髪")
     (skk-study-update (current-buffer) "かみ" nil "髪" nil)))
+
+(defmacro ddskk-server-test--with-two-clients (c d &rest body)
+  "Run BODY with C and D bound to clients of one server, after hello."
+  (declare (indent 2))
+  `(let ((,c (ddskk-server-test--connect)) (,d nil))
+     (unwind-protect
+         (progn
+           (setq ,d (ddskk-server-test--connect-more))
+           (ddskk-engine-test--forget)
+           (setq ddskk-engine-mode 'hiragana)
+           (dolist (client (list ,c ,d))
+             (ddskk-server-test--hello client))
+           ,@body)
+       (delete-process ,c)
+       (when ,d (delete-process ,d))
+       (ddskk-server-stop))))
+
+(defun ddskk-server-test--effect (reply type)
+  "Return the effect of TYPE in REPLY, or nil."
+  (cl-find type (alist-get 'effects reply)
+           :key (lambda (e) (alist-get 'type e)) :test #'equal))
+
+(ert-deftest ddskk-server-other-requests-during-registration ()
+  ;; DDSKK が登録の途中で待っていても、ほかのアプリの要求に応答する。
+  (ddskk-server-test--with-two-clients c d
+    (ddskk-server-test--req c :op "open" :context "a")
+    (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+    (should (ddskk-server-test--effect
+             (car (last (ddskk-server-test--type c "a" "Hoge SPC SPC Ka")))
+             "show_registration"))
+    (should (alist-get 'ok (ddskk-server-test--req d :op "ping")))
+    (should (alist-get 'ok (ddskk-server-test--req d :op "open" :context "a")))
+    (should (alist-get 'ok (ddskk-server-test--req
+                            d :op "config" :token ddskk-server-test--token)))
+    ;; 登録は続いている。
+    (should (equal (ddskk-server-test--commits
+                    (ddskk-server-test--type c "a" "nji SPC RET RET"))
+                   "漢字"))))
+
+(ert-deftest ddskk-server-merge-during-registration ()
+  (let* ((coding-system-for-write 'utf-8-unix)
+         (file (make-temp-file "ddskk-bridge" nil ".jisyo"
+                               ";; okuri-ari entries.\n;; okuri-nasi entries.\nまーじ /併合/\n")))
+    (unwind-protect
+        (ddskk-server-test--with-two-clients c d
+          (ddskk-server-test--req c :op "open" :context "a")
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (ddskk-server-test--type c "a" "Hoge SPC SPC ka")
+          (should (alist-get 'ok (ddskk-server-test--req
+                                  d :op "merge_jisyo" :path file
+                                  :token ddskk-server-test--token)))
+          (should (equal (ddskk-server-test--commits
+                          (ddskk-server-test--type c "a" "RET Ma-ji SPC C-j Hoge SPC C-j"))
+                         "か併合か")))
+      (delete-file file))))
+
+(ert-deftest ddskk-server-disconnect-during-registration ()
+  ;; 登録の途中でアプリが終わっても、次のアプリは最初から使える。
+  (dolist (keys '("Hoge SPC SPC Fuga SPC SPC Ka" "Kanji SPC SPC SPC SPC SPC"
+                  "Kanji SPC X"))
+    (ddskk-server-test--with-two-clients c d
+      (ddskk-server-test--req c :op "open" :context "a")
+      (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+      (ddskk-server-test--type c "a" keys)
+      (should ddskk-engine--waiting)
+      (delete-process c)
+      (let ((deadline (+ (float-time) 3)))
+        (while (and ddskk-engine--waiting (< (float-time) deadline))
+          (accept-process-output nil 0.05)))
+      (should-not ddskk-engine--waiting)
+      (should-not (active-minibuffer-window))
+      (ddskk-server-test--req d :op "open" :context "a")
+      (ddskk-server-test--req d :op "focus" :context "a" :focused t)
+      (should (equal (ddskk-server-test--commits
+                      (ddskk-server-test--type d "a" "Kanji SPC C-j"))
+                     "漢字")))))
+
+(ert-deftest ddskk-server-requests-in-one-chunk ()
+  ;; まとめて届いた要求にも、届いた順に 1 つずつ応答する。
+  (ddskk-server-test--with-two-clients c d
+    (ddskk-server-test--req c :op "open" :context "a")
+    (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+    (process-send-string
+     c (cl-loop for ch across "Hoge  a" for id from 1001
+                concat (format "{\"v\":1,\"id\":%d,\"op\":\"key\",\"context\":\"a\",\"key\":%s}\n"
+                               id (if (eq ch ?\s) "{\"symbol\":\"space\"}"
+                                    (format "{\"text\":\"%c\"}" ch)))))
+    (let ((replies (cl-loop repeat 7 collect (ddskk-server-test--recv c))))
+      (should (equal (mapcar (lambda (r) (alist-get 'id r)) replies)
+                     (number-sequence 1001 1007)))
+      (should (equal (alist-get 'text (ddskk-server-test--effect
+                                       (car (last replies)) "show_registration"))
+                     "あ")))))
 
 (provide 'ddskk-server-test)
 ;;; ddskk-server-test.el ends here

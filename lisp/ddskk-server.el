@@ -13,8 +13,9 @@
 ;;   トークンは起動側（ランチャー・CLI）が安全な乱数で作り、環境変数
 ;;   DDSKK_BRIDGE_TOKEN で渡す。
 ;; - 任意の Elisp 評価は提供しない。許可した op だけを処理する。
-;; - 受信はプロセスフィルタでバッファに溜めるだけにし、DDSKK の処理は
-;;   タイマーから行う（フィルタ内でキーボードマクロを実行しない）。
+;; - 受信はプロセスフィルタでバッファに溜めるだけにし、要求の処理は
+;;   タイマーから、メインスレッドで行う。DDSKK は別のスレッドで動き、辞書登録
+;;   などでキーを待つ間も、ここはほかの要求に応答できる（ddskk-engine.el）。
 ;;
 ;; バッチ起動:
 ;;   DDSKK_BRIDGE_TOKEN=... emacs -Q --batch -L lisp -l ddskk-bridge-init.el \
@@ -114,6 +115,14 @@ For `emacs --batch'.  Prints the port to standard error."
 
 (defvar ddskk-server--save-timer nil)
 
+(defun ddskk-server--in-main-thread (function)
+  "Call FUNCTION; in the DDSKK thread, have a timer do it soon instead.
+Timers also run in that thread, while DDSKK waits for a dictionary
+server.  Requests and saving are for the time between the keys."
+  (if ddskk-engine--running
+      (run-at-time 0.01 nil #'ddskk-server--in-main-thread function)
+    (funcall function)))
+
 (defun ddskk-server--save-jisyo ()
   "Save DDSKK's personal dictionary and skk-study's data, also under --batch."
   (setq ddskk-server--save-timer nil)
@@ -126,6 +135,7 @@ For `emacs --batch'.  Prints the port to standard error."
   (unless (timerp ddskk-server--save-timer)
     (setq ddskk-server--save-timer
           (run-at-time ddskk-server-jisyo-save-delay nil
+                       #'ddskk-server--in-main-thread
                        #'ddskk-server--save-jisyo))))
 
 (advice-add 'skk-update-jisyo :after #'ddskk-server--schedule-save)
@@ -329,7 +339,8 @@ In percent of Windows's message font (9 pt at 100% scaling), from 50 to
           (setf (ddskk-server--conn-pending conn) data))
         (unless ddskk-server--drain-scheduled
           (setq ddskk-server--drain-scheduled t)
-          (run-at-time 0 nil #'ddskk-server--drain))))))
+          (run-at-time 0 nil #'ddskk-server--in-main-thread
+                       #'ddskk-server--drain))))))
 
 (defun ddskk-server--drain ()
   "Process queued requests in arrival order."

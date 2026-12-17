@@ -115,7 +115,7 @@ modifiers は ctrl / shift / alt。repeat は将来用。Emacs のイベント�
 | effects | 順に適用する変更 |
 | message | このキーについて DDSKK が言ったこと（エコーエリアのメッセージ・エラー）。ないときは省く。次のキー、フォーカス喪失、frontend の message_timeout_ms のどれか早いものまで出す。effects に入れないのは、これを知らない古い DLL でも応答を読めるようにするため |
 | annotation | ▼で出している候補の注釈 ={"text":"山勘","delay_ms":1000}= 。delay_ms たってから、次のキーまで出す（message_timeout_ms は効かない）。その前に次のキーが来たら出さない。message があればそちらを出す。個人設定の skk-show-annotation が nil（既定）なら省く |
-| warning | interaction-unsupported 等。エンジンが入力を取消したとき |
+| warning | command-error。コマンドがエラーで終わったとき（文は message に入る） |
 | frontend | open の応答だけ。利用者のフロントエンド設定（下記） |
 
 frontend は個人設定（~/.ddskk-bridge/user/init.el）の変数から作る。値のない項目は既定値を使う。
