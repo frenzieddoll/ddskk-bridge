@@ -21,7 +21,7 @@ init.el で使うもの。くわしくは、下の同じ名前の見出しか、
 | =ddskk-bridge-message-timeout= | 変数 | 5 | メッセージを出しておく秒数 |
 | =ddskk-bridge-mode-labels= | 変数 | nil | タスクバーの表示文字 |
 | =ddskk-bridge-disabled-applications= | 変数 | Emacs だけ | IME を使わないアプリ |
-| =ddskk-server-jisyo-save-delay= | 変数 | 3 | 個人辞書を保存するまでの秒数 |
+| =ddskk-bridge-jisyo-save-delay= | 変数 | 3 | 個人辞書を保存するまでの秒数 |
 | =ddskk-bridge-root= | 定数 | | インストール先のフォルダー |
 
 名前に =--= が入るもの（ =ddskk-bridge--config-error= など）と、ここにないものは内部用で、予告なく変わる。
@@ -288,8 +288,9 @@ init.el に次のように書くと、DDSKK の =skk-study= が使える。既�
 （確定した語の組がそのまま入る）。壊れて読めないときは =study.日付-時刻.broken= に移し、新しく始める。
 
 * そのほかの変数
-- =ddskk-server-jisyo-save-delay= （既定は =3= ）: 個人辞書を更新してから保存するまでの秒数。続けて更新したときは、まとめて
-  1 回だけ保存する。長くすると、PC が突然止まったときに失う語が増える。ふつうは変えなくてよい。
+- =ddskk-bridge-jisyo-save-delay= （既定は =3= ）: 個人辞書を更新してから保存するまでの秒数。続けて更新したときは、まとめて
+  1 回だけ保存する。長くすると、PC が突然止まったときに失う語が増える。ふつうは変えなくてよい。0.2 までの名前
+  =ddskk-server-jisyo-save-delay= でも設定できる。
 - =ddskk-bridge-root=: インストール先のフォルダー（ =C:\Program Files\ddskk-bridge\= ）。読むだけで、変えない。
 #+begin_src emacs-lisp
 (expand-file-name "dict" ddskk-bridge-root) ; 入っている辞書のフォルダー

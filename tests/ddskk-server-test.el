@@ -259,9 +259,14 @@
       (delete-process c)
       (ddskk-server-stop))))
 
+(ert-deftest ddskk-server-save-delay-old-name ()
+  ;; 0.2 までの名前で設定しても効く。
+  (should (eq (indirect-variable 'ddskk-server-jisyo-save-delay)
+              'ddskk-bridge-jisyo-save-delay)))
+
 (ert-deftest ddskk-server-saves-the-dictionary ()
   ;; 常駐 Emacs は強制終了されるので、更新のたびに（少し後で）保存する。
-  (ddskk-engine-test--with ((ddskk-server-jisyo-save-delay 0.05))
+  (ddskk-engine-test--with ((ddskk-bridge-jisyo-save-delay 0.05))
     (when (timerp ddskk-server--save-timer)
       (cancel-timer ddskk-server--save-timer)
       (setq ddskk-server--save-timer nil))

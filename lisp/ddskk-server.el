@@ -110,7 +110,10 @@ For `emacs --batch'.  Prints the port to standard error."
 ;; 終了時の保存も動かない。更新から少し待ってまとめて、保存の本体
 ;; （`skk-save-jisyo-function'）を呼ぶ。
 
-(defvar ddskk-server-jisyo-save-delay 3
+(define-obsolete-variable-alias 'ddskk-server-jisyo-save-delay
+  'ddskk-bridge-jisyo-save-delay "0.3.0")
+
+(defvar ddskk-bridge-jisyo-save-delay 3
   "Seconds after a dictionary update before the personal dictionary is saved.")
 
 (defvar ddskk-server--save-timer nil)
@@ -134,7 +137,7 @@ server.  Requests and saving are for the time between the keys."
   "Save the personal dictionary soon, once for a burst of updates."
   (unless (timerp ddskk-server--save-timer)
     (setq ddskk-server--save-timer
-          (run-at-time ddskk-server-jisyo-save-delay nil
+          (run-at-time ddskk-bridge-jisyo-save-delay nil
                        #'ddskk-server--in-main-thread
                        #'ddskk-server--save-jisyo))))
 

@@ -780,7 +780,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 
 ** TODO 次の改善の候補（2026-12-17 決定）
 エンジンの整理（新しいエンジン）の後に、進めることにしたもの。
-- [ ] 何も入力していないときのキーの後で、 =last-command= が nil になる（本家では skk-insert や newline）。キーごとにマクロを動かし直しているため。確定の直後に last-command を見る機能（確定辞書で確定した直後の x など）に響く。前の値を次のマクロへ引き継ぐ。
+- [X] 何も入力していないときのキーの後で、 =last-command= が nil になる（本家では skk-insert や newline）。キーごとにマクロを動かし直しているため。確定の直後に last-command を見る機能（確定辞書で確定した直後の x など）に響く。前の値を次のマクロへ引き継ぐ。
 - [ ] 変換中に DDSKK へ渡すキーを、コマンド名（skk- ・ddskk- で始まるか）と手で書いた一覧で決めている。下の「キーの変換規則」に含めて、次の版で行う。
 - [ ] 移植への備え: =crates/windows-tsf/src/frontend.rs= （OS に依存しない）を独立したクレートにする。
 - [ ] 移植への備え: effect の =show_registration= は、確認や文字コード入力にも使う「ミニバッファ」なので、次にプロトコルを変えるときに名前を合わせる。
@@ -791,8 +791,8 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
   - 候補は =(ddskk-bridge-on-commit 表示 式)= の形。利用者も自分のコマンドを書ける。
   - 専用の辞書に入れ、インストーラーの追加の辞書で選ぶ。既定ではチェックしない。
   - ランチャーに、メニューと同じ処理を外から頼む入り口（ =--command restart= など）を足す。
-- [ ] =ddskk-server-jisyo-save-delay= を =ddskk-bridge-jisyo-save-delay= にする（古い名前も別名で残す）。
-- [ ] 使われていない =%LOCALAPPDATA%\ddskk-bridge\keys.json= （古い版の名残、今は settings.json）を消す。
+- [X] =ddskk-server-jisyo-save-delay= を =ddskk-bridge-jisyo-save-delay= にする（古い名前も別名で残す）。名前がそろったので、個人設定で DDSKK が起動できなかったときに既定値へ戻す対象にも入る。
+- [X] （取りやめ）使われていない =%LOCALAPPDATA%\ddskk-bridge\keys.json= （古い版の名残、今は settings.json）を消す。→ 公開されなかった開発中の版（12/15、c0d41f5 で settings.json に置き換え）が書いたもので、公開された版を使う人の PC にはない。消す処理は足さない（2026-12-18）。
 - [ ] キーの記録（今は環境変数 =DDSKK_BRIDGE_TRACE= をアプリごとに設定する）を、init.el やコマンド辞書（ =@trace= ）で切り替えられるようにする。
 - [ ] init.el を書き換えたら、ランチャーが気付いて「再起動すると反映します」と知らせる。
 - [ ] TODO（要望が出れば）: ログオン時に Emacs を起動しておく設定（今は最初の C-j で起動し、その 1 回だけ数秒待つ）。セキュリティは今と同じ水準（本人の権限、この PC の中だけ、トークン必須。ランチャーはすでにログオン時から常駐している）。違うのは、待ち受ける時間が長くなることとメモリだけ。
