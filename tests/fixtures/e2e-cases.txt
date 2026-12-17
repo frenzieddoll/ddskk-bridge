@@ -8,6 +8,7 @@ C-j Kanji SPC RET	document: "漢字"  preedit: ""
 C-j KiNInaru	document: "気になる"  preedit: ""
 C-j Kanji SPC	document: ""  preedit: "▼漢字"
 C-j kalla C-l ok RET	document: "かっあok\n"  preedit: ""
+C-j Kanji C-l abc	document: "かんじabc"  preedit: ""
 # ▽の読みの中は矢印・Delete で編集できる（外へは出ない）。▼での移動は何もしない。ESC は C-g。
 C-j Kanji <left> <left> <delete>	document: ""  preedit: "▽かじ"
 C-j Kanji SPC <left> <up>	document: ""  preedit: "▼漢字"
@@ -15,7 +16,10 @@ C-j Kanji SPC <escape>	document: ""  preedit: "▽かんじ"
 C-j Hoge SPC SPC C-l abc <left> <home> <delete>	document: ""  preedit: "▼ホゲ"  registration: [辞書登録] ほげ: |bc
 # 候補が尽きると辞書登録。登録欄で変換し、RET で登録して確定する（ほげを学習する。かんじの候補の順は変わらない）。
 C-j Hoge SPC SPC Kanji SPC	document: ""  preedit: "▼ホゲ"  registration: [辞書登録] ほげ: ▼漢字|
-C-j Hoge SPC SPC Kanji SPC RET	document: "漢字"  preedit: ""
+C-j Hoge SPC SPC Kanji SPC RET	document: ""  preedit: "▼ホゲ"  registration: [辞書登録] ほげ: 漢字|
+C-j Hoge SPC SPC Kanji SPC RET RET	document: "漢字"  preedit: ""
+C-j ohsaka	document: "おおさか"  preedit: ""
+C-j o DEL hta	document: "た"  preedit: ""
 # 5 回目の SPC で候補一覧。選択キーで確定する（学習して、かんじの最初の候補が変わるので最後に置く）。
 C-j Kanji SPC SPC SPC SPC SPC	document: ""  preedit: "▼"  list: A:寛治 S:莞爾 D:完爾 F:完治 J:官寺 K:換字 L:冠辞 [rest 1+]
 # 一覧の . は候補が残っていても辞書登録に入る。空の登録で一覧に戻る。

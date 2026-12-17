@@ -104,10 +104,9 @@ fn listed(keys: &[KeySpec], key: &KeyEvent) -> bool {
 }
 
 /// Whether DDSKK should receive a key-down, given the cached engine state
-/// and the user's `keys` (by default C-j and C-l; see `TakenKeys`).
+/// and the user's `keys` (by default C-j; see `TakenKeys`).
 ///
-/// * Nothing composed, latin mode: only `keys.latin`. (C-l does nothing
-///   there, but the IME's keys never reach the application.)
+/// * Nothing composed, latin mode: only `keys.latin`.
 /// * Nothing composed, Japanese modes: printable keys, SPC and
 ///   `keys.japanese`. By default RET, BS, TAB, C-g and every other key go
 ///   to the application.
@@ -144,6 +143,8 @@ pub struct Focus {
     pub composing: bool,
     /// Keys whose key-down we took; their key-up is taken too.
     pub taken_downs: Vec<KeyClass>,
+    /// The application got a key since the last one sent to the server.
+    pub app_key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,6 +183,17 @@ impl State {
         match key.kind {
             KeyKind::Down => wants_key(&self.keys, self.mode, focus.composing, key),
             KeyKind::Up => focus.taken_downs.contains(&class),
+        }
+    }
+
+    /// Note that the application gets `key`, which `takes_key` declined.
+    /// TSF only tests such a key; [`Event::Key`] does this by itself.
+    pub fn note_app_key(&mut self, key: &KeyEvent) {
+        if key.kind == KeyKind::Down
+            && KeyClass::of(key) != KeyClass::Modifier
+            && let Some(focus) = self.focus.as_mut()
+        {
+            focus.app_key = true;
         }
     }
 
@@ -244,6 +256,7 @@ pub enum Action {
     SendKey {
         context: ContextId,
         generation: u64,
+        after_app_key: bool,
         key: KeyEvent,
     },
     SendFocus {
@@ -322,6 +335,7 @@ pub fn update(mut state: State, event: Event) -> (State, Vec<Action>) {
                         generation: 1,
                         composing: false,
                         taken_downs: Vec::new(),
+                        app_key: false,
                     });
                 }
             }
@@ -337,6 +351,7 @@ pub fn update(mut state: State, event: Event) -> (State, Vec<Action>) {
                     actions.push(Action::SendKey {
                         context: focus.context.clone(),
                         generation: focus.generation,
+                        after_app_key: std::mem::take(&mut focus.app_key),
                         key,
                     });
                 }
@@ -351,6 +366,7 @@ pub fn update(mut state: State, event: Event) -> (State, Vec<Action>) {
                     // (Shift+Space released Shift first).
                     let class = KeyClass::of(&key);
                     focus.taken_downs.retain(|c| *c != class);
+                    focus.app_key |= class != KeyClass::Modifier;
                     actions.push(Action::PassThrough);
                 }
                 _ => actions.push(Action::PassThrough),
@@ -375,6 +391,7 @@ pub fn update(mut state: State, event: Event) -> (State, Vec<Action>) {
                 // the composition): the application gets it.
                 let class = KeyClass::of(&key);
                 focus.taken_downs.retain(|c| *c != class);
+                focus.app_key = true;
             }
             let mut effects = response.effects.clone();
             if let Some(text) = &response.message {
@@ -475,6 +492,7 @@ mod tests {
                 generation: 1,
                 composing,
                 taken_downs: Vec::new(),
+                app_key: false,
             }),
             keys: TakenKeys::default(),
         }
@@ -530,12 +548,11 @@ mod tests {
     }
 
     #[test]
-    fn latin_takes_only_cj_and_cl() {
+    fn latin_takes_only_cj() {
         let s = ready(InputMode::Latin, false);
         assert!(s.takes_key(&KeyEvent::ctrl('j')));
-        // C-l is the IME's key even when it changes nothing.
-        assert!(s.takes_key(&KeyEvent::ctrl('l')));
         for key in [
+            KeyEvent::ctrl('l'),
             KeyEvent::text('a'),
             KeyEvent::text('A'),
             KeyEvent::ctrl('g'),
@@ -551,12 +568,13 @@ mod tests {
         let idle = ready(InputMode::Hiragana, false);
         for key in [
             KeyEvent::text('a'),
+            KeyEvent::text('l'),
             KeyEvent::ctrl('j'),
-            KeyEvent::ctrl('l'),
         ] {
             assert!(idle.takes_key(&key), "{key:?}");
         }
         for key in [
+            KeyEvent::ctrl('l'),
             KeyEvent::ctrl('g'),
             KeyEvent::ctrl('c'),
             KeyEvent::ctrl('v'),
@@ -659,6 +677,35 @@ mod tests {
         let mut s = ready(InputMode::Hiragana, true);
         s.connection = Connection::Starting;
         assert!(!s.takes_key(&KeyEvent::text('a')));
+    }
+
+    #[test]
+    fn tells_the_server_about_keys_of_the_application() {
+        let after = |a: &[Action]| {
+            matches!(
+                a,
+                [Action::SendKey {
+                    after_app_key: true,
+                    ..
+                }]
+            )
+        };
+        let s = ready(InputMode::Hiragana, false);
+        let (s, a) = update(s, Event::Key(KeyEvent::text('o')));
+        assert!(!after(&a));
+        // BS goes to the application; Shift alone changes nothing.
+        let (mut s, a) = update(s, Event::Key(KeyEvent::named(NamedKey::Backspace)));
+        assert_eq!(a, [Action::PassThrough]);
+        let (_, a) = update(s.clone(), Event::Key(KeyEvent::text('h')));
+        assert!(after(&a));
+        s.focus.as_mut().unwrap().app_key = false;
+        s.note_app_key(&KeyEvent::symbol(MODIFIER_SYMBOL, vec![]));
+        assert!(!s.focus.as_ref().unwrap().app_key);
+        s.note_app_key(&KeyEvent::named(NamedKey::Left));
+        let (s, a) = update(s, Event::Key(KeyEvent::text('h')));
+        assert!(after(&a));
+        let (_, a) = update(s, Event::Key(KeyEvent::text('t')));
+        assert!(!after(&a));
     }
 
     #[test]
@@ -786,6 +833,7 @@ mod tests {
         r.effects = vec![
             Effect::Commit {
                 text: "漢字".into(),
+                cursor: None,
             },
             Effect::ClearPreedit,
         ];

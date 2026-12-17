@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+build = "../../tools/windows-resource.rs"
 
 [lib]
 name = "ddskk_bridge_tsf"
@@ -15,6 +16,9 @@ ddskk-bridge-protocol.workspace = true
 ddskk-bridge-routing.workspace = true
 ddskk-bridge-ipc-client.workspace = true
 serde_json.workspace = true
+
+[build-dependencies]
+winresource = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.101"

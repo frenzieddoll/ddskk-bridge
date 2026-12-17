@@ -186,7 +186,7 @@ impl ITfLangBarItem_Impl for ModeButton_Impl {
 
 impl ITfLangBarItemButton_Impl for ModeButton_Impl {
     fn OnClick(&self, click: TfLBIClick, pt: &POINT, _area: *const RECT) -> Result<()> {
-        // Left click: nothing (mode changes go through C-j / C-l).
+        // Left click: nothing (mode changes go through C-j / l).
         guard(|| {
             if click == TF_LBI_CLK_RIGHT
                 && self.take_menu_turn()

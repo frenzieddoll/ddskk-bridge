@@ -71,9 +71,15 @@ after all commits and pass-through keys."
     (switch-to-buffer (current-buffer))
     (skk-mode 1)
     (skk-latin-mode 1)
-    (condition-case nil
-        (execute-kbd-macro (kbd keys))
-      (quit nil))
+    ;; テスト用の個人設定は C-l を IME の keymap に割り当てている。
+    (let ((old (keymap-global-lookup "C-l")))
+      (unwind-protect
+          (progn
+            (keymap-global-set "C-l" #'skk-latin-mode)
+            (condition-case nil
+                (execute-kbd-macro (kbd keys))
+              (quit nil)))
+        (keymap-global-set "C-l" old)))
     (concat (buffer-substring-no-properties (point-min) (point-max))
             (if (and (stringp skk-prefix)) skk-prefix ""))))
 
@@ -113,7 +119,7 @@ after all commits and pass-through keys."
     (should (cl-notany (lambda (r) (plist-get r :handled)) results))))
 
 (ert-deftest ddskk-engine-cl-consumed-in-latin ()
-  ;; ASCII モードの C-l も IME のキー。何も変えないが、アプリには渡さない。
+  ;; 個人設定（examples/user-init.el）で割り当てた C-l は、ASCII でも IME のキー。何も変えないが、アプリには渡さない。
   (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "a C-l b")))
     (should (equal text "ab"))
     (should (eq (plist-get last :mode) 'latin)))
@@ -467,7 +473,8 @@ after all commits and pass-through keys."
 
 (ert-deftest ddskk-engine-registration ()
   ;; 候補（skk-search-katakana によるホゲ）を使い切ると辞書登録。登録欄では
-  ;; 普通に変換でき、RET で未確定を確定して登録する。登録した語で確定する。
+  ;; 普通に変換でき、RET で登録する。登録した語で確定する。テストの設定は
+  ;; `skk-egg-like-newline' が t なので、変換中の RET は確定だけ（DDSKK と同じ）。
   (let ((c (ddskk-engine-test--fresh-context)))
     (let ((last (cadr (ddskk-engine-test--run "C-j Hoge SPC SPC" c))))
       (should (equal (ddskk-engine-test--registration last)
@@ -479,6 +486,10 @@ after all commits and pass-through keys."
       (should (equal (ddskk-engine-test--registration last)
                      '("[辞書登録] ほげ: " "▼漢字" 3))))
     (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "RET" c)))
+      (should (equal text ""))
+      (should (equal (ddskk-engine-test--registration last)
+                     '("[辞書登録] ほげ: " "漢字" 2))))
+    (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "RET" c)))
       (should (equal text "漢字"))
       (should (null (plist-get last :registration)))
       (should (plist-get last :hide-registration))
@@ -489,8 +500,71 @@ after all commits and pass-through keys."
 
 (ert-deftest ddskk-engine-registration-ret-commits-romaji-conversion ()
   ;; ▽ のまま RET でも、その読みで登録する（ミニバッファの DDSKK と同じ）。
-  (pcase-let ((`(,text ,_ ,_) (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga RET")))
-    (should (equal text "ふが"))))
+  (let ((skk-egg-like-newline nil))
+    (should (equal (car (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga RET")) "ふが"))
+    (should (equal (car (ddskk-engine-test--run "C-j Hoge SPC SPC Kanji SPC RET")) "漢字")))
+  ;; ローマ字の途中だけなら、`skk-egg-like-newline' でも登録を終える。
+  (should (equal (car (ddskk-engine-test--run "C-j Hoge SPC SPC kan RET")) "かん")))
+
+(ert-deftest ddskk-engine-before-is-forgotten ()
+  ;; 直前の「お」を見る長音は、アプリがキーを受け取った後や、フォーカスが
+  ;; 移った後には使わない。
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (should (equal (car (ddskk-engine-test--run "C-j ohta" c)) "おおた"))
+    (dolist (forget (list (lambda () (ddskk-engine-key c ?h t))
+                          (lambda ()
+                            (ddskk-engine-focus c nil)
+                            (ddskk-engine-focus c t)
+                            (ddskk-engine-key c ?h))))
+      (ddskk-engine-test--run "o" c)
+      (funcall forget)
+      (should (equal (car (ddskk-engine-test--run "ta" c)) "た")))))
+
+(ert-deftest ddskk-engine-number-help ()
+  ;; 数を含む語の登録には、DDSKK の数値変換タイプの案内が付く。
+  (dolist (show '(t nil))
+    (let* ((skk-show-num-type-info show)
+           (c (ddskk-engine-test--fresh-context))
+           (r (plist-get (cadr (ddskk-engine-test--run "C-j Q2hoge SPC SPC" c))
+                         :registration)))
+      (should r)
+      (should (eq show (and (plist-get r :help)
+                            (string-search "#1 全角数字" (plist-get r :help))
+                            t)))
+      ;; 登録が終われば残らない。
+      (ddskk-engine-test--run "C-g C-g C-g" c)
+      (should (null (plist-get (plist-get (cadr (ddskk-engine-test--run
+                                                 "Hoge SPC SPC" c))
+                                          :registration)
+                               :help))))))
+
+(ert-deftest ddskk-engine-paren-cursor ()
+  (let ((skk-auto-insert-paren t)
+        (c (ddskk-engine-test--fresh-context)))
+    (let ((last (cadr (ddskk-engine-test--run "C-j [" c))))
+      (should (equal (plist-get last :commit) "「」"))
+      (should (eql (plist-get last :commit-cursor) 1)))
+    (let ((last (cadr (ddskk-engine-test--run "a" c))))
+      (should (equal (plist-get last :commit) "あ"))
+      (should (null (plist-get last :commit-cursor))))
+    ;; 全英モードの DDSKK は、閉じ括弧がカーソルの後ろにあれば重ねない
+    ;; （ひらがなモードでは重ねる）。アプリがキーを受け取れば分からなくなる。
+    (should (equal (plist-get (cadr (ddskk-engine-test--run "L (" c)) :commit) "（）"))
+    (should (equal (plist-get (cadr (ddskk-engine-test--run "a (" c)) :commit) "（"))
+    (should (equal (plist-get (ddskk-engine-key c ?\( t) :commit) "（）"))))
+
+(ert-deftest ddskk-engine-okurigana-question ()
+  ;; 登録の終わりに DDSKK が 1 キーで尋ねる。ほかのキーは無視する。
+  (let ((skk-check-okurigana-on-touroku 'ask)
+        (c (ddskk-engine-test--fresh-context)))
+    (let ((last (cadr (ddskk-engine-test--run "C-j TobidaSu tobidasu RET z" c))))
+      (should (string-suffix-p "(y or n) " (car (ddskk-engine-test--registration last)))))
+    ;; C-g は登録をやめる。
+    (should (equal (plist-get (cadr (ddskk-engine-test--run "C-g" c)) :preedit) "▽とびだす"))
+    (should (null ddskk-engine--registrations))
+    (ddskk-engine-test--run "C-g" c)
+    (should (equal (car (ddskk-engine-test--run "TobidaSu C-l tobi C-j dasu RET n" c))
+                   "tobiだすす"))))
 
 (ert-deftest ddskk-engine-registration-quit ()
   ;; 何も入力せずに C-g で、登録に入る前の候補（▼ホゲ）に戻る。
@@ -511,7 +585,7 @@ after all commits and pass-through keys."
                          (cadr (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga SPC SPC" c))))
                    "[[辞書登録]] ふが: "))
     (should (equal (ddskk-engine-test--registration
-                    (cadr (ddskk-engine-test--run "Kanji SPC RET" c)))
+                    (cadr (ddskk-engine-test--run "Kanji SPC RET RET" c)))
                    '("[辞書登録] ほげ: " "漢字" 2)))
     (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run "RET" c)))
       (should (equal text "漢字"))
@@ -564,7 +638,7 @@ after all commits and pass-through keys."
     (ddskk-engine-test--run "C-j Hoge SPC SPC" a)
     (ddskk-engine-close b)
     (should ddskk-engine--registrations)
-    (pcase-let ((`(,text ,_ ,_) (ddskk-engine-test--run "Kanji SPC RET" a)))
+    (pcase-let ((`(,text ,_ ,_) (ddskk-engine-test--run "Kanji SPC RET RET" a)))
       (should (equal text "漢字")))))
 
 (ert-deftest ddskk-engine-motion-in-reading ()
@@ -671,7 +745,7 @@ after all commits and pass-through keys."
     (should (equal (ddskk-engine-test--registration
                     (cadr (ddskk-engine-test--run "C-v" c)))
                    (list "[辞書登録] ほげ: " "▽か貼る" 4)))
-    (should (equal (car (ddskk-engine-test--run "RET" c)) "か貼る"))))
+    (should (equal (car (ddskk-engine-test--run "RET RET" c)) "か貼る"))))
 
 (ert-deftest ddskk-engine-question-field-editing ()
   (let ((c (ddskk-engine-test--fresh-context)))
@@ -726,6 +800,19 @@ after all commits and pass-through keys."
       (should (eq (plist-get r :mode) 'hiragana)))
     (ddskk-engine-close a)
     (ddskk-engine-close b)))
+
+;; l で始まる規則を足すと、▽ の中の l は途中のローマ字になる。そこで矢印を
+;; 押すと l の規則（英数へ）が働き、▽ は確定する。
+(ert-deftest ddskk-engine-motion-ends-pending-mode-key ()
+  (let* ((skk-rom-kana-rule-list (cons '("la" nil "ぁ") skk-rom-kana-rule-list))
+         (skk-rule-tree (skk-compile-rule-list skk-rom-kana-base-rule-list
+                                               skk-rom-kana-rule-list)))
+    (dolist (keys '("C-j A l <right>" "C-j A l C-b"))
+      (pcase-let ((`(,text ,last) (ddskk-engine-test--run keys)))
+        (should (equal text "あ"))
+        (should (equal (plist-get last :preedit) ""))
+        (should-not (plist-get last :composing))
+        (should (eq (plist-get last :mode) 'latin))))))
 
 (ert-deftest ddskk-engine-reset-cancels ()
   (let ((c (ddskk-engine-test--fresh-context)))

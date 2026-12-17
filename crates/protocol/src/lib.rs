@@ -37,6 +37,10 @@ pub enum RequestBody {
         context: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         generation: Option<u64>,
+        /// The application got a key since the last one sent: the cursor
+        /// may no longer be after the last committed text.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        after_app_key: bool,
         key: KeyEvent,
     },
     Focus {
@@ -209,9 +213,12 @@ pub enum InputMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Effect {
-    /// Insert text into the document.
+    /// Insert text into the document, and put the caret at `cursor`
+    /// (UTF-16 code units into `text`), or at its end if `None`.
     Commit {
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<u32>,
     },
     /// Replace the composition. `cursor` counts UTF-16 code units.
     SetPreedit {
@@ -256,6 +263,9 @@ pub struct Registration {
     pub prompt: String,
     pub text: String,
     pub cursor: u32,
+    /// Lines of help to show with it (the types of number conversion).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
 }
 
 /// One page of DDSKK's candidate list: `items[i]` is chosen with
@@ -479,8 +489,8 @@ impl Default for TakenKeys {
         let c = KeySpec::ctrl;
         TakenKeys {
             start: vec![c('j')],
-            latin: vec![c('j'), c('l')],
-            japanese: vec![c('j'), c('l')],
+            latin: vec![c('j')],
+            japanese: vec![c('j')],
             henkan: vec![KeySpec {
                 symbol: NamedKey::Escape.symbol().into(),
                 modifiers: Vec::new(),
@@ -579,12 +589,13 @@ mod tests {
             RequestBody::Key {
                 context: "c1".into(),
                 generation: Some(1),
+                after_app_key: true,
                 key: KeyEvent::ctrl('J'),
             },
         );
         assert_eq!(
             line,
-            r#"{"v":1,"id":42,"op":"key","context":"c1","generation":1,"key":{"symbol":"j","modifiers":["ctrl"]}}"#
+            r#"{"v":1,"id":42,"op":"key","context":"c1","generation":1,"after_app_key":true,"key":{"symbol":"j","modifiers":["ctrl"]}}"#
                 .to_owned()
                 + "\n"
         );
@@ -601,6 +612,7 @@ mod tests {
             RequestBody::Key {
                 context: "c".into(),
                 generation: None,
+                after_app_key: false,
                 key: KeyEvent::text('K'),
             },
         );
@@ -624,10 +636,23 @@ mod tests {
             r.effects,
             vec![
                 Effect::Commit {
-                    text: "漢字".into()
+                    text: "漢字".into(),
+                    cursor: None,
                 },
                 Effect::ClearPreedit
             ]
+        );
+        let r = decode_response(
+            r#"{"v":1,"id":7,"ok":true,"effects":[{"type":"commit","text":"「」","cursor":1}]}"#
+                .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(
+            r.effects,
+            [Effect::Commit {
+                text: "「」".into(),
+                cursor: Some(1),
+            }]
         );
     }
 
@@ -769,7 +794,7 @@ mod tests {
     #[test]
     fn decodes_registration_effects() {
         let r = decode_response(
-            r#"{"v":1,"id":9,"ok":true,"effects":[{"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3},{"type":"hide_registration"}]}"#
+            r##"{"v":1,"id":9,"ok":true,"effects":[{"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3,"help":"#0\n#1"},{"type":"hide_registration"}]}"##
                 .as_bytes(),
         )
         .unwrap();
@@ -780,6 +805,7 @@ mod tests {
                     prompt: "[辞書登録] ほげ: ".into(),
                     text: "▼漢字".into(),
                     cursor: 3,
+                    help: Some("#0\n#1".into()),
                 }),
                 Effect::HideRegistration
             ]

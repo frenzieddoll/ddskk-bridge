@@ -30,7 +30,18 @@
   (should (equal (ddskk-bridge-test--type "C-j aiu") "あいう")))
 
 (ert-deftest ddskk-bridge-init-cl-ascii ()
-  (should (equal (ddskk-bridge-test--type "C-j ka C-l ka") "かka")))
+  ;; 既定は DDSKK と同じ l だけ。C-l は設定すると使える。
+  (pcase-dolist (`(,init . ,expected)
+                 '(("\n" . (nil ("か" "か" nil latin)))
+                   ("(keymap-set ddskk-bridge-j-mode-map \"C-l\" #'skk-latin-mode)\n"
+                    . (nil ("か" "か" t latin)))))
+    (should (equal (ddskk-bridge-init-test--eval-with
+                    init
+                    '(list (type ?\C-j ?k ?a ?l ?k ?a)
+                           (type ?\C-j ?k ?a)
+                           (plist-get (ddskk-engine-key "a" ?\C-l) :handled)
+                           (progn (type ?l) ddskk-engine-mode)))
+                   expected))))
 
 (ert-deftest ddskk-bridge-init-rom-kana-rules ()
   (should (equal (ddskk-bridge-test--type "C-j kalla xn xx z, z. la , .")
@@ -169,22 +180,20 @@ KANA is what typing \"ka\" gives after C-j."
 (ert-deftest ddskk-bridge-keys-defaults ()
   (should (equal (ddskk-bridge-init-test--eval-with "\n" 'ddskk-bridge-keys-taken)
                  '(nil ((start ("j" "ctrl"))
-                        (latin ("j" "ctrl") ("l" "ctrl"))
-                        (japanese ("j" "ctrl") ("l" "ctrl"))
+                        (latin ("j" "ctrl"))
+                        (japanese ("j" "ctrl"))
                         (henkan ("escape")))))))
 
-;; C-j・C-l をほかのキーに変える。元のキーは受け取らない。
+;; C-j をほかのキーに変える。元のキーは受け取らない。
 (ert-deftest ddskk-bridge-keys-rebound ()
   (should
    (equal
     (ddskk-bridge-init-test--eval-with
      "(keymap-set ddskk-bridge-latin-mode-map \"<henkan>\" #'ddskk-bridge-hiragana-set)
 (keymap-unset ddskk-bridge-latin-mode-map \"C-j\" t)
-(keymap-unset ddskk-bridge-latin-mode-map \"C-l\" t)
 (keymap-set ddskk-bridge-j-mode-map \"<nonconvert>\" #'skk-latin-mode)
 (keymap-set ddskk-bridge-j-mode-map \"S-SPC\" #'skk-latin-mode)
-(keymap-unset ddskk-bridge-j-mode-map \"C-j\" t)
-(keymap-unset ddskk-bridge-j-mode-map \"C-l\" t)\n"
+(keymap-unset ddskk-bridge-j-mode-map \"C-j\" t)\n"
      '(let ((handled (lambda (event)
                        (and (plist-get (ddskk-engine-key "a" event) :handled) t))))
         (list ddskk-bridge-keys-taken
@@ -234,7 +243,7 @@ KANA is what typing \"ka\" gives after C-j."
     (dolist (text '("キー a: " "キー C-x: 2 打鍵" "Alt" "<no-such-key>: IME" "C-o: .*命令では" "RET: "))
       (should (cl-some (lambda (e) (string-match-p text e)) errors)))
     (should (equal (alist-get 'latin taken)
-                   '(("f13") ("j" "ctrl") ("l" "ctrl"))))))
+                   '(("f13") ("j" "ctrl"))))))
 
 ;; Emacs のどの書き方でも、打ったキーと一致する。
 (ert-deftest ddskk-bridge-keys-notations ()
