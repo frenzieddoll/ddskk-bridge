@@ -281,11 +281,10 @@ If that fails because of the personal settings, start without them."
               skk-rom-kana-base-rule-list))
 
 ;; 未確定がないときに IME が受け取るキーと、その割り当ては
-;; ddskk-bridge-keys.el の keymap にある。ここは変換中（▽・▼）の C-j・C-l の
-;; ため（C-g は DDSKK 標準）。変換中の C-j は普通は上のローマ字規則で効くが、
-;; 個人設定で `skk-kakutei-key' を変えると規則が別のキーに移り、ここが要る。
+;; ddskk-bridge-keys.el の keymap にある。ここは変換中（▽・▼）の C-j のため
+;; （C-g は DDSKK 標準）。普通は上のローマ字規則で効くが、個人設定で
+;; `skk-kakutei-key' を変えると規則が別のキーに移り、ここが要る。
 (global-set-key (kbd "C-j") #'ddskk-bridge-hiragana-set)
-(global-set-key (kbd "C-l") #'skk-latin-mode)
 
 (provide 'ddskk-bridge-init)
 ;;; ddskk-bridge-init.el ends here

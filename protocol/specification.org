@@ -125,9 +125,9 @@ frontend は個人設定（~/.ddskk-bridge/user/init.el）の変数から作る�
 - =message_timeout_ms= message を出しておくミリ秒（ddskk-bridge-message-timeout）。0 は次のキーまで。既定 5000
 - =mode_labels= タスクバーの表示文字。latin・hiragana・katakana・jisx0208-latin・abbrev のうち変えるものだけを1文字で（ddskk-bridge-mode-labels）
 - =keys= IME が受け取るキー（ddskk-bridge-latin-mode-map などの keymap から作る）。例: ={"start":[{"symbol":"henkan"}],"latin":[{"symbol":"henkan"}],"japanese":[{"symbol":"muhenkan"}],"henkan":[{"symbol":"escape"}]}= 。キーの書き方は要求の key と同じ。ない項目は既定値
-  - =latin= ASCII で受け取る。既定は C-j と C-l
+  - =latin= ASCII で受け取る。既定は C-j
   - =start= そのうち、Emacs がないときに起動するもの。既定は C-j
-  - =japanese= 日本語で未確定がないとき、印字可能文字と SPC のほかに受け取る。既定は C-j と C-l
+  - =japanese= 日本語で未確定がないとき、印字可能文字と SPC のほかに受け取る。既定は C-j
   - =henkan= 変換中に独自の意味があるもの。変換中はどのキーも送るが、henkan・muhenkan だけはここにあるときに限る。既定は ESC
 
 effects:
