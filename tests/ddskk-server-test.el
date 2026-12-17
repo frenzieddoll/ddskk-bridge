@@ -212,6 +212,84 @@
       (delete-process c)
       (ddskk-server-stop))))
 
+(ert-deftest ddskk-server-personal-settings-changed ()
+  ;; 個人設定を書き換えたら、フォーカスか日本語入力に入ったときに気付き、
+  ;; 次に IME が受け取ったキーで 1 回だけ知らせる。
+  (let* ((file (make-temp-file "ddskk-init" nil ".el" ";; one\n"))
+         (saved (list skk-init-file ddskk-bridge--personal-read
+                      ddskk-bridge--personal-notice ddskk-bridge--personal-noticed))
+         (c (ddskk-server-test--connect))
+         (notice (lambda (replies)
+                   (delq nil (mapcar (lambda (r)
+                                       (let ((m (alist-get 'message r)))
+                                         (and m (string-match-p "が変わりました" m) m)))
+                                     replies)))))
+    (unwind-protect
+        (progn
+          (setq skk-init-file (file-name-sans-extension file)
+                ddskk-bridge--personal-read (ddskk-bridge--personal-state)
+                ddskk-bridge--personal-notice nil
+                ddskk-bridge--personal-noticed nil)
+          (ddskk-server-test--hello c)
+          (ddskk-server-test--req c :op "open" :context "a")
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (should-not (funcall notice (ddskk-server-test--type c "a" "C-j a l")))
+          ;; 中身が同じなら、保存し直しても知らせない。
+          (set-file-times file (time-add nil 10))
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (should-not (funcall notice (ddskk-server-test--type c "a" "C-j a l")))
+          ;; 書き換えても、見るまでは知らせない。
+          (with-temp-file file (insert ";; two\n"))
+          (set-file-times file (time-add nil 20))
+          (should-not (funcall notice (ddskk-server-test--type c "a" "x")))
+          ;; 日本語入力に入ったときに気付き、そのキーで知らせる。
+          (let ((rs (ddskk-server-test--type c "a" "C-j")))
+            (should (equal (funcall notice rs) (list (format "%s が変わりました。反映するには、入力モードの右クリックメニューで「Emacs を再起動」を選んでください。"
+                                                            (file-name-nondirectory file))))))
+          ;; 1 回だけ。
+          (with-temp-file file (insert ";; three\n"))
+          (set-file-times file (time-add nil 30))
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (should-not (funcall notice (ddskk-server-test--type c "a" "a l C-j a"))))
+      (delete-process c)
+      (ddskk-server-stop)
+      (delete-file file)
+      (setq skk-init-file (nth 0 saved)
+            ddskk-bridge--personal-read (nth 1 saved)
+            ddskk-bridge--personal-notice (nth 2 saved)
+            ddskk-bridge--personal-noticed (nth 3 saved)))))
+
+(ert-deftest ddskk-server-personal-settings-changed-focus ()
+  ;; フォーカスで気付き、次のキーで知らせる。DDSKK のメッセージは消さない。
+  (let* ((file (make-temp-file "ddskk-init" nil ".el" ";; one\n"))
+         (saved (list skk-init-file ddskk-bridge--personal-read
+                      ddskk-bridge--personal-notice ddskk-bridge--personal-noticed))
+         (c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (setq skk-init-file (file-name-sans-extension file)
+                ddskk-bridge--personal-read (ddskk-bridge--personal-state)
+                ddskk-bridge--personal-notice nil
+                ddskk-bridge--personal-noticed nil)
+          (ddskk-server-test--hello c)
+          (ddskk-server-test--req c :op "open" :context "a")
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (ddskk-server-test--type c "a" "C-j")
+          (with-temp-file file (insert ";; two\n"))
+          (set-file-times file (time-add nil 20))
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (let ((rs (ddskk-server-test--type c "a" "KanjiK SPC a")))
+            (should (string-match-p "が変わりました" (alist-get 'message (car rs))))
+            (should-not (cl-some (lambda (r) (alist-get 'message r)) (cdr (butlast rs 2))))
+            (should (equal (alist-get 'message (car (last rs 2))) "No okurigana!"))))
+      (delete-process c)
+      (ddskk-server-stop)
+      (delete-file file)
+      (setq skk-init-file (nth 0 saved)
+            ddskk-bridge--personal-read (nth 1 saved)
+            ddskk-bridge--personal-notice (nth 2 saved)
+            ddskk-bridge--personal-noticed (nth 3 saved)))))
+
 (ert-deftest ddskk-server-candidate-list ()
   (let ((c (ddskk-server-test--connect)))
     (unwind-protect
