@@ -10,7 +10,7 @@
 :ID: ddskk-bridge-plan
 :END:
 
-現在の到達点（2026-12-18）: Phase 0〜8 は完了。v0.1.0（2026-12-13）、v0.2.0（12-16）、v0.2.1（12-17）を公開し、作者が setup.exe で入れて普段使いしている。0.3.0 は公開の準備中。
+現在の到達点（2026-12-18）: Phase 0〜8 は完了。v0.1.0（2026-12-13）、v0.2.0（12-16）、v0.2.1（12-17）、v0.3.0（12-18）を公開し、作者が setup.exe で入れて普段使いしている。
 - 0.3.0 で、DDSKK を Emacs のコマンドループの中で中断せずに動かすエンジンに移った（[[file:ddskk-bridge-engine-refactoring-plan.org][ddskk-bridge-engine-refactoring-plan.org]]）。DDSKK がミニバッファで尋ねるものに答えられ、文字コードでの入力も使える。
 - 同じく 0.3.0 に、IME のコマンドの辞書と、確定したときに Lisp を動かす =ddskk-bridge-on-commit= 、init.el を書き換えたときの知らせを入れた。
 - エンジンの側には、アプリの文書の写し（shadow buffer）を先に作った。IME につないで確定の取り消し・再変換を使えるようにするのは、別の段階とする。
