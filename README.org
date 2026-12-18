@@ -162,7 +162,8 @@ Emacs と、その DLL（libgmp・libwinpthread）のソースは、0.2.0 から
 ** 構成
 | 場所 | 中身 |
 |------+------|
-| crates/windows-tsf | TSF の DLL（ddskk_bridge_tsf.dll）。キーの振り分け、未確定文字列、候補一覧・登録欄のウィンドウ、モード表示 |
+| crates/frontend | OS に依存しないフロントエンド。キーの振り分けを、Emacs のサーバーとのやりとりにつなぐ（ほかの OS の IME からも使える） |
+| crates/windows-tsf | TSF の DLL（ddskk_bridge_tsf.dll）。Windows のキーの変換、未確定文字列、候補一覧・登録欄のウィンドウ、モード表示 |
 | crates/launcher | 常駐ランチャー ddskk-bridge-server.exe。名前付きパイプで DLL を受け、Emacs を起動して中継する。 =--merge-jisyo= |
 | crates/routing | どのキーを DDSKK に送るかの状態機械（OS に依存しない） |
 | crates/protocol、crates/ipc-client | Emacs との通信（JSON Lines）の型とクライアント |
