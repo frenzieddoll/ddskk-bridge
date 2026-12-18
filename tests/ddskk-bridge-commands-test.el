@@ -38,9 +38,11 @@
   `(let ((file (make-temp-file "ddskk-commands" nil ".jisyo")))
      (unwind-protect
          (progn
-           (with-temp-file file
-             (insert ";; okuri-ari entries.\n;; okuri-nasi entries.\n"
-                     ddskk-bridge-commands-test--entries))
+           ;; 英語版の Windows では、指定しないと文字コードを尋ねられて止まる。
+           (let ((coding-system-for-write 'utf-8))
+             (with-temp-file file
+               (insert ";; okuri-ari entries.\n;; okuri-nasi entries.\n"
+                       ddskk-bridge-commands-test--entries)))
            (ddskk-engine-test--with ((skk-extra-jisyo-file-list (list (cons file 'utf-8))))
              (setq ddskk-bridge-commands-test--ran nil)
              ,@body))
