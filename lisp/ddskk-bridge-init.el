@@ -139,12 +139,46 @@ a CRLF or EUC-JP file is rewritten, keeping the original as a backup."
 ;; と書いたときに使う（ddskk-bridge-study.el）。
 (setq skk-keep-record nil)
 
-;; DDSKK はユーザー辞書を初めて作るとき、知らせるために 3 秒待つ
-;; （skk-create-file の sit-for）。IME では最初の入力が止まるので、
-;; メッセージなしで先に作っておく（ファイルモードは後で DDSKK が設定する）。
-;; 初回起動ではユーザーディレクトリもまだないので作る。
-(make-directory skk-user-directory t)
-(skk-create-file (skk-jisyo))
+;;;; 起動のたびにすること
+
+;; インストーラーは、ここまでを読み込んだ Emacs を pdmp にする
+;; （ddskk-bridge-dump.el）。pdmp から起動した Emacs は、このファイルを読まずに
+;; `ddskk-bridge--start' だけを呼ぶので、利用者ごとのこと（パス、ファイル）は
+;; ここに置く。
+
+(defvar ddskk-bridge--dumping nil
+  "Non-nil while this Emacs is being made into a pdmp.")
+
+(defun ddskk-bridge--user-path-variables ()
+  "Return DDSKK's variables whose default is a file in `skk-user-directory'."
+  (let (symbols)
+    (mapatoms
+     (lambda (symbol)
+       (let ((standard (get symbol 'standard-value)))
+         (when (and standard
+                    (not (eq symbol 'skk-user-directory))
+                    (string-prefix-p "skk-" (symbol-name symbol))
+                    (memq 'skk-user-directory (flatten-tree standard)))
+           (push symbol symbols)))))
+    symbols))
+
+(defun ddskk-bridge--start ()
+  "Do what each Emacs does when it starts, also one made from the pdmp."
+  ;; pdmp から起動すると load-path は元に戻る。DDSKK は後からも読む。
+  (add-to-list 'load-path ddskk-bridge-ddskk-directory)
+  ;; DDSKK は読み込みのときに、個人辞書などの場所を skk-user-directory から
+  ;; 決める。pdmp には pdmp を作った人の場所が入っているので、決め直す。
+  (dolist (symbol (ddskk-bridge--user-path-variables))
+    (set-default symbol (eval (car (get symbol 'standard-value)) t)))
+  ;; DDSKK はユーザー辞書を初めて作るとき、知らせるために 3 秒待つ
+  ;; （skk-create-file の sit-for）。IME では最初の入力が止まるので、
+  ;; メッセージなしで先に作っておく（ファイルモードは後で DDSKK が設定する）。
+  ;; 初回起動ではユーザーディレクトリもまだないので作る。
+  (make-directory skk-user-directory t)
+  (skk-create-file (skk-jisyo)))
+
+(unless ddskk-bridge--dumping
+  (ddskk-bridge--start))
 
 ;;;; 個人設定の間違いで入力できなくならないようにする
 
@@ -256,6 +290,7 @@ If that fails because of the personal settings, start without them."
            (let ((ddskk-bridge--ignore-personal t))
              (apply orig args))))
       (advice-remove 'load #'ddskk-bridge--load-personal)))
+  (ddskk-bridge-dictionaries-drop-unused)
   (ddskk-bridge-keys-finish)
   (ddskk-bridge-frontend-finish)
   (ddskk-bridge-network-finish)

@@ -1,10 +1,13 @@
 # End-to-end test on Windows: Rust CLI -> Emacs server -> DDSKK.
 # Same as tests/run-cli-test.sh.
-#   powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 DDSKK_DIR [-Emacs PATH]
+#   powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 DDSKK_DIR [-Emacs PATH] [-Dump]
 # Needs the MSVC build tools (cargo build) and emacs on PATH (or -Emacs).
+# -Dump makes a pdmp as the installer does (lisp\ddskk-bridge-dump.el), in
+# another HOME, and starts Emacs from it.
 param(
     [Parameter(Mandatory = $true)][string]$DdskkDir,
-    [string]$Emacs = 'emacs'
+    [string]$Emacs = 'emacs',
+    [switch]$Dump
 )
 . "$PSScriptRoot\test-home.ps1"
 $Root = Split-Path $PSScriptRoot -Parent
@@ -34,7 +37,21 @@ $ErrorActionPreference = 'Continue'
 $oldHome = $env:HOME
 $oldEncoding = [Console]::OutputEncoding
 $failures = 0
+$dumpArgs = @()
+$dumpHome = $null
 try {
+    if ($Dump) {
+        $dumpHome = New-TestHome $Root (Resolve-Path $DdskkDir).Path '' $Emacs
+        $pdmp = Join-Path $TestHome 'test.pdmp'
+        $env:HOME = $dumpHome
+        $log = & $Emacs -Q --batch -L (Join-Path $Root 'lisp') -l ddskk-bridge-dump -f ddskk-bridge-dump $pdmp 2>&1
+        if ($LASTEXITCODE -ne 0) { $log; throw 'cannot make the pdmp' }
+        # Nothing of the user's is made in the HOME of the dump.
+        if (Test-Path -LiteralPath (Join-Path $dumpHome '.ddskk-bridge\user\jisyo')) {
+            throw 'the dump made a personal dictionary'
+        }
+        $dumpArgs = @('--dump-file', $pdmp)
+    }
     $env:HOME = $TestHome
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
     $sets = @(@('e2e-cases.txt', 'routing-sequences.txt'),
@@ -48,7 +65,7 @@ try {
         }
         foreach ($case in (Read-Cases $set[0])) {
             $keys, $expected = $case
-            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') ($keys -replace '\\$', '\\') 2>$null | Select-Object -Last 1
+            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') @dumpArgs ($keys -replace '\\$', '\\') 2>$null | Select-Object -Last 1
             if ($out -eq $expected) {
                 Write-Output "ok    $keys"
             } else {
@@ -62,7 +79,7 @@ try {
         $sequences = Get-Content (Join-Path $Root "tests\fixtures\$($set[1])") |
             Where-Object { $_ }
         foreach ($keys in $sequences) {
-            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') --check-routing $keys 2>&1
+            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') @dumpArgs --check-routing $keys 2>&1
             if ($LASTEXITCODE -eq 0) {
                 Write-Output "ok    routing: $keys"
             } else {
@@ -91,7 +108,7 @@ try {
             [IO.File]::AppendAllText((Join-Path $base $file), $Matches[2] + "`n", $utf8)
         } else {
             $keys, $expected = $line -split "`t", 2
-            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') ($keys -replace '\\$', '\\') 2>$null | Select-Object -Last 1
+            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') @dumpArgs ($keys -replace '\\$', '\\') 2>$null | Select-Object -Last 1
             if ($out -eq $expected) {
                 Write-Output "ok    $keys"
             } else {
@@ -106,5 +123,6 @@ try {
     $env:HOME = $oldHome
     [Console]::OutputEncoding = $oldEncoding
     Remove-TestHome $TestHome
+    if ($dumpHome) { Remove-TestHome $dumpHome }
 }
 if ($failures -ne 0) { exit 1 }

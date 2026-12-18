@@ -71,9 +71,11 @@
 
 (defvar ddskk-engine--thread nil "The thread that runs DDSKK.")
 
-(defvar ddskk-engine--mutex (make-mutex "ddskk-engine"))
+;; 2 つは最初の要求のときに作る。読み込みのときに作ると、pdmp に入れられない
+;; （ddskk-bridge-dump.el）。
+(defvar ddskk-engine--mutex nil)
 
-(defvar ddskk-engine--condition (make-condition-variable ddskk-engine--mutex))
+(defvar ddskk-engine--condition nil)
 
 (defvar ddskk-engine--request nil
   "What the DDSKK thread is to do next, or nil.
@@ -113,6 +115,9 @@ WAITING is the value for `ddskk-engine--waiting'."
 
 (defun ddskk-engine--send (request)
   "Have the DDSKK thread do REQUEST and wait until it needs another."
+  (unless ddskk-engine--mutex
+    (setq ddskk-engine--mutex (make-mutex "ddskk-engine")
+          ddskk-engine--condition (make-condition-variable ddskk-engine--mutex)))
   (with-mutex ddskk-engine--mutex
     (unless (and ddskk-engine--thread (thread-live-p ddskk-engine--thread))
       (setq ddskk-engine--parked nil

@@ -40,6 +40,11 @@
 //! - `HOME` is set to the user profile for Emacs if it is not set, so that
 //!   `~/.ddskk-bridge` means the same directory as in the tests.
 //!
+//! With neither variable set, Emacs starts from `emacs\ddskk-bridge.pdmp`
+//! if the installer made it (lisp/ddskk-bridge-dump.el): DDSKK and the
+//! dictionaries are in it already. If Emacs does not start from it, it is
+//! started again without it.
+//!
 //! Emacs's messages go to `emacs.log` next to the discovery file,
 //! started anew (after a heading line: time, version, why) each time
 //! Emacs starts; the previous one is kept as `emacs.log.old`. What the
@@ -72,6 +77,8 @@ mod windows_main;
 struct Config {
     emacs: String,
     lisp_dir: PathBuf,
+    /// The pdmp to start Emacs from, if it is there.
+    dump: Option<PathBuf>,
     discovery: PathBuf,
     log: PathBuf,
 }
@@ -80,6 +87,11 @@ impl Config {
     fn resolve() -> Result<Config, String> {
         let exe =
             std::env::current_exe().map_err(|e| format!("cannot find this executable: {e}"))?;
+        // Only for the installed Emacs and Lisp: a pdmp holds that Lisp and
+        // works only with the emacs.exe that made it.
+        let dump = (std::env::var_os("DDSKK_BRIDGE_EMACS").is_none()
+            && std::env::var_os("DDSKK_BRIDGE_LISP").is_none())
+        .then(|| exe.with_file_name("emacs").join("ddskk-bridge.pdmp"));
         let emacs = match std::env::var("DDSKK_BRIDGE_EMACS") {
             Ok(emacs) => emacs,
             Err(_) => {
@@ -99,6 +111,7 @@ impl Config {
         Ok(Config {
             emacs,
             lisp_dir,
+            dump,
             discovery: state.join("server.json"),
             log: state.join("emacs.log"),
         })
@@ -140,17 +153,32 @@ fn start_emacs(config: &Config, reason: &str) -> Result<Running, String> {
     {
         report(config, &e);
     }
+    let dump = config.dump.as_deref().filter(|dump| dump.is_file());
+    if let Some(dump) = dump {
+        match spawn_emacs(config, Some(dump)) {
+            Ok(running) => return Ok(running),
+            Err(e) => {
+                // An old or broken pdmp: the Emacs without it still works.
+                if let Ok(mut log) = File::options().append(true).open(&config.log) {
+                    let _ = writeln!(
+                        log,
+                        "ddskk-bridge-server: {e}; starting Emacs without {}",
+                        dump.display()
+                    );
+                }
+            }
+        }
+    }
+    spawn_emacs(config, None)
+}
+
+/// Start Emacs (from `dump` if given), wait for its port and write the
+/// discovery file.
+fn spawn_emacs(config: &Config, dump: Option<&std::path::Path>) -> Result<Running, String> {
     let token = random_token()?;
-    let lisp = |name: &str| config.lisp_dir.join(name);
     let mut command = Command::new(&config.emacs);
     command
-        .args(["-Q", "--batch", "-L"])
-        .arg(&config.lisp_dir)
-        .arg("-l")
-        .arg(lisp("ddskk-bridge-init.el"))
-        .arg("-l")
-        .arg(lisp("ddskk-server.el"))
-        .args(["-f", "ddskk-server-run-batch"])
+        .args(discovery::emacs_args(&config.lisp_dir, dump))
         .env("DDSKK_BRIDGE_TOKEN", &token)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

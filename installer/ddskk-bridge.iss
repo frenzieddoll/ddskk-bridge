@@ -106,6 +106,8 @@ ja.Dict_itaiji=itaiji: 異体字
 en.Dict_itaiji=itaiji: Variant kanji
 ja.Dict_bridge=bridge: IME のコマンド（/@restart で Emacs を再起動 など。確かめてから行う）
 en.Dict_bridge=bridge: IME commands (/@restart restarts Emacs, ...; asks first)
+ja.Dumping=辞書を読み込んで、日本語入力が速く始まるようにしています…
+en.Dumping=Reading the dictionaries so that Japanese input starts fast...
 
 ; One "type" only, so setup shows just the list. The dictionaries go into
 ; Program Files: DDSKK runs Lisp in them, so changing them should need an
@@ -187,11 +189,18 @@ Type: filesandordirs; Name: "{app}\licenses"
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ddskk-bridge-server"; ValueData: """{app}\ddskk-bridge-server.exe"""; Flags: uninsdeletevalue
 
 [Run]
+; Emacs with DDSKK and the chosen dictionaries read, which the launcher
+; starts from (lisp\ddskk-bridge-dump.el). Made here because it holds the
+; dictionaries chosen above and works only with this emacs.exe. Nothing of
+; the user's goes into it. If it fails, Emacs starts without it.
+Filename: "{app}\emacs\bin\emacs.exe"; Parameters: "-Q --batch -L ""{app}\lisp"" -l ddskk-bridge-dump -f ddskk-bridge-dump ""{app}\emacs\ddskk-bridge.pdmp"""; StatusMsg: "{cm:Dumping}"; Flags: runhidden
 ; As the user who ran setup, not elevated: applications must be able to
 ; reach the launcher's pipe.
 Filename: "{app}\ddskk-bridge-server.exe"; Flags: nowait runasoriginaluser
 
 [UninstallDelete]
+; Made at install time ([Run] above).
+Type: files; Name: "{app}\emacs\ddskk-bridge.pdmp"
 ; DLL copies set aside earlier, if free now (else deleted at restart).
 Type: files; Name: "{app}\bin\*.old-*"
 Type: files; Name: "{app}\*.old-*"

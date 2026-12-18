@@ -49,6 +49,8 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1 target\package\stage\ddskk -Emacs target\package\stage\emacs\bin\emacs.exe
       - name: CLI end-to-end tests
         run: powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 target\package\stage\ddskk -Emacs target\package\stage\emacs\bin\emacs.exe
+      - name: CLI end-to-end tests from a pdmp
+        run: powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 target\package\stage\ddskk -Emacs target\package\stage\emacs\bin\emacs.exe -Dump
       - name: Dictionary merge end-to-end test
         run: powershell -ExecutionPolicy Bypass -File tests\run-merge-test.ps1 target\package\stage\ddskk -Emacs target\package\stage\emacs\bin\emacs.exe
 
