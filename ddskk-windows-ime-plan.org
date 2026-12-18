@@ -391,6 +391,7 @@ emacs.exe -Q --daemon=ddskk-bridge -l ddskk-bridge-init.el   # 辞書パス等�
 | Emacs の起動から待ち受けまで | 約0.3 秒 | — |
 | 常駐Emacs の working set / private bytes | 47 MB / 39 MB | private 150 MiB 以下 |
 | 待機時CPU | 30秒で0.03秒（約0.1%） | ほぼ0% |
+| 常駐Emacs（2026-12-18、pdmp 起動の同梱 Emacs、普段使いの状態） | working set 44 MB / private 48 MB、待機 30 秒で CPU 0.03 秒 | 同上 |
 計測は ddskk-cli --bench（Rust Instant で1キーの要求から応答まで）。
 
 TSF を通した計測（2026-12-13、tests\run-tsf-bench.ps1 で20周、2周目以降の約1,300キー、キー間隔30 ms）。ddskk-bridge-tsf-harness bench が自分のウィンドウへ SendInput でキーを送る。DLL は DDSKK_BRIDGE_TRACE が設定されたプロセスでだけ時刻を書き出す（QPC）。TSF は登録済みの DLL を直接読み込むので、計測には計測機能入りのビルドをインストールしておく。単位は ms で、p50 / p95 / p99 / max。
