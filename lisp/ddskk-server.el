@@ -427,6 +427,24 @@ In percent of Windows's message font (9 pt at 100% scaling), from 50 to
 (defun ddskk-server--context-state (conn context)
   (gethash context (ddskk-server--conn-contexts conn)))
 
+(declare-function ddskk-bridge-personal-check "ddskk-bridge-init" ())
+(declare-function ddskk-bridge-personal-notice "ddskk-bridge-init" ())
+
+(defun ddskk-server--personal-check ()
+  "Note if the personal settings changed (see ddskk-bridge-init.el)."
+  (when (fboundp 'ddskk-bridge-personal-check)
+    (ddskk-bridge-personal-check)))
+
+(defun ddskk-server--with-notice (result)
+  "Return the key RESULT, showing the personal settings' notice if due.
+Only a key the IME took shows it, and not over DDSKK's own message."
+  (if (and (plist-get result :handled)
+           (not (plist-get result :message))
+           (fboundp 'ddskk-bridge-personal-notice))
+      (let ((notice (ddskk-bridge-personal-notice)))
+        (if notice (plist-put (copy-sequence result) :message notice) result))
+    result))
+
 (defun ddskk-server--result-reply (id context state result)
   "Build a reply for engine RESULT in CONTEXT with STATE."
   (let ((effects nil)
@@ -543,11 +561,17 @@ the engine still sees it, to commit before the application gets it."
                                              :cursor 0 :mode ddskk-engine-mode)))
           (t
            (plist-put state :seq (1+ (plist-get state :seq)))
-           (ddskk-server--result-reply id context state
-                                       (ddskk-engine-key eid event (alist-get 'after_app_key req)))))))
+           (let* ((mode ddskk-engine-mode)
+                  (result (ddskk-engine-key eid event (alist-get 'after_app_key req))))
+             ;; 日本語入力に入ったとき、個人設定が変わっていないか見る。
+             (when (and (eq mode 'latin) (not (eq ddskk-engine-mode 'latin)))
+               (ddskk-server--personal-check))
+             (ddskk-server--result-reply id context state
+                                         (ddskk-server--with-notice result)))))))
       ("focus"
        (let ((focused (alist-get 'focused req)))
-         (unless focused
+         (if focused
+             (ddskk-server--personal-check)
            (plist-put state :generation (1+ (plist-get state :generation))))
          (ddskk-server--result-reply id context state
                                      (ddskk-engine-focus eid focused))))
