@@ -245,13 +245,14 @@ C-j Zu TAB	document: ""  preedit: "▽ず"  message: No completions for "ず"
 C-j Zu TAB a	document: ""  preedit: "▽ずあ"
 C-j KanjiK SPC	document: ""  preedit: "▽かんじ*"  message: No okurigana!
 C-j $	document: ""  preedit: ""  message: Cursor is at the end of the buffer
-C-j \	document: ""  preedit: ""  message: Not available in the IME
+C-j \ 3021 RET	document: "亜"  preedit: ""
+C-j \ 3021 C-g	document: ""  preedit: ""
+C-j Hoge SPC \ 3021 RET a	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: 亜あ|
 C-j Hoge SPC Zu TAB	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: ▽ず|  message: No completions for "ず"
 
 [日本語のメッセージ]
 init: (setq skk-japanese-message-and-error t)
 C-j Zu TAB	document: ""  preedit: "▽ず"  message: "ず" で補完すべき見出し語はありません
-C-j \	document: ""  preedit: ""  message: この操作は IME では使えません
 
 [案内の設定で変換が止まらない]
 init: (setq skk-verbose t)

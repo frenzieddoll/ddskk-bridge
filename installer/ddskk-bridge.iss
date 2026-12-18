@@ -104,6 +104,8 @@ ja.Dict_jis3_4=JIS3_4: JIS 第3・第4水準の漢字
 en.Dict_jis3_4=JIS3_4: JIS level 3 and 4 kanji
 ja.Dict_itaiji=itaiji: 異体字
 en.Dict_itaiji=itaiji: Variant kanji
+ja.Dict_bridge=bridge: IME のコマンド（/@restart で Emacs を再起動 など。確かめてから行う）
+en.Dict_bridge=bridge: IME commands (/@restart restarts Emacs, ...; asks first)
 
 ; One "type" only, so setup shows just the list. The dictionaries go into
 ; Program Files: DDSKK runs Lisp in them, so changing them should need an
@@ -136,6 +138,7 @@ Name: "extra\jis2"; Description: "{cm:Dict_jis2}"
 Name: "extra\jis2004"; Description: "{cm:Dict_jis2004}"
 Name: "extra\jis3_4"; Description: "{cm:Dict_jis3_4}"
 Name: "extra\itaiji"; Description: "{cm:Dict_itaiji}"
+Name: "extra\bridge"; Description: "{cm:Dict_bridge}"
 
 [Files]
 ; The 32-bit DLL first: the TSF profile records the path of the DLL that
@@ -166,6 +169,7 @@ Source: "{#StageDir}\dict\SKK-JISYO.JIS2"; DestDir: "{app}\dict"; Components: ex
 Source: "{#StageDir}\dict\SKK-JISYO.JIS2004"; DestDir: "{app}\dict"; Components: extra\jis2004; Flags: ignoreversion
 Source: "{#StageDir}\dict\SKK-JISYO.JIS3_4"; DestDir: "{app}\dict"; Components: extra\jis3_4; Flags: ignoreversion
 Source: "{#StageDir}\dict\SKK-JISYO.itaiji"; DestDir: "{app}\dict"; Components: extra\itaiji; Flags: ignoreversion
+Source: "{#StageDir}\dict\SKK-JISYO.bridge"; DestDir: "{app}\dict"; Components: extra\bridge; Flags: ignoreversion
 Source: "{#StageDir}\emacs\*"; DestDir: "{app}\emacs"; Flags: ignoreversion recursesubdirs
 Source: "{#StageDir}\doc\*"; DestDir: "{app}\doc"; Flags: ignoreversion recursesubdirs
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs

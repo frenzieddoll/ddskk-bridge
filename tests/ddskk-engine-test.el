@@ -18,8 +18,25 @@
 
 (defvar ddskk-engine-test--counter 0)
 
+(defvar skk-study-alist)
+(defvar skk-study-data-ring)
+(defvar skk-study-search-times)
+
+(defmacro ddskk-engine-test--with (bindings &rest body)
+  "Run BODY with BINDINGS, as in `let*', of global variables.
+A `let' would not reach the thread that runs DDSKK."
+  (declare (indent 1))
+  `(cl-letf* ,(mapcar (lambda (b) `((default-value ',(car b)) ,(cadr b))) bindings)
+             ,@body))
+
 (defun ddskk-engine-test--forget ()
   "Empty the user dictionary so that earlier tests do not reorder candidates."
+  ;; 読み込まれていれば、skk-study の記録も（ddskk-dependencies-test.el が読み込む）。
+  (when (featurep 'skk-study)
+    (setq skk-study-alist (copy-tree '(("general" . ((okuri-ari) (okuri-nasi)))))
+          skk-study-data-ring (make-ring skk-study-search-times))
+    ;; 空だと、確定の取り消しがエラーになる（ddskk-upstream-bugs.org）。
+    (ring-insert skk-study-data-ring (cons "" "")))
   (when (file-exists-p (skk-jisyo))
     (with-current-buffer (skk-get-jisyo-buffer (skk-jisyo) 'nomsg)
       (let ((inhibit-read-only t))
@@ -113,6 +130,108 @@ after all commits and pass-through keys."
     (should (equal (cons keys (ddskk-engine-test--engine-view keys))
                    (cons keys (ddskk-engine-test--reference keys))))))
 
+;;;; 対話を含むキー列を、本物の DDSKK と比べる
+;;
+;; 基準は、普通のバッファとミニバッファで、キー列を 1 つのマクロとして動かした
+;; DDSKK（エンジンは関わらない）。文書と個人辞書の両方が同じになること。
+
+(defun ddskk-engine-test--jisyo ()
+  "Return the contents of the personal dictionary."
+  (with-current-buffer (skk-get-jisyo-buffer (skk-jisyo) 'nomsg)
+    (buffer-substring-no-properties (point-min) (point-max))))
+
+(defconst ddskk-engine-test--interactive-sequences
+  '(;; ▽ を消しても DDSKK が変換中のままのとき（無作為の比較で見つけた）
+    "a l Q DEL C-j ki" "a l Q DEL ki C-g a"
+    ;; 辞書登録
+    "Hoge SPC SPC Kanji SPC RET RET a"
+    "Hoge SPC SPC Fuga SPC SPC Piyo SPC SPC ka RET a RET i RET"
+    "Hoge SPC SPC C-g C-g C-g a"
+    "Hoge SPC SPC RET C-g C-g a"
+    "Hoge SPC SPC Kanji C-g C-g C-g C-g a"
+    "Hoge SPC SPC Kanji SPC C-g C-g C-g C-g C-g a"
+    "Hoge SPC SPC ka <left> ki C-e ku C-a C-d RET"
+    "Hoge SPC SPC kan DEL i RET"
+    "Hoge SPC SPC kak RET"
+    "Hoge SPC SPC n RET"
+    "Hoge SPC SPC C-l abc C-j a RET"
+    "Hoge SPC SPC q aiu RET"
+    "Hoge SPC SPC Kanji SPC SPC SPC SPC SPC d RET"
+    "Hoge SPC SPC Kanji SPC SPC SPC SPC SPC SPC SPC ka RET RET"
+    "SoRu SPC so RET"
+    "TobidaSu tobida RET"
+    "Q2hoge SPC SPC #1 ka RET"
+    "Q2hoge SPC SPC C-l #1x RET"
+    ;; 候補一覧
+    "Kanji SPC SPC SPC SPC SPC d"
+    "Kanji SPC SPC SPC SPC SPC SPC a"
+    "Kanji SPC SPC SPC SPC SPC SPC x a"
+    "Kanji SPC SPC SPC SPC SPC x x C-j"
+    "Kanji SPC SPC SPC SPC SPC DEL C-j"
+    "Kanji SPC SPC SPC SPC SPC C-g C-g a"
+    "Kanji SPC SPC SPC SPC SPC SPC SPC C-g a"
+    "Kanji SPC SPC SPC SPC SPC SPC SPC C-g C-g C-g a"
+    "Kanji SPC SPC SPC SPC SPC SPC SPC aka RET Kanji SPC RET"
+    "Kanji SPC SPC SPC SPC SPC 9 z d"
+    "Kanji SPC SPC SPC SPC SPC ^ d"
+    ;; 確認
+    "Kanji SPC X yes RET a"
+    "Kanji SPC X no RET C-j a"
+    "Kanji SPC X C-g C-j a"
+    "Kanji SPC X ye C-g C-g C-g a"
+    ;; 補完、接頭辞・接尾辞、英字の変換
+    "Kan TAB C-j a"
+    "Kanji SPC > te SPC C-g C-g C-g a"
+    "/ abc SPC SPC ka RET"
+    ;; 文字コード入力
+    "\\ 3021 RET a"
+    "\\ C-g a")
+  "Key sequences, from hiragana mode, in which DDSKK asks for input.
+They must end with nothing being asked.")
+
+(defun ddskk-engine-test--reference-and-jisyo (keys)
+  "Return what plain DDSKK makes of KEYS: (TEXT . DICTIONARY)."
+  (let ((noninteractive nil)  ; 1 キーの確認は、--batch のままだと 1 行を読む。
+        ;; マクロは、エラーと C-g で全体が終わる。手で打ったときのように続ける。
+        (go-on (lambda (orig &rest args)
+                 (condition-case nil (apply orig args) ((quit error) nil)))))
+    (advice-add 'command-execute :around go-on)
+    (unwind-protect
+        (let ((text (ddskk-engine-test--reference keys)))
+          (cons text (ddskk-engine-test--jisyo)))
+      (advice-remove 'command-execute go-on))))
+
+(defun ddskk-engine-test--view-and-jisyo (keys)
+  "Return what the engine makes of KEYS: (TEXT . DICTIONARY)."
+  (let ((text (ddskk-engine-test--engine-view keys)))
+    (cons text (ddskk-engine-test--jisyo))))
+
+(defun ddskk-engine-test--should-match-ddskk (keys)
+  "Check that KEYS, from hiragana mode, do the same as in plain DDSKK."
+  (let ((keys (concat "C-j " keys)))
+    (should (equal (cons keys (ddskk-engine-test--view-and-jisyo keys))
+                   (cons keys (ddskk-engine-test--reference-and-jisyo keys))))
+    (should (equal (list keys nil nil)
+                   (list keys (active-minibuffer-window) ddskk-engine--waiting)))))
+
+(ert-deftest ddskk-engine-interaction-matches-ddskk ()
+  (dolist (keys ddskk-engine-test--interactive-sequences)
+    (ddskk-engine-test--should-match-ddskk keys))
+  (ddskk-engine-test--with ((skk-egg-like-newline nil))
+    (dolist (keys '("Hoge SPC SPC Fuga RET"
+                    "Hoge SPC SPC Kanji SPC RET"
+                    "Hoge SPC SPC Kanji SPC SPC SPC SPC SPC d RET"))
+      (ddskk-engine-test--should-match-ddskk keys)))
+  ;; 登録の終わりの、送り仮名の確認。
+  (ddskk-engine-test--with ((skk-check-okurigana-on-touroku 'ask))
+    (dolist (answer '("y" "n" "z y" "C-g C-g C-g"))
+      (ddskk-engine-test--should-match-ddskk
+       (concat "TobidaSu tobidasu RET " answer " a"))))
+  (ddskk-engine-test--with ((skk-show-candidates-nth-henkan-char 2))
+    (dolist (keys '("Kanji SPC SPC a" "Kanji SPC SPC x C-j"
+                    "Kanji SPC SPC SPC x s"))
+      (ddskk-engine-test--should-match-ddskk keys))))
+
 (ert-deftest ddskk-engine-latin-passes-through ()
   (pcase-let ((`(,text ,_ ,results) (ddskk-engine-test--run "aB C-g RET")))
     (should (equal text "aB\n"))
@@ -195,7 +314,7 @@ after all commits and pass-through keys."
 (ert-deftest ddskk-engine-cdb-jisyo ()
   (let ((file (make-temp-file "ddskk-bridge" nil ".cdb")))
     (unwind-protect
-        (let ((skk-cdb-large-jisyo file))
+        (ddskk-engine-test--with ((skk-cdb-large-jisyo file))
           (ddskk-engine-test--write-cdb
            file (mapcar (lambda (e) (cons (encode-coding-string (car e) 'euc-jp)
                                           (encode-coding-string (cdr e) 'euc-jp)))
@@ -223,28 +342,31 @@ after all commits and pass-through keys."
                                         (cdr (assoc key entries))
                                       (concat "/" (mapconcat #'car (seq-filter (lambda (e) (string-prefix-p key (car e))) entries) "/") "/"))))
                         (process-send-string process
-                                             (if reply (concat "1" reply "\n") (concat "4" key " \n"))))))))
-         (skk-server-host "127.0.0.1")
-         (skk-server-portnum (process-contact server :service))
-         (skk-servers-list nil)
-         (skk-server-report-response nil)
-         (skkserv-process nil)
-         (skk-completion-prog-list (append skk-completion-prog-list
-                                           '((skk-comp-by-server-completion)))))
-    (unwind-protect
-        (progn
-          (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Sa-ba SPC")) :preedit)
-                         "▼鯖"))
-          (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Sa- TAB TAB")) :preedit)
-                         "▽さーばてすと")))
-      (when (processp skkserv-process) (delete-process skkserv-process))
-      (delete-process server))))
+                                             (if reply (concat "1" reply "\n") (concat "4" key " \n")))))))))
+    ;; DDSKK のスレッドが待つ間、メインスレッドは止まっている。
+    (set-process-thread server nil)
+    (ddskk-engine-test--with (
+                              (skk-server-host "127.0.0.1")
+                              (skk-server-portnum (process-contact server :service))
+                              (skk-servers-list nil)
+                              (skk-server-report-response nil)
+                              (skkserv-process nil)
+                              (skk-completion-prog-list (append skk-completion-prog-list
+                                                                '((skk-comp-by-server-completion)))))
+      (unwind-protect
+          (progn
+            (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Sa-ba SPC")) :preedit)
+                           "▼鯖"))
+            (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Sa- TAB TAB")) :preedit)
+                           "▽さーばてすと")))
+        (when (processp skkserv-process) (delete-process skkserv-process))
+        (delete-process server)))))
 
 (ert-deftest ddskk-engine-tankan-by-strokes ()
   ;; 総画数による単漢字変換。同じ画数の中の順は環境で変わる。
-  (let ((skk-search-prog-list
-         (cons '(skk-tankan-search 'skk-search-jisyo-file skk-large-jisyo 10000)
-               skk-search-prog-list)))
+  (ddskk-engine-test--with ((skk-search-prog-list
+                             (cons '(skk-tankan-search 'skk-search-jisyo-file skk-large-jisyo 10000)
+                                   skk-search-prog-list)))
     (let ((last (cadr (ddskk-engine-test--run "C-j Q4@ SPC"))))
       (should (string-match "\\`▼\\(\\cC\\)\\'" (plist-get last :preedit)))
       (should (= 4 (nth 2 (skk-tankan-get-char-data
@@ -255,10 +377,6 @@ after all commits and pass-through keys."
     (should-not (funcall says "C-j Kanji SPC"))
     (should (equal (funcall says "C-j KanjiK SPC") "No okurigana!"))
     (should-not (funcall says "C-j KanjiK SPC C-g"))
-    ;; ミニバッファで尋ねる命令は取消され、DDSKK のメッセージはない。
-    (cl-letf (((symbol-function 'skk-previous-candidate)
-               (lambda (&rest _) (interactive) (read-string "? "))))
-      (should (equal (funcall says "C-j Kanji SPC x") "Not available in the IME")))
     ;; 辞書の読み込みと Emacs の警告は、キーへの返事ではない。
     (cl-letf (((symbol-function 'skk-previous-candidate)
                (lambda (&rest _)
@@ -308,7 +426,7 @@ after all commits and pass-through keys."
       (should (equal (funcall run (concat "C-j Kann SPC " key))
                      '(("金属の容器") "▼缶" "Copying the current note...done"))))
     ;; DDSKK の変数で変えたキーでも。
-    (let ((skk-annotation-copy-key "\C-y"))
+    (ddskk-engine-test--with ((skk-annotation-copy-key "\C-y"))
       (should (equal (car (funcall run "C-j Kann SPC C-y")) '("金属の容器"))))
     ;; コピーできない環境では、したことにしない。
     (let ((ddskk-engine-copy-function nil))
@@ -442,14 +560,14 @@ after all commits and pass-through keys."
   (dolist (f (list (lambda (c listing) (concat (if listing "L" "I") c))
                    (lambda (c _) (cons (concat "L" (car (split-string c ";"))) ";注"))
                    (lambda (c _) (cons (concat "L" (car (split-string c ";"))) '("≒" . "注")))))
-    (let ((skk-treat-candidate-appearance-function f))
+    (ddskk-engine-test--with ((skk-treat-candidate-appearance-function f))
       (should (equal (ddskk-engine--candidate-text "漢字;注釈") "L漢字"))
       (should (equal (ddskk-engine--candidate-text '("#1" . "1")) "L1"))))
   ;; 関数が失敗したら装飾しない。確定する文字には付かない。
-  (let ((skk-treat-candidate-appearance-function (lambda (&rest _) (error "x"))))
+  (ddskk-engine-test--with ((skk-treat-candidate-appearance-function (lambda (&rest _) (error "x"))))
     (should (equal (ddskk-engine--candidate-text "漢字;注釈") "漢字")))
-  (let ((skk-treat-candidate-appearance-function
-         (lambda (c listing) (if listing (concat "L" c) c))))
+  (ddskk-engine-test--with ((skk-treat-candidate-appearance-function
+                             (lambda (c listing) (if listing (concat "L" c) c))))
     (pcase-let ((`(,text ,_ ,results)
                  (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " d"))))
       (should (equal text "完爾"))
@@ -500,7 +618,7 @@ after all commits and pass-through keys."
 
 (ert-deftest ddskk-engine-registration-ret-commits-romaji-conversion ()
   ;; ▽ のまま RET でも、その読みで登録する（ミニバッファの DDSKK と同じ）。
-  (let ((skk-egg-like-newline nil))
+  (ddskk-engine-test--with ((skk-egg-like-newline nil))
     (should (equal (car (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga RET")) "ふが"))
     (should (equal (car (ddskk-engine-test--run "C-j Hoge SPC SPC Kanji SPC RET")) "漢字")))
   ;; ローマ字の途中だけなら、`skk-egg-like-newline' でも登録を終える。
@@ -523,48 +641,48 @@ after all commits and pass-through keys."
 (ert-deftest ddskk-engine-number-help ()
   ;; 数を含む語の登録には、DDSKK の数値変換タイプの案内が付く。
   (dolist (show '(t nil))
-    (let* ((skk-show-num-type-info show)
-           (c (ddskk-engine-test--fresh-context))
-           (r (plist-get (cadr (ddskk-engine-test--run "C-j Q2hoge SPC SPC" c))
-                         :registration)))
-      (should r)
-      (should (eq show (and (plist-get r :help)
-                            (string-search "#1 全角数字" (plist-get r :help))
-                            t)))
-      ;; 登録が終われば残らない。
-      (ddskk-engine-test--run "C-g C-g C-g" c)
-      (should (null (plist-get (plist-get (cadr (ddskk-engine-test--run
-                                                 "Hoge SPC SPC" c))
-                                          :registration)
-                               :help))))))
+    (ddskk-engine-test--with ((skk-show-num-type-info show))
+      (let* ((c (ddskk-engine-test--fresh-context))
+             (r (plist-get (cadr (ddskk-engine-test--run "C-j Q2hoge SPC SPC" c))
+                           :registration)))
+        (should r)
+        (should (eq show (and (plist-get r :help)
+                              (string-search "#1 全角数字" (plist-get r :help))
+                              t)))
+        ;; 登録が終われば残らない。
+        (ddskk-engine-test--run "C-g C-g C-g" c)
+        (should (null (plist-get (plist-get (cadr (ddskk-engine-test--run
+                                                   "Hoge SPC SPC" c))
+                                            :registration)
+                                 :help)))))))
 
 (ert-deftest ddskk-engine-paren-cursor ()
-  (let ((skk-auto-insert-paren t)
-        (c (ddskk-engine-test--fresh-context)))
-    (let ((last (cadr (ddskk-engine-test--run "C-j [" c))))
-      (should (equal (plist-get last :commit) "「」"))
-      (should (eql (plist-get last :commit-cursor) 1)))
-    (let ((last (cadr (ddskk-engine-test--run "a" c))))
-      (should (equal (plist-get last :commit) "あ"))
-      (should (null (plist-get last :commit-cursor))))
-    ;; 全英モードの DDSKK は、閉じ括弧がカーソルの後ろにあれば重ねない
-    ;; （ひらがなモードでは重ねる）。アプリがキーを受け取れば分からなくなる。
-    (should (equal (plist-get (cadr (ddskk-engine-test--run "L (" c)) :commit) "（）"))
-    (should (equal (plist-get (cadr (ddskk-engine-test--run "a (" c)) :commit) "（"))
-    (should (equal (plist-get (ddskk-engine-key c ?\( t) :commit) "（）"))))
+  (ddskk-engine-test--with ((skk-auto-insert-paren t))
+    (let ((c (ddskk-engine-test--fresh-context)))
+      (let ((last (cadr (ddskk-engine-test--run "C-j [" c))))
+        (should (equal (plist-get last :commit) "「」"))
+        (should (eql (plist-get last :commit-cursor) 1)))
+      (let ((last (cadr (ddskk-engine-test--run "a" c))))
+        (should (equal (plist-get last :commit) "あ"))
+        (should (null (plist-get last :commit-cursor))))
+      ;; 全英モードの DDSKK は、閉じ括弧がカーソルの後ろにあれば重ねない
+      ;; （ひらがなモードでは重ねる）。アプリがキーを受け取れば分からなくなる。
+      (should (equal (plist-get (cadr (ddskk-engine-test--run "L (" c)) :commit) "（）"))
+      (should (equal (plist-get (cadr (ddskk-engine-test--run "a (" c)) :commit) "（"))
+      (should (equal (plist-get (ddskk-engine-key c ?\( t) :commit) "（）")))))
 
 (ert-deftest ddskk-engine-okurigana-question ()
   ;; 登録の終わりに DDSKK が 1 キーで尋ねる。ほかのキーは無視する。
-  (let ((skk-check-okurigana-on-touroku 'ask)
-        (c (ddskk-engine-test--fresh-context)))
-    (let ((last (cadr (ddskk-engine-test--run "C-j TobidaSu tobidasu RET z" c))))
-      (should (string-suffix-p "(y or n) " (car (ddskk-engine-test--registration last)))))
-    ;; C-g は登録をやめる。
-    (should (equal (plist-get (cadr (ddskk-engine-test--run "C-g" c)) :preedit) "▽とびだす"))
-    (should (null ddskk-engine--registrations))
-    (ddskk-engine-test--run "C-g" c)
-    (should (equal (car (ddskk-engine-test--run "TobidaSu C-l tobi C-j dasu RET n" c))
-                   "tobiだすす"))))
+  (ddskk-engine-test--with ((skk-check-okurigana-on-touroku 'ask))
+    (let ((c (ddskk-engine-test--fresh-context)))
+      (let ((last (cadr (ddskk-engine-test--run "C-j TobidaSu tobidasu RET z" c))))
+        (should (string-suffix-p "(y or n) " (car (ddskk-engine-test--registration last)))))
+      ;; C-g は、DDSKK と同じく命令ごとやめる（▼に戻る）。
+      (should (equal (plist-get (cadr (ddskk-engine-test--run "C-g" c)) :preedit) "▼とびだす"))
+      (should-not (active-minibuffer-window))
+      (ddskk-engine-test--run "C-g C-g" c)
+      (should (equal (car (ddskk-engine-test--run "TobidaSu C-l tobi C-j dasu RET n" c))
+                     "tobiだすす")))))
 
 (ert-deftest ddskk-engine-registration-quit ()
   ;; 何も入力せずに C-g で、登録に入る前の候補（▼ホゲ）に戻る。
@@ -600,7 +718,7 @@ after all commits and pass-through keys."
       (should (equal (plist-get r :preedit) ""))
       (should (null (plist-get r :registration)))
       (should (plist-get r :hide-registration)))
-    (should (null ddskk-engine--registrations))
+    (should-not (active-minibuffer-window))
     (ddskk-engine-focus c t)
     (should (equal (car (ddskk-engine-test--run "Kanji SPC C-j" c)) "漢字"))))
 
@@ -610,9 +728,9 @@ after all commits and pass-through keys."
 (ert-deftest ddskk-engine-registration-dropped-on-close ()
   (let ((a (ddskk-engine-test--fresh-context)))
     (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga SPC SPC Ka" a)
-    (should ddskk-engine--registrations)
+    (should (active-minibuffer-window))
     (ddskk-engine-close a)
-    (should (null ddskk-engine--registrations))
+    (should-not (active-minibuffer-window))
     (should (equal (car (ddskk-engine-test--run "C-j Kanji SPC C-j")) "漢字"))))
 
 ;; ▼のまま閉じても確定しない（DDSKK はバッファを消す前に確定して学習する）。
@@ -637,7 +755,7 @@ after all commits and pass-through keys."
     (ddskk-engine-open b)
     (ddskk-engine-test--run "C-j Hoge SPC SPC" a)
     (ddskk-engine-close b)
-    (should ddskk-engine--registrations)
+    (should (active-minibuffer-window))
     (pcase-let ((`(,text ,_ ,_) (ddskk-engine-test--run "Kanji SPC RET RET" a)))
       (should (equal text "漢字")))))
 
@@ -777,8 +895,8 @@ after all commits and pass-through keys."
                    "▼幹事"))))
 
 (ert-deftest ddskk-engine-purge-declined ()
-  ;; yes 以外、または C-g では何もしない。
-  (dolist (answer '("no RET" "y RET" "ye C-g"))
+  ;; no、または C-g では何もしない。yes・no 以外の答えには、もう一度尋ねる。
+  (dolist (answer '("no RET" "y RET no RET" "ye C-g"))
     (let ((c (ddskk-engine-test--fresh-context)))
       (ddskk-engine-test--run "C-j Kanji SPC X" c)
       (let ((last (cadr (ddskk-engine-test--run answer c))))
@@ -804,9 +922,9 @@ after all commits and pass-through keys."
 ;; l で始まる規則を足すと、▽ の中の l は途中のローマ字になる。そこで矢印を
 ;; 押すと l の規則（英数へ）が働き、▽ は確定する。
 (ert-deftest ddskk-engine-motion-ends-pending-mode-key ()
-  (let* ((skk-rom-kana-rule-list (cons '("la" nil "ぁ") skk-rom-kana-rule-list))
-         (skk-rule-tree (skk-compile-rule-list skk-rom-kana-base-rule-list
-                                               skk-rom-kana-rule-list)))
+  (ddskk-engine-test--with ((skk-rom-kana-rule-list (cons '("la" nil "ぁ") skk-rom-kana-rule-list))
+                            (skk-rule-tree (skk-compile-rule-list skk-rom-kana-base-rule-list
+                                                                  skk-rom-kana-rule-list)))
     (dolist (keys '("C-j A l <right>" "C-j A l C-b"))
       (pcase-let ((`(,text ,last) (ddskk-engine-test--run keys)))
         (should (equal text "あ"))
@@ -824,6 +942,204 @@ after all commits and pass-through keys."
 
 (ert-deftest ddskk-engine-utf16-cursor ()
   (should (= (ddskk-engine--utf16-length "a𠀋b") 4)))
+
+;;;; DDSKK を途中で待たせる
+
+(defvar ddskk-engine-test--count 0)
+
+(defmacro ddskk-engine-test--with-x (body &rest forms)
+  "Run FORMS with x in ▼ bound to a command doing BODY."
+  (declare (indent 1))
+  `(cl-letf (((symbol-function 'skk-previous-candidate)
+              (lambda (&rest _) (interactive) ,body)))
+     (setq ddskk-engine-test--count 0)
+     ,@forms))
+
+(defun ddskk-engine-test--buffers ()
+  "Return the names of the buffers that may pile up."
+  (cl-remove-if-not (lambda (name) (string-match-p "bridge\\|Minibuf" name))
+                    (mapcar #'buffer-name (buffer-list))))
+
+(ert-deftest ddskk-engine-command-runs-once ()
+  ;; 2 回尋ねる命令も、動くのは 1 回だけ。
+  (ddskk-engine-test--with-x
+      (progn (cl-incf ddskk-engine-test--count)
+             (message "%s %s" (yes-or-no-p "1? ") (read-string "2? " "あ")))
+    (let ((c (ddskk-engine-test--fresh-context)))
+      (should (equal (ddskk-engine-test--registration
+                      (cadr (ddskk-engine-test--run "C-j Kanji SPC x" c)))
+                     '("1? (yes or no) " "" 0)))
+      (should (equal (ddskk-engine-test--registration
+                      (cadr (ddskk-engine-test--run "yes RET" c)))
+                     '("2? " "あ" 1)))
+      (should (equal (plist-get (cadr (ddskk-engine-test--run "b RET" c)) :message)
+                     "t あb"))
+      (should (= ddskk-engine-test--count 1)))))
+
+(ert-deftest ddskk-engine-error-after-a-question ()
+  (ddskk-engine-test--with-x (progn (yes-or-no-p "1? ") (error "だめ"))
+    (let* ((c (ddskk-engine-test--fresh-context))
+           (last (cadr (ddskk-engine-test--run "C-j Kanji SPC x no RET" c))))
+      (should (equal (plist-get last :message) "だめ"))
+      (should (eq (plist-get last :error) 'command-error))
+      (should (equal (plist-get last :preedit) "▼漢字"))
+      (should (equal (car (ddskk-engine-test--run "C-j a" c)) "漢字あ")))))
+
+(ert-deftest ddskk-engine-error-in-a-minibuffer ()
+  ;; 登録の欄でのエラーは、登録を終わらせない。
+  (let* ((c (ddskk-engine-test--fresh-context))
+         (last (cadr (ddskk-engine-test--run "C-j Hoge SPC SPC KanjiK SPC" c))))
+    (should (equal (plist-get last :message) "No okurigana!"))
+    (should (plist-get last :registration))
+    (should (equal (car (ddskk-engine-test--run "C-g ka RET" c)) "か"))))
+
+(ert-deftest ddskk-engine-abandon-leaves-nothing ()
+  ;; 登録・一覧・確認のどこでも、フォーカス喪失・reset・close で全部終わる。
+  ;; 候補が尽きた後の登録では、C-g だけだと一覧が開き直る。
+  (dolist (keys '("Hoge SPC SPC Fuga SPC SPC Ka"
+                  "Kanji SPC SPC SPC SPC SPC"
+                  "Kanji SPC SPC SPC SPC SPC SPC SPC"
+                  "Hoge SPC SPC Kanji SPC SPC SPC SPC SPC"
+                  "Kanji SPC X ye"))
+    (dolist (leave (list (lambda (c) (ddskk-engine-focus c nil))
+                         (lambda (c) (ddskk-engine-reset c))
+                         (lambda (c) (ddskk-engine-close c) nil)))
+      (let* ((c (ddskk-engine-test--fresh-context))
+             (jisyo (ddskk-engine-test--jisyo)))
+        (ddskk-engine-test--run (concat "C-j " keys) c)
+        (should ddskk-engine--waiting)
+        (when-let* ((r (funcall leave c)))
+          (should (equal (plist-get r :preedit) ""))
+          (should-not (plist-get r :composing))
+          (should-not (plist-get r :registration))
+          (should-not (plist-get r :candidates)))
+        (should-not ddskk-engine--waiting)
+        (should-not (active-minibuffer-window))
+        (should (equal (ddskk-engine-test--jisyo) jisyo))
+        (ddskk-engine-close c)
+        (should (equal (car (ddskk-engine-test--run "C-j Kanji SPC C-j")) "漢字"))))))
+
+(ert-deftest ddskk-engine-other-contexts-while-waiting ()
+  ;; 登録の間に別のアプリが開いても、登録は続く。そこで打つと取消される。
+  (let* ((a (ddskk-engine-test--fresh-context))
+         (b (format "t%d" (cl-incf ddskk-engine-test--counter))))
+    (ddskk-engine-test--run "C-j Hoge SPC SPC Ka" a)
+    (let ((r (ddskk-engine-open b)))
+      (should-not (plist-get r :composing))
+      (should-not (plist-get r :registration)))
+    (should (equal (ddskk-engine-test--registration
+                    (cadr (ddskk-engine-test--run "n" a)))
+                   '("[辞書登録] ほげ: " "▽かn" 3)))
+    (should (equal (car (ddskk-engine-test--run "ai" b)) "あい"))
+    (should-not ddskk-engine--waiting)
+    (should (equal (plist-get (ddskk-engine-focus a t) :preedit) ""))
+    (ddskk-engine-close a)
+    (ddskk-engine-close b)))
+
+(ert-deftest ddskk-engine-thread-comes-back ()
+  ;; DDSKK のスレッドで想定外のエラーが起きても、スレッドが終わっても、
+  ;; 次のキーから使える。
+  (dolist (keys '("C-j" "C-j Kanji SPC" "C-j Hoge SPC SPC"
+                  "C-j Kanji SPC SPC SPC SPC SPC"))
+    (let ((c (ddskk-engine-test--fresh-context)))
+      (ddskk-engine-test--run keys c)
+      (thread-signal ddskk-engine--thread 'error '("test"))
+      (dotimes (_ 10) (thread-yield) (sleep-for 0.001))
+      (ddskk-engine-reset c)
+      (should-not (active-minibuffer-window))
+      (should (equal (car (ddskk-engine-test--run "Kanji SPC C-j" c)) "漢字"))
+      ;; 対話も元どおり。
+      (should (equal (car (ddskk-engine-test--run "Fuga SPC SPC a RET" c)) "あ")))))
+
+(ert-deftest ddskk-engine-nothing-piles-up ()
+  (let ((c (ddskk-engine-test--fresh-context)) before)
+    (dotimes (i 30)
+      (ddskk-engine-test--run "C-j Hoge SPC SPC Fuga SPC SPC a RET C-g C-g C-g C-g" c)
+      (when (= i 2) (setq before (ddskk-engine-test--buffers))))
+    (should (equal (length before) (length (ddskk-engine-test--buffers))))
+    (should (<= (length (all-threads)) 2))))
+
+(ert-deftest ddskk-engine-deep-nesting ()
+  (let ((c (ddskk-engine-test--fresh-context)) last)
+    (ddskk-engine-test--run "C-j" c)
+    (dolist (a '("Ho" "Hu" "Ha" "Hi" "He"))
+      (dolist (b '("ga" "gi" "gu" "ge"))
+        (setq last (cadr (ddskk-engine-test--run (concat a b " SPC SPC") c)))))
+    (should (string-prefix-p "[[[[[[[[[[[[[[[[[[[[辞書登録"
+                             (plist-get (plist-get last :registration) :prompt)))
+    (ddskk-engine-reset c)
+    (should (= (minibuffer-depth) 0))))
+
+(ert-deftest ddskk-engine-result-has-no-side-effects ()
+  ;; 結果を作り直しても、候補の S式は評価されない。
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (ddskk-engine-test--run "C-j" c)
+    (with-current-buffer (skk-get-jisyo-buffer (skk-jisyo) 'nomsg)
+      (let ((inhibit-read-only t))
+        (goto-char skk-okuri-nasi-min)
+        (insert "\nほげ /a/b/c/d/(number-to-string (cl-incf ddskk-engine-test--count))/e/")))
+    (setq ddskk-engine-test--count 0)
+    (let ((list (plist-get (cadr (ddskk-engine-test--run "Hoge SPC SPC SPC SPC SPC" c))
+                           :candidates))
+          (count ddskk-engine-test--count))
+      (should (equal (car (plist-get list :items)) "1"))
+      (should (equal (plist-get (ddskk-engine-key c nil) :candidates) list))
+      (should (= ddskk-engine-test--count count)))))
+
+(ert-deftest ddskk-engine-annotation-evaluated-once ()
+  ;; 注釈の S式は、候補が出たときに 1 回だけ。DDSKK に渡らないキーや、結果を
+  ;; 作り直すときには評価しない。
+  (let ((skk-show-annotation t)
+        (skk-annotation-delay 0)
+        (c (ddskk-engine-test--fresh-context)))
+    (ddskk-engine-test--run "C-j" c)
+    (with-current-buffer (skk-get-jisyo-buffer (skk-jisyo) 'nomsg)
+      (let ((inhibit-read-only t))
+        (goto-char skk-okuri-nasi-min)
+        (insert "\nほげ /a;(number-to-string (cl-incf ddskk-engine-test--count))/b/")))
+    (setq ddskk-engine-test--count 0)
+    (should (equal (car (plist-get (cadr (ddskk-engine-test--run "Hoge SPC" c)) :annotation))
+                   "1"))
+    (dolist (event '(nil up f5))
+      (should (equal (car (plist-get (ddskk-engine-key c event) :annotation)) "1")))
+    (with-current-buffer (ddskk-engine--buffer c)
+      (should (equal (ddskk-engine--view) (ddskk-engine--view))))
+    (should (= ddskk-engine-test--count 1))))
+
+(defvar ddskk-engine-test--last-commands nil)
+
+(defun ddskk-engine-test--note-last-command ()
+  "Note `last-command', for `ddskk-engine-last-command-carried-over'."
+  (interactive)
+  (push (list last-command real-last-command) ddskk-engine-test--last-commands))
+
+(ert-deftest ddskk-engine-last-command-carried-over ()
+  ;; 何も入力していないときは、キーごとに新しいキーボードマクロになる。
+  ;; DDSKK は、確定の後のキーで `last-command' を見る（確定辞書の直後の x）。
+  (let ((maps (list skk-j-mode-map ddskk-bridge-j-mode-map ddskk-bridge-henkan-map)))
+    (unwind-protect
+        (progn
+          (dolist (map maps)
+            (keymap-set map "C-o" #'ddskk-engine-test--note-last-command))
+          (dolist (keys '("a" "Kanji SPC RET" "Ka"))
+            (let ((plain (progn (setq ddskk-engine-test--last-commands nil)
+                                (ddskk-engine-test--reference (concat "C-j " keys " C-o"))
+                                ddskk-engine-test--last-commands))
+                  (context (ddskk-engine-test--fresh-context)))
+              (setq ddskk-engine-test--last-commands nil)
+              (ddskk-engine-test--run (concat "C-j " keys " C-o") context)
+              (should (equal (cons keys ddskk-engine-test--last-commands)
+                             (cons keys plain)))
+              (ddskk-engine-close context)))
+          ;; アプリがキーを受け取った後は、前のコマンドを引き継がない。
+          (let ((context (ddskk-engine-test--fresh-context)))
+            (ddskk-engine-test--run "C-j a" context)
+            (setq ddskk-engine-test--last-commands nil)
+            (ddskk-engine-key context ?\C-o t)
+            (should (equal ddskk-engine-test--last-commands '((nil nil))))
+            (ddskk-engine-close context)))
+      (dolist (map maps)
+        (keymap-unset map "C-o" t)))))
 
 (provide 'ddskk-engine-test)
 ;;; ddskk-engine-test.el ends here

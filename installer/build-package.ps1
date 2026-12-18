@@ -272,6 +272,8 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'dict') | Out-Null
 foreach ($d in $Dictionaries) {
     Copy-Item -LiteralPath $d.File -Destination (Join-Path $Stage "dict\$($d.Name)")
 }
+# ddskk-bridge's own: the IME's commands (lisp\ddskk-bridge-commands.el).
+Copy-Item -LiteralPath (Join-Path $Root 'dict\SKK-JISYO.bridge') -Destination (Join-Path $Stage 'dict')
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'doc') | Out-Null
 Copy-Item -LiteralPath (Join-Path $Root 'examples\user-init.el') -Destination (Join-Path $Stage 'doc\user-init-example.el')
 
@@ -383,6 +385,7 @@ SKK dictionaries (dict\; the ones chosen at installation), unchanged from
 skk-dev/dict commit $DictCommit
   Each file starts with its copyright notice and terms.
 $(($Dictionaries | ForEach-Object { "  $($_.Name): $($_.License)`r`n    $DictUrl/$($_.Path)`r`n    SHA-256 $($_.Sha256)" }) -join "`r`n")
+  SKK-JISYO.bridge is not one of them: it is part of ddskk-bridge.
 
 Rust crates compiled into ddskk-bridge-server.exe and the TSF DLLs:
 $(($crates | ForEach-Object { "  $_" }) -join "`r`n")

@@ -1,7 +1,8 @@
 //! Runs the routing state machine against the Emacs server
-//! (OS-independent, so that it can be tested without Windows).
+//! (OS-independent, so that it can be tested without Windows and used by
+//! frontends for other systems).
 //!
-//! The TSF layer turns Windows key events into [`KeyEvent`]s, asks
+//! The TSF layer (crates/windows-tsf) turns Windows key events into [`KeyEvent`]s, asks
 //! [`Frontend::test_key`] in `OnTestKeyDown`, calls [`Frontend::key`] in
 //! `OnKeyDown`, and applies the returned [`DocOp`]s in an edit session.
 //! IPC happens here, never while the TSF layer holds a document lock.

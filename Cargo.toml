@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/protocol", "crates/routing", "crates/ipc-client", "crates/cli", "crates/windows-tsf", "crates/launcher", "crates/tsf-harness"]
+members = ["crates/protocol", "crates/routing", "crates/ipc-client", "crates/frontend", "crates/cli", "crates/windows-tsf", "crates/launcher", "crates/tsf-harness"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.95"
@@ -15,3 +15,4 @@ getrandom = "0.3"
 ddskk-bridge-protocol = { path = "crates/protocol" }
 ddskk-bridge-ipc-client = { path = "crates/ipc-client" }
 ddskk-bridge-routing = { path = "crates/routing" }
+ddskk-bridge-frontend = { path = "crates/frontend" }

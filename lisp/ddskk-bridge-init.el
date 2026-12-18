@@ -113,6 +113,9 @@
 (require 'ddskk-bridge-frontend
          (expand-file-name "ddskk-bridge-frontend"
                            (file-name-directory (or load-file-name buffer-file-name))))
+(require 'ddskk-bridge-commands
+         (expand-file-name "ddskk-bridge-commands"
+                           (file-name-directory (or load-file-name buffer-file-name))))
 
 (defun ddskk-bridge--normalize-jisyo (file &rest _)
   "Before DDSKK first reads the personal dictionary FILE, fix its coding.
@@ -229,15 +232,16 @@ FORMAT and ARGS are as for `format'."
          (push (cons symbol (default-value symbol)) values))))
     values))
 
-(defun ddskk-bridge--first-skk-mode (skk-mode-function &rest args)
-  "Start DDSKK: call SKK-MODE-FUNCTION with ARGS for the first time.
+(defun ddskk-bridge--first-skk-mode (orig &rest args)
+  "Start DDSKK: call ORIG with ARGS for the first time.
 If that fails because of the personal settings, start without them."
   (advice-remove 'skk-mode #'ddskk-bridge--first-skk-mode)
+  (setq ddskk-bridge--personal-read (ddskk-bridge--personal-state))
   (let ((snapshot (ddskk-bridge--settings-snapshot)))
     (advice-add 'load :around #'ddskk-bridge--load-personal)
     (unwind-protect
         (condition-case err
-            (apply skk-mode-function args)
+            (apply orig args)
           ((error quit)
            (ddskk-bridge--config-error
             "%s: 設定の値に問題があり、DDSKK を起動できませんでした: %s\n個人設定を使わずに動いています。"
@@ -250,7 +254,7 @@ If that fails because of the personal settings, start without them."
            (setq skk-mode nil)
            (kill-local-variable 'skk-rule-tree)
            (let ((ddskk-bridge--ignore-personal t))
-             (apply skk-mode-function args))))
+             (apply orig args))))
       (advice-remove 'load #'ddskk-bridge--load-personal)))
   (ddskk-bridge-keys-finish)
   (ddskk-bridge-frontend-finish)
@@ -258,6 +262,59 @@ If that fails because of the personal settings, start without them."
   (ddskk-bridge-study-finish))
 
 (advice-add 'skk-mode :around #'ddskk-bridge--first-skk-mode)
+
+;;;; 個人設定を書き換えたとき
+
+;; 個人設定は起動のときに 1 回だけ読む。書き換えたら、次に IME を使ったときに
+;; 一度だけ、再起動すると反映すると知らせる。見るのは、フォーカスを受けたとき
+;; と日本語入力に入ったとき（ddskk-server.el）だけで、ファイルの時刻を読む。
+
+(defvar ddskk-bridge--personal-read nil
+  "The personal settings file as read: (FILE MTIME HASH), FILE nil if none.
+Nil until DDSKK starts.")
+
+(defvar ddskk-bridge--personal-notice nil
+  "The message telling that the personal settings changed, until shown.")
+
+(defvar ddskk-bridge--personal-noticed nil
+  "Non-nil once the change was noticed: it is told only once.")
+
+(defun ddskk-bridge--personal-state (&optional known)
+  "Return the state of the personal settings file, as (FILE MTIME HASH).
+FILE is nil if there is none.  KNOWN is an earlier state: if the file
+and its time are the same, its HASH is used instead of reading the file."
+  (let* ((base (expand-file-name skk-init-file))
+         (file (seq-find #'file-regular-p (list (concat base ".el") base)))
+         (mtime (and file (file-attribute-modification-time (file-attributes file)))))
+    (list file mtime
+          (cond ((not file) nil)
+                ((and (equal file (nth 0 known)) (equal mtime (nth 1 known)))
+                 (nth 2 known))
+                (t (with-temp-buffer
+                     (set-buffer-multibyte nil)
+                     (insert-file-contents-literally file)
+                     (secure-hash 'sha256 (current-buffer))))))))
+
+(defun ddskk-bridge-personal-check ()
+  "Note if the personal settings changed since they were read.
+The note is for `ddskk-bridge-personal-notice'.  Cheap when they did not:
+it reads the file's time."
+  (when (and ddskk-bridge--personal-read (not ddskk-bridge--personal-noticed))
+    (let ((now (ddskk-bridge--personal-state ddskk-bridge--personal-read)))
+      ;; 保存し直しただけ（中身が同じ）なら、時刻だけ覚え直す。
+      (if (equal (nth 2 now) (nth 2 ddskk-bridge--personal-read))
+          (setq ddskk-bridge--personal-read now)
+        (setq ddskk-bridge--personal-noticed t
+              ddskk-bridge--personal-notice
+              (format "%s が変わりました。反映するには、入力モードの右クリックメニューで「Emacs を再起動」を選んでください。"
+                      (file-name-nondirectory
+                       (or (nth 0 now) (nth 0 ddskk-bridge--personal-read)
+                           "init.el"))))))))
+
+(defun ddskk-bridge-personal-notice ()
+  "Return the message noted by `ddskk-bridge-personal-check', once."
+  (prog1 ddskk-bridge--personal-notice
+    (setq ddskk-bridge--personal-notice nil)))
 
 ;;;; 入力モードの切り替え
 

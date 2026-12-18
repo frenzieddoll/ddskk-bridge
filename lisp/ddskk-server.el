@@ -13,8 +13,9 @@
 ;;   トークンは起動側（ランチャー・CLI）が安全な乱数で作り、環境変数
 ;;   DDSKK_BRIDGE_TOKEN で渡す。
 ;; - 任意の Elisp 評価は提供しない。許可した op だけを処理する。
-;; - 受信はプロセスフィルタでバッファに溜めるだけにし、DDSKK の処理は
-;;   タイマーから行う（フィルタ内でキーボードマクロを実行しない）。
+;; - 受信はプロセスフィルタでバッファに溜めるだけにし、要求の処理は
+;;   タイマーから、メインスレッドで行う。DDSKK は別のスレッドで動き、辞書登録
+;;   などでキーを待つ間も、ここはほかの要求に応答できる（ddskk-engine.el）。
 ;;
 ;; バッチ起動:
 ;;   DDSKK_BRIDGE_TOKEN=... emacs -Q --batch -L lisp -l ddskk-bridge-init.el \
@@ -109,10 +110,21 @@ For `emacs --batch'.  Prints the port to standard error."
 ;; 終了時の保存も動かない。更新から少し待ってまとめて、保存の本体
 ;; （`skk-save-jisyo-function'）を呼ぶ。
 
-(defvar ddskk-server-jisyo-save-delay 3
+(define-obsolete-variable-alias 'ddskk-server-jisyo-save-delay
+  'ddskk-bridge-jisyo-save-delay "0.3.0")
+
+(defvar ddskk-bridge-jisyo-save-delay 3
   "Seconds after a dictionary update before the personal dictionary is saved.")
 
 (defvar ddskk-server--save-timer nil)
+
+(defun ddskk-server--in-main-thread (function)
+  "Call FUNCTION; in the DDSKK thread, have a timer do it soon instead.
+Timers also run in that thread, while DDSKK waits for a dictionary
+server.  Requests and saving are for the time between the keys."
+  (if ddskk-engine--running
+      (run-at-time 0.01 nil #'ddskk-server--in-main-thread function)
+    (funcall function)))
 
 (defun ddskk-server--save-jisyo ()
   "Save DDSKK's personal dictionary and skk-study's data, also under --batch."
@@ -125,7 +137,8 @@ For `emacs --batch'.  Prints the port to standard error."
   "Save the personal dictionary soon, once for a burst of updates."
   (unless (timerp ddskk-server--save-timer)
     (setq ddskk-server--save-timer
-          (run-at-time ddskk-server-jisyo-save-delay nil
+          (run-at-time ddskk-bridge-jisyo-save-delay nil
+                       #'ddskk-server--in-main-thread
                        #'ddskk-server--save-jisyo))))
 
 (advice-add 'skk-update-jisyo :after #'ddskk-server--schedule-save)
@@ -329,7 +342,8 @@ In percent of Windows's message font (9 pt at 100% scaling), from 50 to
           (setf (ddskk-server--conn-pending conn) data))
         (unless ddskk-server--drain-scheduled
           (setq ddskk-server--drain-scheduled t)
-          (run-at-time 0 nil #'ddskk-server--drain))))))
+          (run-at-time 0 nil #'ddskk-server--in-main-thread
+                       #'ddskk-server--drain))))))
 
 (defun ddskk-server--drain ()
   "Process queued requests in arrival order."
@@ -412,6 +426,24 @@ In percent of Windows's message font (9 pt at 100% scaling), from 50 to
 
 (defun ddskk-server--context-state (conn context)
   (gethash context (ddskk-server--conn-contexts conn)))
+
+(declare-function ddskk-bridge-personal-check "ddskk-bridge-init" ())
+(declare-function ddskk-bridge-personal-notice "ddskk-bridge-init" ())
+
+(defun ddskk-server--personal-check ()
+  "Note if the personal settings changed (see ddskk-bridge-init.el)."
+  (when (fboundp 'ddskk-bridge-personal-check)
+    (ddskk-bridge-personal-check)))
+
+(defun ddskk-server--with-notice (result)
+  "Return the key RESULT, showing the personal settings' notice if due.
+Only a key the IME took shows it, and not over DDSKK's own message."
+  (if (and (plist-get result :handled)
+           (not (plist-get result :message))
+           (fboundp 'ddskk-bridge-personal-notice))
+      (let ((notice (ddskk-bridge-personal-notice)))
+        (if notice (plist-put (copy-sequence result) :message notice) result))
+    result))
 
 (defun ddskk-server--result-reply (id context state result)
   "Build a reply for engine RESULT in CONTEXT with STATE."
@@ -529,11 +561,17 @@ the engine still sees it, to commit before the application gets it."
                                              :cursor 0 :mode ddskk-engine-mode)))
           (t
            (plist-put state :seq (1+ (plist-get state :seq)))
-           (ddskk-server--result-reply id context state
-                                       (ddskk-engine-key eid event (alist-get 'after_app_key req)))))))
+           (let* ((mode ddskk-engine-mode)
+                  (result (ddskk-engine-key eid event (alist-get 'after_app_key req))))
+             ;; 日本語入力に入ったとき、個人設定が変わっていないか見る。
+             (when (and (eq mode 'latin) (not (eq ddskk-engine-mode 'latin)))
+               (ddskk-server--personal-check))
+             (ddskk-server--result-reply id context state
+                                         (ddskk-server--with-notice result)))))))
       ("focus"
        (let ((focused (alist-get 'focused req)))
-         (unless focused
+         (if focused
+             (ddskk-server--personal-check)
            (plist-put state :generation (1+ (plist-get state :generation))))
          (ddskk-server--result-reply id context state
                                      (ddskk-engine-focus eid focused))))

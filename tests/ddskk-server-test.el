@@ -212,6 +212,84 @@
       (delete-process c)
       (ddskk-server-stop))))
 
+(ert-deftest ddskk-server-personal-settings-changed ()
+  ;; 個人設定を書き換えたら、フォーカスか日本語入力に入ったときに気付き、
+  ;; 次に IME が受け取ったキーで 1 回だけ知らせる。
+  (let* ((file (make-temp-file "ddskk-init" nil ".el" ";; one\n"))
+         (saved (list skk-init-file ddskk-bridge--personal-read
+                      ddskk-bridge--personal-notice ddskk-bridge--personal-noticed))
+         (c (ddskk-server-test--connect))
+         (notice (lambda (replies)
+                   (delq nil (mapcar (lambda (r)
+                                       (let ((m (alist-get 'message r)))
+                                         (and m (string-match-p "が変わりました" m) m)))
+                                     replies)))))
+    (unwind-protect
+        (progn
+          (setq skk-init-file (file-name-sans-extension file)
+                ddskk-bridge--personal-read (ddskk-bridge--personal-state)
+                ddskk-bridge--personal-notice nil
+                ddskk-bridge--personal-noticed nil)
+          (ddskk-server-test--hello c)
+          (ddskk-server-test--req c :op "open" :context "a")
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (should-not (funcall notice (ddskk-server-test--type c "a" "C-j a l")))
+          ;; 中身が同じなら、保存し直しても知らせない。
+          (set-file-times file (time-add nil 10))
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (should-not (funcall notice (ddskk-server-test--type c "a" "C-j a l")))
+          ;; 書き換えても、見るまでは知らせない。
+          (with-temp-file file (insert ";; two\n"))
+          (set-file-times file (time-add nil 20))
+          (should-not (funcall notice (ddskk-server-test--type c "a" "x")))
+          ;; 日本語入力に入ったときに気付き、そのキーで知らせる。
+          (let ((rs (ddskk-server-test--type c "a" "C-j")))
+            (should (equal (funcall notice rs) (list (format "%s が変わりました。反映するには、入力モードの右クリックメニューで「Emacs を再起動」を選んでください。"
+                                                            (file-name-nondirectory file))))))
+          ;; 1 回だけ。
+          (with-temp-file file (insert ";; three\n"))
+          (set-file-times file (time-add nil 30))
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (should-not (funcall notice (ddskk-server-test--type c "a" "a l C-j a"))))
+      (delete-process c)
+      (ddskk-server-stop)
+      (delete-file file)
+      (setq skk-init-file (nth 0 saved)
+            ddskk-bridge--personal-read (nth 1 saved)
+            ddskk-bridge--personal-notice (nth 2 saved)
+            ddskk-bridge--personal-noticed (nth 3 saved)))))
+
+(ert-deftest ddskk-server-personal-settings-changed-focus ()
+  ;; フォーカスで気付き、次のキーで知らせる。DDSKK のメッセージは消さない。
+  (let* ((file (make-temp-file "ddskk-init" nil ".el" ";; one\n"))
+         (saved (list skk-init-file ddskk-bridge--personal-read
+                      ddskk-bridge--personal-notice ddskk-bridge--personal-noticed))
+         (c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (setq skk-init-file (file-name-sans-extension file)
+                ddskk-bridge--personal-read (ddskk-bridge--personal-state)
+                ddskk-bridge--personal-notice nil
+                ddskk-bridge--personal-noticed nil)
+          (ddskk-server-test--hello c)
+          (ddskk-server-test--req c :op "open" :context "a")
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (ddskk-server-test--type c "a" "C-j")
+          (with-temp-file file (insert ";; two\n"))
+          (set-file-times file (time-add nil 20))
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (let ((rs (ddskk-server-test--type c "a" "KanjiK SPC a")))
+            (should (string-match-p "が変わりました" (alist-get 'message (car rs))))
+            (should-not (cl-some (lambda (r) (alist-get 'message r)) (cdr (butlast rs 2))))
+            (should (equal (alist-get 'message (car (last rs 2))) "No okurigana!"))))
+      (delete-process c)
+      (ddskk-server-stop)
+      (delete-file file)
+      (setq skk-init-file (nth 0 saved)
+            ddskk-bridge--personal-read (nth 1 saved)
+            ddskk-bridge--personal-notice (nth 2 saved)
+            ddskk-bridge--personal-noticed (nth 3 saved)))))
+
 (ert-deftest ddskk-server-candidate-list ()
   (let ((c (ddskk-server-test--connect)))
     (unwind-protect
@@ -259,11 +337,18 @@
       (delete-process c)
       (ddskk-server-stop))))
 
+(ert-deftest ddskk-server-save-delay-old-name ()
+  ;; 0.2 までの名前で設定しても効く。
+  (should (eq (indirect-variable 'ddskk-server-jisyo-save-delay)
+              'ddskk-bridge-jisyo-save-delay)))
+
 (ert-deftest ddskk-server-saves-the-dictionary ()
   ;; 常駐 Emacs は強制終了されるので、更新のたびに（少し後で）保存する。
-  (let ((ddskk-server-jisyo-save-delay 0.05)
-        (c (ddskk-engine-test--fresh-context)))
-    (ddskk-engine-test--run "C-j Kanji SPC SPC C-j" c)
+  (ddskk-engine-test--with ((ddskk-bridge-jisyo-save-delay 0.05))
+    (when (timerp ddskk-server--save-timer)
+      (cancel-timer ddskk-server--save-timer)
+      (setq ddskk-server--save-timer nil))
+    (ddskk-engine-test--run "C-j Kanji SPC SPC C-j" (ddskk-engine-test--fresh-context))
     (should (timerp ddskk-server--save-timer))
     (let ((deadline (+ (float-time) 3)))
       (while (and ddskk-server--save-timer (< (float-time) deadline))
@@ -501,6 +586,99 @@
      (list (cons 'henkan-buffer (current-buffer)) (cons 'henkan-point (point-marker))))
     (insert "髪")
     (skk-study-update (current-buffer) "かみ" nil "髪" nil)))
+
+(defmacro ddskk-server-test--with-two-clients (c d &rest body)
+  "Run BODY with C and D bound to clients of one server, after hello."
+  (declare (indent 2))
+  `(let ((,c (ddskk-server-test--connect)) (,d nil))
+     (unwind-protect
+         (progn
+           (setq ,d (ddskk-server-test--connect-more))
+           (ddskk-engine-test--forget)
+           (setq ddskk-engine-mode 'hiragana)
+           (dolist (client (list ,c ,d))
+             (ddskk-server-test--hello client))
+           ,@body)
+       (delete-process ,c)
+       (when ,d (delete-process ,d))
+       (ddskk-server-stop))))
+
+(defun ddskk-server-test--effect (reply type)
+  "Return the effect of TYPE in REPLY, or nil."
+  (cl-find type (alist-get 'effects reply)
+           :key (lambda (e) (alist-get 'type e)) :test #'equal))
+
+(ert-deftest ddskk-server-other-requests-during-registration ()
+  ;; DDSKK が登録の途中で待っていても、ほかのアプリの要求に応答する。
+  (ddskk-server-test--with-two-clients c d
+    (ddskk-server-test--req c :op "open" :context "a")
+    (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+    (should (ddskk-server-test--effect
+             (car (last (ddskk-server-test--type c "a" "Hoge SPC SPC Ka")))
+             "show_registration"))
+    (should (alist-get 'ok (ddskk-server-test--req d :op "ping")))
+    (should (alist-get 'ok (ddskk-server-test--req d :op "open" :context "a")))
+    (should (alist-get 'ok (ddskk-server-test--req
+                            d :op "config" :token ddskk-server-test--token)))
+    ;; 登録は続いている。
+    (should (equal (ddskk-server-test--commits
+                    (ddskk-server-test--type c "a" "nji SPC RET RET"))
+                   "漢字"))))
+
+(ert-deftest ddskk-server-merge-during-registration ()
+  (let* ((coding-system-for-write 'utf-8-unix)
+         (file (make-temp-file "ddskk-bridge" nil ".jisyo"
+                               ";; okuri-ari entries.\n;; okuri-nasi entries.\nまーじ /併合/\n")))
+    (unwind-protect
+        (ddskk-server-test--with-two-clients c d
+          (ddskk-server-test--req c :op "open" :context "a")
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (ddskk-server-test--type c "a" "Hoge SPC SPC ka")
+          (should (alist-get 'ok (ddskk-server-test--req
+                                  d :op "merge_jisyo" :path file
+                                  :token ddskk-server-test--token)))
+          (should (equal (ddskk-server-test--commits
+                          (ddskk-server-test--type c "a" "RET Ma-ji SPC C-j Hoge SPC C-j"))
+                         "か併合か")))
+      (delete-file file))))
+
+(ert-deftest ddskk-server-disconnect-during-registration ()
+  ;; 登録の途中でアプリが終わっても、次のアプリは最初から使える。
+  (dolist (keys '("Hoge SPC SPC Fuga SPC SPC Ka" "Kanji SPC SPC SPC SPC SPC"
+                  "Kanji SPC X"))
+    (ddskk-server-test--with-two-clients c d
+      (ddskk-server-test--req c :op "open" :context "a")
+      (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+      (ddskk-server-test--type c "a" keys)
+      (should ddskk-engine--waiting)
+      (delete-process c)
+      (let ((deadline (+ (float-time) 3)))
+        (while (and ddskk-engine--waiting (< (float-time) deadline))
+          (accept-process-output nil 0.05)))
+      (should-not ddskk-engine--waiting)
+      (should-not (active-minibuffer-window))
+      (ddskk-server-test--req d :op "open" :context "a")
+      (ddskk-server-test--req d :op "focus" :context "a" :focused t)
+      (should (equal (ddskk-server-test--commits
+                      (ddskk-server-test--type d "a" "Kanji SPC C-j"))
+                     "漢字")))))
+
+(ert-deftest ddskk-server-requests-in-one-chunk ()
+  ;; まとめて届いた要求にも、届いた順に 1 つずつ応答する。
+  (ddskk-server-test--with-two-clients c d
+    (ddskk-server-test--req c :op "open" :context "a")
+    (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+    (process-send-string
+     c (cl-loop for ch across "Hoge  a" for id from 1001
+                concat (format "{\"v\":1,\"id\":%d,\"op\":\"key\",\"context\":\"a\",\"key\":%s}\n"
+                               id (if (eq ch ?\s) "{\"symbol\":\"space\"}"
+                                    (format "{\"text\":\"%c\"}" ch)))))
+    (let ((replies (cl-loop repeat 7 collect (ddskk-server-test--recv c))))
+      (should (equal (mapcar (lambda (r) (alist-get 'id r)) replies)
+                     (number-sequence 1001 1007)))
+      (should (equal (alist-get 'text (ddskk-server-test--effect
+                                       (car (last replies)) "show_registration"))
+                     "あ")))))
 
 (provide 'ddskk-server-test)
 ;;; ddskk-server-test.el ends here

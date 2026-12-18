@@ -9,7 +9,7 @@ use ddskk_bridge_ipc_client::{Client, pipe};
 
 use ddskk_bridge_protocol::AppSettings;
 
-use crate::frontend::Connector;
+use ddskk_bridge_frontend::Connector;
 
 /// Deadline for each request.
 const CALL_DEADLINE: Duration = Duration::from_secs(3);

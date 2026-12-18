@@ -24,7 +24,7 @@ use windows::Win32::UI::TextServices::{
 use windows_core::{BOOL, Interface, Result, implement};
 
 use super::{ApartmentBound, guard, panel, trace, wide};
-use crate::frontend::DocOp;
+use ddskk_bridge_frontend::DocOp;
 
 /// The composition the text service owns, and the context it lives in.
 pub struct Composition {
