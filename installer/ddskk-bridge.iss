@@ -106,6 +106,8 @@ ja.Dict_itaiji=itaiji: 異体字
 en.Dict_itaiji=itaiji: Variant kanji
 ja.Dict_bridge=bridge: IME のコマンド（/@restart で Emacs を再起動 など。確かめてから行う）
 en.Dict_bridge=bridge: IME commands (/@restart restarts Emacs, ...; asks first)
+ja.FastStart=起動を速くする（DDSKK と選んだ辞書を読み込んでおく。インストールが約 20 秒延び、ディスクを 25〜45 MB 使う）
+en.FastStart=Start faster (DDSKK and the chosen dictionaries read in advance; setup takes about 20 s more and 25-45 MB of disk)
 ja.Dumping=辞書を読み込んで、日本語入力が速く始まるようにしています…
 en.Dumping=Reading the dictionaries so that Japanese input starts fast...
 
@@ -141,6 +143,8 @@ Name: "extra\jis2004"; Description: "{cm:Dict_jis2004}"
 Name: "extra\jis3_4"; Description: "{cm:Dict_jis3_4}"
 Name: "extra\itaiji"; Description: "{cm:Dict_itaiji}"
 Name: "extra\bridge"; Description: "{cm:Dict_bridge}"
+; No files: [Run] makes emacs\ddskk-bridge.pdmp. Chosen unless unticked.
+Name: "faststart"; Description: "{cm:FastStart}"; Types: custom
 
 [Files]
 ; The 32-bit DLL first: the TSF profile records the path of the DLL that
@@ -192,8 +196,9 @@ Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; Emacs with DDSKK and the chosen dictionaries read, which the launcher
 ; starts from (lisp\ddskk-bridge-dump.el). Made here because it holds the
 ; dictionaries chosen above and works only with this emacs.exe. Nothing of
-; the user's goes into it. If it fails, Emacs starts without it.
-Filename: "{app}\emacs\bin\emacs.exe"; Parameters: "-Q --batch -L ""{app}\lisp"" -l ddskk-bridge-dump -f ddskk-bridge-dump ""{app}\emacs\ddskk-bridge.pdmp"""; StatusMsg: "{cm:Dumping}"; Flags: runhidden
+; the user's goes into it. If it fails, or "faststart" is not chosen, Emacs
+; starts without it ([InstallDelete] removed any earlier one with emacs\).
+Filename: "{app}\emacs\bin\emacs.exe"; Parameters: "-Q --batch -L ""{app}\lisp"" -l ddskk-bridge-dump -f ddskk-bridge-dump ""{app}\emacs\ddskk-bridge.pdmp"""; StatusMsg: "{cm:Dumping}"; Components: faststart; Flags: runhidden
 ; As the user who ran setup, not elevated: applications must be able to
 ; reach the launcher's pipe.
 Filename: "{app}\ddskk-bridge-server.exe"; Flags: nowait runasoriginaluser
