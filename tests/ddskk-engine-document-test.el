@@ -265,7 +265,7 @@ KEYS are typed between BEFORE and AFTER, from latin mode."
           (let ((coding-system-for-write 'utf-8))
             (with-temp-file file
               (insert ";; okuri-ari entries.\n;; okuri-nasi entries.\nかんじ /漢字/\n")))
-          (ddskk-engine-test--with ((skk-kakutei-jisyo file))
+          (ddskk-engine-test--with ((skk-kakutei-jisyo (cons file 'utf-8)))
             (setq skk-kakutei-jisyo-cache-buffer-alist nil)
             (pcase-dolist (`(,keys ,expected)
                            '(("Kanji SPC x" ("前" "▼幹事" "後"))
