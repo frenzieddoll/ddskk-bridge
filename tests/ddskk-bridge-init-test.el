@@ -182,7 +182,7 @@ KANA is what typing \"ka\" gives after C-j."
                  '(nil ((start ("j" "ctrl"))
                         (latin ("j" "ctrl"))
                         (japanese ("j" "ctrl"))
-                        (henkan ("escape")))))))
+                        (henkan ("escape") ("g" "ctrl") ("j" "ctrl") ("m" "ctrl") ("return")))))))
 
 ;; C-j をほかのキーに変える。元のキーは受け取らない。
 (ert-deftest ddskk-bridge-keys-rebound ()
@@ -204,8 +204,23 @@ KANA is what typing \"ka\" gives after C-j."
     '(nil (((start ("henkan"))
             (latin ("henkan"))
             (japanese ("muhenkan") ("space" "shift"))
-            (henkan ("escape")))
+            (henkan ("escape") ("g" "ctrl") ("j" "ctrl") ("m" "ctrl") ("return")))
            nil t "か" nil t latin t hiragana t latin)))))
+
+;; 変換中は keymap だけで決める。名前が skk- で始まる命令でも、Emacs 全体の
+;; keymap にしかなければ何もしない。`ddskk-bridge-pass-to-ddskk' で渡せる。
+(ert-deftest ddskk-bridge-keys-composing-by-keymap ()
+  (should
+   (equal
+    (ddskk-bridge-init-test--eval-with
+     "(global-set-key (kbd \"C-o\") #'skk-kakutei)
+(defun my/commit () (interactive) (skk-kakutei))
+(global-set-key (kbd \"C-t\") #'my/commit)
+(keymap-set ddskk-bridge-henkan-map \"C-t\" #'ddskk-bridge-pass-to-ddskk)\n"
+     '(list (type ?\C-j ?K ?a ?\C-o)
+            (plist-get (ddskk-engine-key "a" nil) :preedit)
+            (type ?\C-t)))
+    '(nil ("" "▽か" "か")))))
 
 ;; 自分で書いた命令を、未確定がないときも変換中も使える。
 (ert-deftest ddskk-bridge-keys-user-commands ()

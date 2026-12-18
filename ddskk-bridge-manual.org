@@ -11,7 +11,8 @@ init.el で使うもの。くわしくは、下の同じ名前の見出しか、
 |------+------+--------+------------|
 | =ddskk-bridge-latin-mode-map= | keymap | C-j | ASCII 入力で IME が受け取るキー |
 | =ddskk-bridge-j-mode-map= | keymap | C-j | 日本語入力で、未確定がないときに受け取るキー |
-| =ddskk-bridge-henkan-map= | keymap | ESC | 変換中（▽・▼）だけのキー |
+| =ddskk-bridge-henkan-map= | keymap | ESC、RET、C-g、C-j | 変換中（▽・▼）だけのキー |
+| =ddskk-bridge-pass-to-ddskk= | 命令 | | キーを、IME の keymap がないときと同じに DDSKK へ渡す |
 | =ddskk-bridge-hiragana-set= | 命令 | | 日本語入力に入る・確定する |
 | =ddskk-bridge-add-jisyo= | 関数 | | 辞書を足す |
 | =ddskk-bridge-on-commit= | 関数 | | 確定したときに実行する候補（コマンド） |
@@ -87,13 +88,16 @@ IME がアプリから受け取るキーは、3 つの keymap に Emacs の =key
 |--------+------------+------|
 | =ddskk-bridge-latin-mode-map= | ASCII 入力 | C-j → =ddskk-bridge-hiragana-set= |
 | =ddskk-bridge-j-mode-map= | 日本語入力で、未確定がないとき | 同上 |
-| =ddskk-bridge-henkan-map= | 変換中（▽・▼） | ESC → =keyboard-quit= （取消） |
+| =ddskk-bridge-henkan-map= | 変換中（▽・▼） | ESC → =keyboard-quit= （取消）、RET・C-g・C-j → =ddskk-bridge-pass-to-ddskk= |
 
 - *ASCII 入力*: ここにあるキーだけを受け取る。ほかはすべてアプリに渡る。
 - *日本語入力で、未確定がないとき*: ここにあるキーと、文字・SPC だけを受け取る。 =skk-j-mode-map= に割り当てたキーも、
   文字でなければ、ここになければアプリに渡る。
-- *変換中*: すべてのキーを受け取る。 =skk-j-mode-map= や =skk-kakutei-key= など DDSKK の設定もそのまま効くので、
-  DDSKK の設定で足りなければここを使う。ここの割り当ては DDSKK のものより優先する。
+- *変換中*: すべてのキーを受け取る。ここと DDSKK の keymap（ =skk-j-mode-map= など。Emacs 全体の keymap
+  =global-map= は除く）にあるキーを DDSKK が処理し、ほかのキーは何もしない。 =skk-kakutei-key= など DDSKK の設定も
+  そのまま効くので、DDSKK の設定で足りなければここを使う。ここの割り当ては DDSKK のものより優先する。
+  =global-map= にしかないキー（ =global-set-key= したキーなど）を変換中に使うときは、ここで
+  =ddskk-bridge-pass-to-ddskk= に割り当てる。DDSKK が =global-map= のまま扱う RET・C-g・C-j は、既定で割り当ててある。
   変換・無変換キーだけは、ここに割り当てたときに受け取る。
 
 ** 例

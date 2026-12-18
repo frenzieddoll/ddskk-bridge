@@ -14,7 +14,8 @@
 - 0.3.0 で、DDSKK を Emacs のコマンドループの中で中断せずに動かすエンジンに移った（[[file:ddskk-bridge-engine-refactoring-plan.org][ddskk-bridge-engine-refactoring-plan.org]]）。DDSKK がミニバッファで尋ねるものに答えられ、文字コードでの入力も使える。
 - 同じく 0.3.0 に、IME のコマンドの辞書と、確定したときに Lisp を動かす =ddskk-bridge-on-commit= 、init.el を書き換えたときの知らせを入れた。
 - エンジンの側には、アプリの文書の写し（shadow buffer）を先に作った。IME につないで確定の取り消し・再変換を使えるようにするのは、別の段階とする。
-- Phase 9 の残りは、その節の TODO。次の版では、キーの変換規則（「キーの変換規則」の節）を入れる。
+- 次の版 0.3.1 は、インストールのときに作る pdmp での速い起動（「コールドスタートの高速化」）と、変換中に受け取るキーを keymap だけで決める変更（「次の改善の候補」）。出す時期は未定（2026-12-19）。
+- Phase 9 の残りは、その節の TODO。0.3.1 の次の版で、キーの変換規則（「キーの変換規則」の節）を入れる。
 今の利用者向けの仕様は [[file:README.org][README.org]] と [[file:ddskk-features.org][ddskk-features.org]] にある。以下の Phase ごとの記録には、当時の仕様や採らなかった案も残している。
 残る未確定事項は末尾の「現時点で未確定の事項」。利用者向けの説明・制約・作成環境は README.org にまとめた。
 
@@ -576,7 +577,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 - [X] x86/ARM64の必要性を評価する（2026-12-13：x86（32 ビットアプリ）は対応する。ARM64 は普及していないので対応しない）。
 - [X] x86 の DLL をビルド・登録し、32 ビットのホストで TSF テストを流す（2026-12-13。rust-toolchain.toml に i686-pc-windows-msvc を加え、installer\install.ps1 が 32 ビット版（ddskk_bridge_tsf32-*.dll）を SysWOW64 の regsvr32 で、続けて 64 ビット版を登録する。tests\run-tsf-test.ps1 -Arch x86 で 32 ビットのテストウィンドウ（AppContainer も）を使い、全ケースが通った）。
   判明した点: ①i686 でもエクスポート名は修飾なし（DllGetClassObject 等）で、コードの変更は要らなかった。launcher と Emacs は 64 ビットのままでよい（名前付きパイプはビット数をまたげる）。②<kill-emacs> のケースは、直前の C-j で Emacs を起動し直している最中に止めにいくと、discovery file がまだ無く何も止めずに進んで不安定に落ちていた。ハーネスはファイルが現れるまで待ち、待ったときは保留されたキーが届くまで置いてから止める。あわせて launcher は、記録している Emacs が終了していれば（監視スレッドが気づく前でも）片付けて起動し直し、discovery file の削除は lock の中で行う（新しい Emacs のファイルを消さない）。
-- [X] 配布用の専用Emacsを用意する（2026-12-13の方針。GNU 公式版を削って同梱する形で達成（下の「実装」）。pdmp にするか、ソースからビルドするかは保留）。DDSKKサーバーとして不要なGUIやElispライブラリを落として軽くする。利用者がEmacsを別途入れなくてよい形にする。
+- [X] 配布用の専用Emacsを用意する（2026-12-13の方針。GNU 公式版を削って同梱する形で達成（下の「実装」）。ソースからはビルドしていない。pdmp はインストールのときに作る（2026-12-18、「コールドスタートの高速化」））。DDSKKサーバーとして不要なGUIやElispライブラリを落として軽くする。利用者がEmacsを別途入れなくてよい形にする。
   検討（2026-12-13、Windows・Emacs 31.1・SKK-JISYO.L）:
   - 現状（素のEmacsで毎回読み込み）: 起動〜待受 0.12秒、最初の変換 0.12秒（共通辞書の読み込み）、2回目以降 1ミリ秒前後。常駐時の使用メモリ 約47MB。
   - DDSKK・ddskk-bridge・共通辞書のバッファを読み込んだ状態を dump-emacs-portable で pdmp にすると（25.9MB、標準は15.6MB）、起動〜待受 3〜12ミリ秒、最初の変換 約10ミリ秒。辞書のバッファも pdmp に入る。全体の起動時間は素の emacs -Q --batch と同じ（約0.15秒）。
@@ -587,7 +588,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
 - [X] CI、配布手順、バージョン固定、GPLのライセンス表示とソース公開を整備する（v0.1.0 を 2026-12-13 に公開。次の版から Emacs と同梱 DLL のソースアーカイブもリリースに添付する。2026-12-15 に実装: build-package.ps1 -Sources。同梱の libgmp・libwinpthread は MSYS2 のパッケージの DLL とハッシュが一致することを確かめ、そのソースを添える）。
   配布の方針（2026-12-13決定）:
   - 形式は Inno Setup の setup.exe。管理者権限で C:\Program Files\ddskk-bridge に入れ、64・32 ビットの DLL を登録し、アンインストーラーとログオン時の launcher 起動も setup が受け持つ。
-  - Emacs は GNU 公式の Windows 版（ftp.gnu.org の emacs-31.1.zip、sha256 で固定）から ddskk-bridge に要るものだけを残して同梱する。pdmp にするかは保留。
+  - Emacs は GNU 公式の Windows 版（ftp.gnu.org の emacs-31.1.zip、sha256 で固定）から ddskk-bridge に要るものだけを残して同梱する。pdmp はインストールのときに作る（0.3.1。「コールドスタートの高速化」）。
   - DDSKK（固定コミット）と SKK-JISYO.L を同梱する。どちらも GPL なので、ライセンス表示とソースの入手先を添える。
   - GitHub Actions の Windows ランナーで、ビルド（x64・x86）、clippy、単体テスト、ERT を回し、タグを打ったら setup.exe を Release に付ける。TSF の結合テストは実機で流す。
   実装（2026-12-13）: installer\build-package.ps1 が材料を固定版でダウンロードしてハッシュを確かめ、target\package\stage にインストール後のツリーを組み、Inno Setup（installer\ddskk-bridge.iss）で setup.exe にする。CI は .github/workflows/ci.yml。
@@ -600,7 +601,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
   - 実機確認（2026-12-13）: install.ps1 の開発版からの移行、上書きインストール、「設定 → アプリ」からのアンインストール（COM 登録・自動起動・TSF のキー・ファイルが消え、使用中の DLL とフォルダーは再起動時に消える）、ウィザードからの入れ直しまで確認し、同梱の Emacs で変換できた。
   - ライセンス: licenses\ に ddskk-bridge・Emacs・DDSKK のライセンス、Rust の依存クレートのライセンスファイル、SOURCES.txt（各同梱物の版・入手先・ハッシュとソースの場所）を置く。
 終了条件: 対応範囲・測定結果・既知の制約を明記して配布できる。
-持ち越し: 同梱 Emacs を pdmp にするかの判断は「現時点で未確定の事項」へ移した。
+持ち越し: 同梱 Emacs を pdmp にするかの判断は「現時点で未確定の事項」へ移した（→ 2026-12-18 に決定。インストールのときに作る）。
 
 ** DONE Phase 8: IME 側の設定を S式で（2026-12-15）
 目的: DDSKK の設定と同じ個人設定（~/.ddskk-bridge/user/init.el）に S式で書けば、IME 側の動きも変えられるようにする。設定画面（GUI）は作らない。何も書かなければ今と同じに動く。
@@ -622,7 +623,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 |--------------------+------------+--------------------------+------|
 | ddskk-bridge-latin-mode-map | ASCII | skk-latin-mode-map | C-j、C-l |
 | ddskk-bridge-j-mode-map | 日本語で、未確定なし | skk-j-mode-map | C-j、C-l |
-| ddskk-bridge-henkan-map | 変換中（▽・▼） | skk-j-mode-map など | ESC（取消） |
+| ddskk-bridge-henkan-map | 変換中（▽・▼） | skk-j-mode-map など | ESC（取消）。0.3.1 から RET・C-g・C-j も（下の「次の改善の候補」） |
 #+begin_src emacs-lisp
 (keymap-set ddskk-bridge-latin-mode-map "<henkan>"   #'ddskk-bridge-hiragana-set)
 (keymap-set ddskk-bridge-j-mode-map     "<muhenkan>" #'skk-latin-mode)
@@ -636,6 +637,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - 日本語での印字可能文字と SPC は、今どおり常に DDSKK に送る（keymap に書かない）。
 - ddskk-bridge-latin-mode-map で ddskk-bridge-hiragana-set に割り当てたキーが、Emacs がないときの起動キーを兼ねる。起動キーを別の設定にはしない。
 - 今の engine は、変換中に名前が skk-・ddskk- で始まる命令しか受け付けない（ddskk-engine--skk-command-p）。自分で書いた命令も動くように直す。
+  （→ 0.3.1 で名前での判定はなくし、keymap だけで決めるようにした。「次の改善の候補」）
 - 受け取らないもの: ASCII での印字可能文字（文字が打てなくなる）、修飾キー単独、Win キーとの組み合わせ、Alt+Tab、C-x C-j のような2打鍵以上のキー。keymap にあっても無視し、理由を警告に出す。
 - 使えるキーを増やす: 今の DLL は Shift+Space、Ctrl+記号、ファンクションキーを区別して送らず、変換・無変換・かな・半角/全角は修飾キーと同じ扱いで必ずアプリに渡している。キーの正規化（keys.rs、KeyClass、プロトコルの symbol、ddskk-server--key-event）を広げる。JIS 配列のキーの実機での確認は保留（下の「保留」）。
 
@@ -800,7 +802,15 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 ** TODO 次の改善の候補（2026-12-17 決定）
 エンジンの整理（新しいエンジン）の後に、進めることにしたもの。
 - [X] 何も入力していないときのキーの後で、 =last-command= が nil になる（本家では skk-insert や newline）。キーごとにマクロを動かし直しているため。確定の直後に last-command を見る機能（確定辞書で確定した直後の x など）に響く。前の値を次のマクロへ引き継ぐ。
-- [ ] 変換中に DDSKK へ渡すキーを、コマンド名（skk- ・ddskk- で始まるか）と手で書いた一覧で決めている。下の「キーの変換規則」に含めて、次の版で行う。
+- [X] 変換中に DDSKK へ渡すキーを、コマンド名（skk- ・ddskk- で始まるか）と手で書いた一覧で決めている。下の「キーの変換規則」に含めて、次の版で行う。
+  → キーの変換規則より先に、0.3.1 で行う（2026-12-19、利用者の決定）。変換中は、 =ddskk-bridge-henkan-map= と DDSKK の keymap
+  （Emacs 全体の keymap 以外）にあるキーだけを DDSKK が処理し、ほかは何もしない（規則 3・4）。名前での判定（ =ddskk-engine--skk-command-p= ）と
+  一覧（ =ddskk-engine-composing-commands= ）はなくした。DDSKK が Emacs 全体の keymap のまま扱うキー（RET・C-g は newline・keyboard-quit への advice、
+  =skk-kakutei-key= を変えたときの C-j）は、 =ddskk-bridge-henkan-map= に =ddskk-bridge-pass-to-ddskk= （IME の keymap がないときと同じ命令を動かす）で載せた。
+  利用者が =global-set-key= したキーを変換中に使うときも、同じ命令で henkan-map に載せる。
+  変わる動き: =global-map= にしかない skk- の命令（ =global-set-key= したものなど）は、変換中に効かなくなった。
+  未確定がないときの印字可能文字も、名前ではなく keymap（ =skk-j-mode-map= など）にあるかで決める。
+  ▽ と登録の欄の C-a・C-b・C-e・C-f・C-d（ =ddskk-engine--motion= ）と、登録の欄で受け取るキーの一覧は今のまま。キーの変換規則の版で表に置き換える。
 - [X] 移植への備え: =crates/windows-tsf/src/frontend.rs= （OS に依存しない）を独立したクレートにする。→ =crates/frontend= （ =ddskk-bridge-frontend= ）（2026-12-18）。
 - [ ] 移植への備え: effect の =show_registration= は、確認や文字コード入力にも使う「ミニバッファ」なので、次にプロトコルを変えるときに名前を合わせる。
   → v0.3.0 の後、キーの変換規則の版で行う（2026-12-18 決定）。v0.3.0 ではプロトコルは v1 のまま変わらない。インストール後も起動中のアプリには古い DLL が残って新しい Emacs と話すので、名前を変えるときは新旧の両方を扱う手当てが要る。その手当てを 1 回にまとめる。
@@ -823,7 +833,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
   → Emacs が、フォーカスを受けたときと日本語入力に入ったときにファイルの時刻を見て（中身が同じなら知らせない）、次に IME が受け取ったキーのメッセージで 1 回だけ知らせる。フォーカスの応答のメッセージは DLL が表示しないため（2026-12-18）。
 - [ ] TODO（要望が出れば）: ログオン時に Emacs を起動しておく設定（今は最初の C-j で起動し、その 1 回だけ数秒待つ）。セキュリティは今と同じ水準（本人の権限、この PC の中だけ、トークン必須。ランチャーはすでにログオン時から常駐している）。違うのは、待ち受ける時間が長くなることとメモリだけ。
 
-** TODO キーの変換規則（次の版。2026-12-18 決定）
+** TODO キーの変換規則（0.3.1 の次の版。2026-12-18 決定）
 大きな変更なので、1 つの版として行う（今は調査と計画だけ）。実装を始めるときに、期待と実際のキーの動きを調べ直す（ =tools/key-survey/key-survey.sh= ）。
 
 *** 規則
@@ -832,7 +842,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 2. Windows の標準キーの表: エディターの基本操作の Windows のキーを Bridge が受け取り、対応する Emacs のキーとして DDSKK に渡す。Emacs のキー（C-a、C-b …）そのものは受け取らない。
 3. DDSKK（と IME）のキーマップにあるキーは、本家 DDSKK と同じ（既定）。表にある Windows のキーは表を優先する（例: Ctrl+X は DDSKK では C-x の前置キー）。
 4. それ以外（Emacs 本体の既定だけで動くキー）は、何も入力していなければアプリへ、入力中は何もしない。
-表は IME のキーマップ（ =ddskk-bridge-henkan-map= など）に置き、利用者が init.el で変えられるようにする。今の決め打ち（ =ddskk-engine--motion= の C-b・C-f・C-a・C-e・C-d、 =ddskk-engine-composing-commands= 、名前での判定）はこの表に置き換える。
+表は IME のキーマップ（ =ddskk-bridge-henkan-map= など）に置き、利用者が init.el で変えられるようにする。今の決め打ち（ =ddskk-engine--motion= の C-b・C-f・C-a・C-e・C-d、登録の欄で受け取るキーの一覧）はこの表に置き換える。名前での判定と =ddskk-engine-composing-commands= は 0.3.1 でなくした（「次の改善の候補」）。
 
 *** Windows の標準キーの表
 | 操作 | Windows のキー | Emacs のキー |
