@@ -8,8 +8,8 @@
 #+TODO: TODO(t) WIP(w) WAIT(a) | DONE(d) CANCELLED(c)
 
 * 今の状態
-実装はブランチ =feat/native-command-loop= にある（2026-12-17）。Linux と、同梱の Windows 版 Emacs でのテストは通った。
-実機の TSF テストと、アプリを通したベンチはまだ。それが済むまで develop にマージしない。
+develop にマージした（2026-12-18、 =feat/native-command-loop= と =feat/engine-cleanup= ）。Linux・同梱の Windows 版 Emacs のテスト、
+実機の TSF テスト（x64・x86・AppContainer）とベンチを通した。0.3.0 に入る。
 
 * 目的と原則
 ** 目的
@@ -157,8 +157,8 @@ CLI から同梱の Emacs へ。SKK-JISYO.L、200 周、2 回ずつ。
 99% が延びたのは、候補一覧に入る 1 打。DDSKK は一覧に入るたびに、選択キーが正しいかをキーマップから調べる。前の engine は一覧を書き直していたので、これをしていなかった。
 
 * 残っていること
-** TODO 実機の TSF テストとベンチ
-テスト用に入れ、x64・x86・AppContainer で流す。通ったら develop にマージする。
+** DONE 実機の TSF テストとベンチ
+x64・x86・AppContainer で通し、develop にマージした（2026-12-18）。
 
 ** TODO 基準にする DDSKK の記録
 =tests/fixtures/ddskk-fingerprints.txt= をまだ作っていない。今の DDSKK を基準にしてよければ、更新の手順の 5 を一度実行する。それまで、報告には全部の関数が出る。

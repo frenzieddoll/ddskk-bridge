@@ -60,6 +60,10 @@
 
 ;;;; 辞書
 
+;; IME のコマンド（/@restart SPC RET で Emacs を再起動 など）。インストーラーで
+;; 「bridge: IME のコマンド」を選んだときに使える。
+;; (ddskk-bridge-add-jisyo "SKK-JISYO.bridge")
+
 ;; ユーザー辞書を最初に検索する辞書にも指定する。
 (setq skk-initial-search-jisyo
       (expand-file-name "jisyo" skk-user-directory))
