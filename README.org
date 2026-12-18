@@ -57,7 +57,8 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 - *設定*: 設定画面はない。 =~/.ddskk-bridge/user/init.el= を編集し、メニューの「Emacs を再起動」で反映する。
 - *Emacs の中*: 既定では Windows 版 Emacs（名前が emacs で始まる .exe）で IME を無効にする（Emacs 自身の DDSKK を使う）。
   =ddskk-bridge-disabled-applications= で変えられる。
-- *初回*: 最初の C-j で常駐 Emacs を起動するので、0.5〜1 秒待つ。
+- *初回*: 最初の C-j で常駐 Emacs を起動するので、少し待つ（基本の辞書 L だけなら、最初の変換まで約 0.3 秒。インストールのときに
+  「日本語入力を速く始める」を外したときは約 0.6 秒。追加の辞書が多いほど延びる）。
 - *setup.exe にはコード署名がない* 。実行時に SmartScreen の警告が出る。
 - 不具合が出たら Win+Space で Microsoft IME に戻し、アンインストールすれば元に戻る。
   試す前に復元ポイントを作り、別の IME が使えることを確かめておくとよい。
@@ -83,6 +84,10 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 （ddskk-bridge-server.exe）が起動する。アンインストールは「設定 → アプリ」から。
 上書きもアンインストールも、PC の再起動は要らない。使用中だった DLL は次の再起動で消える。
 上書きの前から開いていたアプリは、起動し直すまで前の版の IME を使う。
+
+辞書を選ぶ画面の次の「オプション」で、「日本語入力を速く始める」を選べる（既定で選ぶ）。インストールのときに DDSKK と
+選んだ辞書を読み込んだ Emacs を作っておき（ =emacs\ddskk-bridge.pdmp= ）、常駐 Emacs をそこから起動する。
+インストールが約 20 秒延び、ディスクを 25〜45 MB 使う。個人設定と個人辞書は、今までどおり起動のときに読む。
 
 ** 使い方
 インストール後、設定の「時刻と言語 → 言語と地域 → 日本語 → 言語のオプション → キーボード」に
@@ -188,7 +193,7 @@ Emacs と、その DLL（libgmp・libwinpthread）のソースは、0.2.0 から
 | crates/protocol、crates/ipc-client | Emacs との通信（JSON Lines）の型とクライアント |
 | crates/cli | ddskk-cli。端末から本物の DDSKK を動かす（テスト・計測用） |
 | crates/tsf-harness | TSF を通した結合テスト・計測用のテストウィンドウ |
-| lisp/ | ddskk-bridge-init.el（IME に要る DDSKK 設定）、ddskk-engine.el・ddskk-engine-loop.el・ddskk-engine-adapter.el・ddskk-engine-document.el（DDSKK を外から1キーずつ動かす。順に、セッション、コマンドループ、DDSKK の内部に触るところ、文書の写し）、ddskk-bridge-commands.el（辞書の候補に書くコマンド）、ddskk-server.el（常駐サーバー）、ddskk-bridge-jisyo.el（個人辞書の正規化・マージ）、ddskk-bridge-dictionaries.el（共通・追加の辞書）、ddskk-bridge-keys.el（受け取るキー）、ddskk-bridge-frontend.el（色・表示文字・使わないアプリ）、ddskk-bridge-network.el（外への接続を止める）、ddskk-bridge-study.el（文脈の学習の保存） |
+| lisp/ | ddskk-bridge-init.el（IME に要る DDSKK 設定）、ddskk-engine.el・ddskk-engine-loop.el・ddskk-engine-adapter.el・ddskk-engine-document.el（DDSKK を外から1キーずつ動かす。順に、セッション、コマンドループ、DDSKK の内部に触るところ、文書の写し）、ddskk-bridge-commands.el（辞書の候補に書くコマンド）、ddskk-server.el（常駐サーバー）、ddskk-bridge-jisyo.el（個人辞書の正規化・マージ）、ddskk-bridge-dictionaries.el（共通・追加の辞書）、ddskk-bridge-keys.el（受け取るキー）、ddskk-bridge-frontend.el（色・表示文字・使わないアプリ）、ddskk-bridge-network.el（外への接続を止める）、ddskk-bridge-study.el（文脈の学習の保存）、ddskk-bridge-dump.el（インストールのときに pdmp を作る） |
 | dict/ | SKK-JISYO.bridge（IME のコマンドの辞書。インストーラーで選ぶ） |
 | assets/ | アイコン。原本は icon.svg（24 px 以下は icon-small.svg）で、ほかは tools/generate-icons.py で作る |
 | tools/ | アイコンの生成と、EXE・DLL への埋め込み（windows-resource.rs） |
@@ -211,12 +216,13 @@ tests/run-tests.sh ~/.ddskk-bridge/ddskk                 # ERT（テスト用辞
 tests/run-tests.sh ~/.ddskk-bridge/ddskk SKK-JISYO.L     # ERT（実際の辞書）
 cargo test                                            # Rust の単体テスト
 tests/run-cli-test.sh ~/.ddskk-bridge/ddskk              # Rust CLI → Emacs → DDSKK
+tests/run-cli-test.sh ~/.ddskk-bridge/ddskk --dump       # 同じテストを、pdmp から起動した Emacs で
 #+end_src
 
 Windows（PowerShell）では次のとおり。Emacs と cargo（MSVC）が PATH にあること（別の Emacs は =-Emacs PATH= ）。
 #+begin_src powershell
 powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1 $HOME\.ddskk-bridge\ddskk
-powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 $HOME\.ddskk-bridge\ddskk
+powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 $HOME\.ddskk-bridge\ddskk          # -Dump で pdmp から
 powershell -ExecutionPolicy Bypass -File tests\run-merge-test.ps1 $HOME\.ddskk-bridge\ddskk   # --merge-jisyo
 #+end_src
 
