@@ -4,6 +4,8 @@
 [[https://ddskk.readthedocs.io/ja/latest/][DDSKK のマニュアル]]に出てくる変数・関数・キーをすべて抜き出し、本物の DDSKK と
 DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説明は
 [[file:ddskk-features.org][ddskk-features.org]] にある。
+0.2.0 の後に直した項目は、そのときに同じケースで比べ直した結果を入れている。0.3.0 のエンジンで、全部のケースを
+比べ直してはいない（0.3.0 のエンジンを本物と比べた結果は [[file:ddskk-bridge-engine-refactoring-plan.org][ddskk-bridge-engine-refactoring-plan.org]] ）。
 
 * 比べ方
 - 同じ設定・辞書・キーを、本物の DDSKK（e8bf68b2、WSL の Emacs 31.1 の =emacs -nw= ）と、Bridge のエンジン（ddskk-cli）に 1 キーずつ送り、文字・候補一覧・辞書登録の欄・メッセージを比べた。638 ケース
@@ -237,7 +239,7 @@ DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説
 | =skk-annotation-dict-program=                   | －   | 外部のプログラムが要る                                                                                                        | 外部コマンドからアノテーションを取得する                             |
 | =skk-annotation-dict-program-arguments=         | －   | 外部のプログラムが要る                                                                                                        | 外部コマンドからアノテーションを取得する                             |
 | =skk-annotation-lookup-region-or-at-point=      | －   | Emacs の画面で使うコマンド                                                                                                    | 各種アノテーション機能を SKK の枠をこえて活用する                    |
-| =skk-kcode-method=                              | 未   | 文字コード入力（計画書の TODO）                                                                                               | メニューによる文字入力                                               |
+| =skk-kcode-method=                              | 未   | 文字コードの一覧（計画書の TODO）。コードを入れる入力は 0.3.0 で使える。この変数での違いは比べていない                       | メニューによる文字入力                                               |
 | =skk-use-look=                                  | －   | 外部のプログラムが要る                                                                                                        | 英単語の補完                                                         |
 | =skk-search-excluding-word-pattern-function=    | －   | 外部のプログラムが要る                                                                                                        | 英単語をあいまいに変換して取り出す                                   |
 | =skk-look-recursive-search=                     | －   | 外部のプログラムが要る                                                                                                        | 英単語をあいまいに変換して取り出した後、更に再帰的な英和変換を行う   |
@@ -330,7 +332,7 @@ DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説
 | =skk-study-search-times=          | ○    |                                                                                                |
 | =skk-kakutei-henkan-flag=         | ○    |                                                                                                |
 | =skk-coding-system-alist=         | ？   |                                                                                                |
-| =skk-kcode-charset=               | 未   | 文字コード入力（計画書の TODO）                                                                |
+| =skk-kcode-charset=               | 未   | 文字コード入力は 0.3.0 で使えるが、この変数での違いは比べていない                              |
 | =skk-abbrev-mode=                 | ○    |                                                                                                |
 | =skk-use-search-web=              | －   | PC の外との通信（止めている）                                                                  |
 | =skk-latin-mode-string=           | －   | モードの表示。タスクバーの文字は ddskk-bridge-mode-labels で変える                             |

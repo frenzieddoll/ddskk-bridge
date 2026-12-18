@@ -79,7 +79,7 @@ DDSKK の既定と違うもの。init.el で設定すれば、そちらが優先
 | =skk-keep-record= | =nil= | 統計は記録しない（見る画面がない） |
 | C-j | =ddskk-bridge-hiragana-set= | カタカナモードからは、確定してひらがなモードに戻る |
 
-個人辞書は、DDSKK のように終了時ではなく、更新から 3 秒後に保存する。
+個人辞書は、DDSKK のように終了時ではなく、最初の更新から 3 秒後に、それまでの更新をまとめて保存する。
 
 * 受け取るキー
 IME がアプリから受け取るキーは、3 つの keymap に Emacs の =keymap-set= ・ =keymap-unset= で割り当てる。
@@ -97,7 +97,7 @@ IME がアプリから受け取るキーは、3 つの keymap に Emacs の =key
   変換・無変換キーだけは、ここに割り当てたときに受け取る。
 
 ** 例
-C-l で ASCII 入力に戻る。ローマ字の規則に =la= などを足すと、 =l= は次のキーを待つので、代わりのキーがあるとよい:
+C-l で ASCII 入力に戻る（既定では C-l を受け取らないので、使うならこう書く）。ローマ字の規則に =la= などを足すと、 =l= は次のキーを待つので、代わりのキーがあるとよい:
 #+begin_src emacs-lisp
 (dolist (map (list ddskk-bridge-j-mode-map       ; 日本語入力で、未確定がないとき
                    ddskk-bridge-henkan-map       ; 変換中（▽・▼）
@@ -266,23 +266,39 @@ init.el に =(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")= と書けば使える�
 | =/@version SPC RET= | 版を表示する |
 - =/= で SKK abbrev モードに入り、 =@= から始まる見出しを変換する。 =SPC= では =[Emacs を再起動]= のような説明が出るだけ。
 - RET（または =skk-kakutei-key= 、ふつうは C-j）で確定すると、yes か no かを尋ねる。 =yes RET= で実行する。
+  =no RET= か C-g なら何もしない。
 - ほかの確定（▼ のまま続けて打つなど）では、説明が消えるだけで何もしない。
 - 文書には何も入らず、個人辞書にも覚えない。
 
 ** ddskk-bridge-on-commit
 - 種類: 関数 =(ddskk-bridge-on-commit 説明 &rest コマンド)=
 - 辞書の候補に書くと、変換では =説明= を見せ、RET か =skk-kakutei-key= で確定したときに =コマンド= を順に実行する。
-  コマンドは ='(式)= か =(lambda () 式…)= で書く（DDSKK は候補を見せるたびに評価するので、そのままの式は書かない）。
+  コマンドは ='(式)= か =(lambda () 式…)= か、関数の名前（ =#'関数= ）で書く。
+- *コマンドに quote を付け忘れないこと。* =ddskk-bridge-on-commit= はふつうの関数なので、引数は実行の前に評価される。
+  DDSKK は候補を見せるたびにそれを評価するので、 =(ddskk-bridge-on-commit "[挨拶]" (message "こんにちは"))= と書くと、
+  =SPC= で候補を見せただけで =message= が動く。 =説明= にも、何かをする式は書かない。
 - 自分の辞書（ =~/.ddskk-bridge/jisyo= ）にも書ける。見出しは =@= で始めると、ふつうの言葉と混ざらない。
 #+begin_example
 ;; okuri-ari entries.
 ;; okuri-nasi entries.
 @date /(ddskk-bridge-on-commit "[日付をメッセージに]" '(message "%s" (format-time-string "%F")))/
-@save /(ddskk-bridge-on-commit "[辞書を保存]" '(when (yes-or-no-p "個人辞書を保存しますか？ ") (skk-save-jisyo)))/
+@hello /(ddskk-bridge-on-commit "[挨拶]" '(message "こんにちは"))/
 #+end_example
-- 候補の中に =;= は書けない（DDSKK はそこから後ろを注釈とみなす）。
-- 尋ねるときは =yes-or-no-p= ・ =y-or-n-p= ・ =read-string= などが使える（候補一覧の場所に出る）。
+- 辞書では =/= が候補の、 =;= が注釈の区切りになるので、候補の中にそのまま書けない（ =;= から後ろは注釈とみなされる）。
+  長いものは init.el に関数として書き、辞書からはその名前を書くとよい:
+#+begin_src emacs-lisp
+(defun my-ime-hello ()
+  (let ((name (read-string "名前: ")))
+    (message "こんにちは、%s" name)))
+#+end_src
+#+begin_example
+@name /(ddskk-bridge-on-commit "[名前を聞いて挨拶]" #'my-ime-hello)/
+#+end_example
+- 尋ねるときは =yes-or-no-p= ・ =y-or-n-p= ・ =read-string= などが使える（候補一覧の場所に出る）。C-g で答えるのをやめると、
+  コマンドはそこで終わる。
 - コマンドのエラーはメッセージに出る。
+- コマンドは、普段使っている Emacs ではなく、IME の常駐 Emacs で動く。普段の Emacs のバッファや変数は見えない。
+  また、コマンドが終わるまで IME はキーに答えられないので、時間のかかる処理は書かない。
 - *取り返しのつかない操作（ファイルを消すなど）は書かないこと。* コマンドはキーで起動するので、キーを送り込める
   プログラム（自動化ツール・リモート操作のソフトなど）からも起動できる。 =yes-or-no-p= で尋ねても、答えのキーも
   送り込まれれば止められない（うっかり確定するのを防ぐだけ）。
@@ -290,7 +306,9 @@ init.el に =(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")= と書けば使える�
 ** ddskk-bridge-menu
 - 種類: 関数 =(ddskk-bridge-menu 操作)=
 - メニューの操作をする。 =操作= は ="restart"= ・ ="open-settings"= ・ ="open-folder"= ・ ="open-log"= ・ ="merge"= ・
-  ="version"= のどれか。実際にはランチャーが行う（下の =--command= ）。
+  ="version"= のどれか。実際にはランチャーが行う（下の =--command= ）。ランチャーは頼まれたことを受け付けるとすぐに返事をして、
+  その後で操作をするので、この関数が返った時点では、操作はまだ終わっていないことがある。
+  =restart= では、今のキーへの答えを返してから Emacs を終わらせ、起動し直す。
 - =SKK-JISYO.bridge= の候補は、 =(ddskk-bridge-menu-confirm 操作 問い)= で、尋ねてから呼んでいる。
 
 * 個人辞書
@@ -334,7 +352,7 @@ init.el に次のように書くと、DDSKK の =skk-study= が使える。既�
 （確定した語の組がそのまま入る）。壊れて読めないときは =study.日付-時刻.broken= に移し、新しく始める。
 
 * そのほかの変数
-- =ddskk-bridge-jisyo-save-delay= （既定は =3= ）: 個人辞書を更新してから保存するまでの秒数。続けて更新したときは、まとめて
+- =ddskk-bridge-jisyo-save-delay= （既定は =3= ）: 個人辞書を最初に更新してから保存するまでの秒数。続けて更新したときは、まとめて
   1 回だけ保存する。長くすると、PC が突然止まったときに失う語が増える。ふつうは変えなくてよい。0.2 までの名前
   =ddskk-server-jisyo-save-delay= でも設定できる。
 - =ddskk-bridge-root=: インストール先のフォルダー（ =C:\Program Files\ddskk-bridge\= ）。読むだけで、変えない。
@@ -345,6 +363,10 @@ init.el に次のように書くと、DDSKK の =skk-study= が使える。既�
 * 通信の制限
 常駐 Emacs からの接続は、この PC の中（ =localhost= ・ =127.0.0.1= ・ =::1= ）に限っている。ほかの PC の辞書サーバー
 （skkserv）を =skk-server-host= や環境変数 =SKKSERVER= で指定すると、使えないことを知らせる。許可する設定はない。
+
+これは、DDSKK の説明どおりに設定しただけで外と通信してしまうのを防ぐもので、Lisp を閉じ込める仕組みではない。
+init.el は何でも書ける Lisp なので、制限をわざと外すことや、ほかのプログラムを起動して通信することまでは防げない。
+辞書の S式の候補とコマンドも同じなので、出所の分からない辞書や設定ファイルは使わないこと。
 
 この PC の中の辞書サーバーは使える:
 #+begin_src emacs-lisp
@@ -359,7 +381,7 @@ init.el に次のように書くと、DDSKK の =skk-study= が使える。既�
 |------+----------|
 | なし | 常駐する |
 | =--merge-jisyo ファイル= | 個人辞書に取り込む（上の「取り込む」） |
-| =--command 操作= | メニューの操作をする（ =ddskk-bridge-menu= と同じ操作。常駐しているランチャーに頼む） |
+| =--command 操作= | メニューの操作をする（ =ddskk-bridge-menu= と同じ操作。常駐しているランチャーに頼み、受け付けられたら終わる） |
 | =--foreground= | 最初のキーを待たずに、すぐ Emacs を起動する（開発・テスト用） |
 
 ** 環境変数

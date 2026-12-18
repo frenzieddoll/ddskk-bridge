@@ -32,11 +32,12 @@ AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続�
 *** メニューのコマンド
 タスクバーの入力モード表示の右クリックメニューで項目を選ぶと、DLL はパイプにつないで1行だけ送る。
 launcher はすぐに =done= を返し、その後でユーザー本人として仕事をする（ダイアログを待たせないため）。
+=done= は受け付けたことだけを表し、仕事が終わったこと・成功したことは表さない。
 メニューを開いたアプリは AppContainer の中かもしれず、Emacs の再起動もユーザーのファイルを開くこともできないので、
 仕事は launcher がする。DLL は送る前に AllowSetForegroundWindow で、launcher のダイアログが前面に出られるようにする。
 | 行 | launcher がすること |
 |----+---------------------|
-| =restart= | Emacs に =shutdown= を送り（保存待ちの個人辞書を保存して終わる）、終わりを待って起動し直す。10 秒で終わらなければ強制終了する |
+| =restart= | Emacs に（トークン付きの） =shutdown= を送り（保存待ちの個人辞書を保存して終わる）、終わりを待って起動し直す。10 秒で終わらなければ強制終了する（そのときは保存待ちの変更が失われうる） |
 | =open-settings= | ~/.ddskk-bridge/user/init.el を関連付けで開く。なければ同梱の設定例から作る（ =init= だけあればそれを開く） |
 | =open-folder= | ~/.ddskk-bridge/user をエクスプローラーで開く |
 | =open-log= | emacs.log（なければ emacs.log.old）を開く |
@@ -79,7 +80,8 @@ stats も token を要る。応答は ="stats":{"connections":N,"contexts":M,"se
 切替の後にサーバーへ何も残っていないことを確かめるのに使う。
 
 shutdown も token を要る（AppContainer のアプリが Emacs を止めることはできない。止めたいときは
-launcher に =restart= を頼む）。応答は ="ok":true= だけで、その約 0.2 秒後に Emacs が終わる。
+launcher に =restart= を頼む。パイプのメニューのコマンドは、決まった 6 つの行だけを受け付ける）。
+Emacs の中で処理中のキーがあれば、その答えを返した後で shutdown を処理する。応答は ="ok":true= だけで、その約 0.2 秒後に Emacs が終わる。
 
 config も token を要る（利用者のファイルのパスを含むため）。DDSKK がまだなら起動して個人設定を読む。応答は
 ="config":{"errors":["~/.ddskk-bridge/user/init.el:4: …"]}= 。問題がなければ errors は空。open の応答と同じ frontend と、IME を使わないアプリの正規表現 disabled_applications も入り、launcher が保存して Emacs が動いていないときに使う（パイプの要求 settings）。正規表現は ddskk-bridge-disabled-applications を Rust の regex の書き方に直したもの。読み込みの途中で
@@ -136,8 +138,8 @@ effects:
 - ={"type":"clear_preedit"}=
 - ={"type":"show_candidates","keys":["A","S"],"items":["寛治","莞爾"],"rest":1,"more":true}= 候補一覧（1ページ分）を出す、または差し替える。items[i] は keys[i] で選ぶ。items は表示用の文字で、skk-show-annotation に従って注釈が付く（ =巻;まき= ）。rest はこのページより後に見つかっている候補の数、more はさらに探せば増えうるか
 - ={"type":"hide_candidates"}= 候補一覧を閉じる（前の応答で出ていた一覧がなくなったとき）
-- ={"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3}= DDSKKの辞書登録（ミニバッファの代わり）を出す、または更新する。cursor は text の中の UTF-16 code unit。help があれば、欄の下に出す案内（改行を含む。数値変換のタイプの説明）。入れ子の登録では prompt が =[[辞書登録]]= になり、一番内側だけを出す。DDSKKの yes-or-no-p による確認（▼でXの辞書から削除）も同じ effect で、prompt は =Really purge "かんじ /漢字/ "? (yes or no)= のようになり、text は英字のまま入力する。ほかのミニバッファの入力（文字コード入力、 =ddskk-bridge-on-commit= のコマンドの質問など）も同じ effect で出す
-- ={"type":"hide_registration"}= 辞書登録を閉じる
+- ={"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3}= DDSKK がミニバッファで入力を求めている間の入力欄を出す、または更新する（名前は辞書登録から始まった名残で、互換のために変えない）。cursor は text の中の UTF-16 code unit。help があれば、欄の下に出す案内（改行を含む。数値変換のタイプの説明）。入れ子の登録では prompt が =[[辞書登録]]= になり、一番内側だけを出す。DDSKKの yes-or-no-p による確認（▼でXの辞書から削除）も同じ effect で、prompt は =Really purge "かんじ /漢字/ "? (yes or no)= のようになり、text は英字のまま入力する。ほかのミニバッファの入力（文字コード入力、 =ddskk-bridge-on-commit= のコマンドの質問など）も同じ effect で出す
+- ={"type":"hide_registration"}= その入力欄を閉じる
 
 commit は常に preedit より前に来る（1キーで確定と次の未確定が同時に起きる）。辞書登録、候補一覧の effect はその後に来る。
 
@@ -147,7 +149,9 @@ composing の間、フロントエンドは修飾キー単独以外のすべて�
 - ▼での移動、DDSKK の使わないキー（上下矢印、Ctrl+Z など）は何もしない（handled=true）。候補一覧でも同じ。
 - handled=false で effects に確定があれば、それを適用してからアプリにキーを渡す（いまのエンジンは変換中にこれを返さない）。
 
-辞書登録・確認の間、キーはすべて入力欄に入る（composing は true）。入力欄では left/right/home/end/delete（と C-b/C-f/C-a/C-e/C-d）で DDSKK のミニバッファと同じく移動・削除し（▽・▼ のままでもよい）、C-v でクリップボードの1行目を貼り付ける。DDSKK の使わないキーは飲み込む。確認では RET で答え（yes で肯定、no で否定、ほかの答えなら DDSKK と同じくもう一度聞く）、C-g は否定。RET は未確定を確定して登録を終え、入力中のものがなければ C-g で登録をやめる。preedit は登録に入る前のまま。focus 喪失・reset では登録も取消す。
+辞書登録・確認の間、キーはすべて入力欄に入る（composing は true）。入力欄では left/right/home/end/delete（と C-b/C-f/C-a/C-e/C-d）で DDSKK のミニバッファと同じく移動・削除し（▽・▼ のままでもよい）、C-v でクリップボードの1行目を貼り付ける。DDSKK の使わないキーは飲み込む。確認では RET で答える（yes で肯定、no で否定、ほかの答えなら DDSKK と同じくもう一度聞く）。辞書登録では RET は未確定を確定して登録を終え、入力中のものがなければ C-g で登録をやめる。preedit は登録に入る前のまま。
+C-g は「否定」を答えるのではなく、Emacs と同じく問いをやめる（quit）。その後どうなるかは尋ねたコマンドが決める（▼で X の削除なら削除しない、 =ddskk-bridge-on-commit= のコマンドならそこで終わる）。
+focus 喪失・reset・close・切断では、利用者の C-g とは別に、尋ねている途中のものもたたんで捨てる。
 
 候補一覧の間、未確定文字列は DDSKK と同じく =▼= だけになる。一覧の間に届いたキーはすべてエンジンが受け取る（選択キー・SPC・x・C-g 以外は何もしない）。focus 喪失・reset・切断でフロントエンドは一覧も閉じる。
 
