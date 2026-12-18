@@ -261,8 +261,10 @@ KEYS are typed between BEFORE and AFTER, from latin mode."
   (let ((file (make-temp-file "ddskk-kakutei-jisyo")))
     (unwind-protect
         (progn
-          (with-temp-file file
-            (insert ";; okuri-ari entries.\n;; okuri-nasi entries.\nかんじ /漢字/\n"))
+          ;; 英語版の Windows では、指定しないと文字コードを尋ねられて止まる。
+          (let ((coding-system-for-write 'utf-8))
+            (with-temp-file file
+              (insert ";; okuri-ari entries.\n;; okuri-nasi entries.\nかんじ /漢字/\n")))
           (ddskk-engine-test--with ((skk-kakutei-jisyo file))
             (setq skk-kakutei-jisyo-cache-buffer-alist nil)
             (pcase-dolist (`(,keys ,expected)
