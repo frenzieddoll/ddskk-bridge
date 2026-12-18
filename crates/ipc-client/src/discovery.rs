@@ -88,9 +88,65 @@ pub fn lossy_lines(reader: impl std::io::BufRead) -> impl Iterator<Item = String
     })
 }
 
+/// Arguments for the Emacs that runs the server, with the Lisp in
+/// `lisp_dir`. With `dump`, Emacs starts from that pdmp (made by
+/// `lisp/ddskk-bridge-dump.el`, which already holds the Lisp) and only does
+/// what each start needs.
+pub fn emacs_args(lisp_dir: &Path, dump: Option<&Path>) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = Vec::new();
+    if let Some(dump) = dump {
+        let mut option = std::ffi::OsString::from("--dump-file=");
+        option.push(dump);
+        args.push(option);
+    }
+    args.extend(["-Q", "--batch", "-L"].map(Into::into));
+    args.push(lisp_dir.into());
+    if dump.is_some() {
+        args.extend(["-f", "ddskk-bridge--start"].map(Into::into));
+    } else {
+        for file in ["ddskk-bridge-init.el", "ddskk-server.el"] {
+            args.push("-l".into());
+            args.push(lisp_dir.join(file).into());
+        }
+    }
+    args.extend(["-f", "ddskk-server-run-batch"].map(Into::into));
+    args
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emacs_args_with_and_without_a_dump() {
+        let lisp = Path::new("L");
+        let plain: Vec<String> = emacs_args(lisp, None)
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(plain[..4], ["-Q", "--batch", "-L", "L"]);
+        assert_eq!(plain[4], "-l");
+        assert!(plain[5].ends_with("ddskk-bridge-init.el"));
+        assert_eq!(plain[plain.len() - 2..], ["-f", "ddskk-server-run-batch"]);
+        let dumped: Vec<String> = emacs_args(lisp, Some(Path::new("D.pdmp")))
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            dumped,
+            [
+                "--dump-file=D.pdmp",
+                "-Q",
+                "--batch",
+                "-L",
+                "L",
+                "-f",
+                "ddskk-bridge--start",
+                "-f",
+                "ddskk-server-run-batch"
+            ]
+        );
+    }
 
     #[test]
     fn lossy_lines_survive_other_encodings() {

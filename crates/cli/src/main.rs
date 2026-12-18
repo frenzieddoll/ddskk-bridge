@@ -1,7 +1,7 @@
 //! `ddskk-cli`: drive the real DDSKK in an Emacs server from the terminal.
 //!
 //! ```text
-//! ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--verbose] [--check-routing] [KEYS...]
+//! ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--dump-file PDMP] [--verbose] [--check-routing] [KEYS...]
 //! ddskk-cli --server 127.0.0.1:PORT [KEYS...]   # token from DDSKK_BRIDGE_TOKEN
 //! ddskk-cli --bench ROUNDS [KEYS...]           # latency of keys sent to DDSKK
 //! ```
@@ -38,6 +38,8 @@ const CONTEXT: &str = "cli";
 struct Options {
     emacs: String,
     lisp_dir: PathBuf,
+    /// Start Emacs from this pdmp (lisp/ddskk-bridge-dump.el).
+    dump: Option<PathBuf>,
     server: Option<SocketAddr>,
     verbose: bool,
     check_routing: bool,
@@ -57,6 +59,7 @@ fn parse_options() -> Result<Options, String> {
     let mut options = Options {
         emacs: "emacs".into(),
         lisp_dir: PathBuf::from("lisp"),
+        dump: None,
         server: None,
         verbose: false,
         check_routing: false,
@@ -69,6 +72,7 @@ fn parse_options() -> Result<Options, String> {
         match arg.as_str() {
             "--emacs" => options.emacs = value("--emacs")?,
             "--lisp-dir" => options.lisp_dir = PathBuf::from(value("--lisp-dir")?),
+            "--dump-file" => options.dump = Some(PathBuf::from(value("--dump-file")?)),
             "--server" => {
                 let addr = value("--server")?;
                 options.server = Some(addr.parse().map_err(|e| format!("--server {addr}: {e}"))?);
@@ -163,14 +167,15 @@ struct EmacsServer {
 }
 
 impl EmacsServer {
-    fn spawn(emacs: &str, lisp_dir: &Path, token: &str, verbose: bool) -> Result<Self, String> {
-        let lisp = |name: &str| lisp_dir.join(name).to_string_lossy().into_owned();
+    fn spawn(
+        emacs: &str,
+        lisp_dir: &Path,
+        dump: Option<&Path>,
+        token: &str,
+        verbose: bool,
+    ) -> Result<Self, String> {
         let mut child = Command::new(emacs)
-            .args(["-Q", "--batch", "-L"])
-            .arg(lisp_dir)
-            .args(["-l", &lisp("ddskk-bridge-init.el")])
-            .args(["-l", &lisp("ddskk-server.el")])
-            .args(["-f", "ddskk-server-run-batch"])
+            .args(discovery::emacs_args(lisp_dir, dump))
             .env("DDSKK_BRIDGE_TOKEN", token)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -442,8 +447,13 @@ fn run(options: Options) -> Result<(), String> {
         None => {
             let token = random_token()?;
             let started = Instant::now();
-            let server =
-                EmacsServer::spawn(&options.emacs, &options.lisp_dir, &token, options.verbose)?;
+            let server = EmacsServer::spawn(
+                &options.emacs,
+                &options.lisp_dir,
+                options.dump.as_deref(),
+                &token,
+                options.verbose,
+            )?;
             let addr = SocketAddr::from(([127, 0, 0, 1], server.port));
             eprintln!(
                 "Emacs server on {addr} (started in {:.1} s)",
@@ -570,7 +580,7 @@ fn main() -> ExitCode {
                 eprintln!("ddskk-cli: {message}");
             }
             eprintln!(
-                "usage: ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--verbose] [--check-routing] [KEYS...]\n       \
+                "usage: ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--dump-file PDMP] [--verbose] [--check-routing] [KEYS...]\n       \
                  ddskk-cli --server 127.0.0.1:PORT [KEYS...]  (token in DDSKK_BRIDGE_TOKEN)\n       \
                  ddskk-cli --bench ROUNDS [KEYS...]"
             );

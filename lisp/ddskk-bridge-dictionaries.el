@@ -108,5 +108,74 @@ before it."
       (setq skk-extra-jisyo-file-list
             (append skk-extra-jisyo-file-list (list dictionary)))))))
 
+;;;; pdmp に入れた辞書
+
+;; インストーラーは、入っている辞書をすべて読み込んだ Emacs を pdmp にする
+;; （ddskk-bridge-dump.el）。DDSKK は辞書をバッファの名前（ファイル名）で
+;; 探すので、個人設定で使うことにした辞書は読み込み済みのものが使われる。
+
+(defvar skk-large-jisyo)
+(defvar skk-cdb-large-jisyo)
+(declare-function skk-get-jisyo-buffer "skk" (file &optional nomsg))
+
+(defvar ddskk-bridge-dictionaries--preloaded nil
+  "Dictionaries read before the pdmp was made: (BUFFER FILE . CODING)s.")
+
+(defun ddskk-bridge-dictionaries-preload ()
+  "Read every installed dictionary into its DDSKK buffer, for the pdmp."
+  (let ((dir (expand-file-name "dict" ddskk-bridge-root))
+        (skk-extra-jisyo-file-list nil)
+        (skk-itaiji-jisyo nil)
+        (skk-search-prog-list nil)
+        ;; 基本の辞書は、開発・テストでは dict の外にある。
+        (dictionaries (and (consp skk-large-jisyo)
+                           (file-readable-p (car skk-large-jisyo))
+                           (list skk-large-jisyo))))
+    (dolist (file (and (file-directory-p dir)
+                       (directory-files dir t "\\`SKK-JISYO\\.")))
+      (unless (assoc file dictionaries)
+        (let ((coding (ddskk-bridge-dictionaries--coding file)))
+          (when coding
+            (push (cons file coding) dictionaries)))))
+    (dolist (dictionary (nreverse dictionaries))
+      (let ((buffer (skk-get-jisyo-buffer dictionary 'nomsg)))
+        (push (cons buffer dictionary) ddskk-bridge-dictionaries--preloaded)))))
+
+(defun ddskk-bridge-dictionaries--in-use ()
+  "Return the dictionaries the settings use, as (FILE . CODING-OR-NIL)s."
+  (let (found)
+    (named-let walk ((form (list skk-large-jisyo skk-cdb-large-jisyo skk-itaiji-jisyo
+                                 skk-extra-jisyo-file-list skk-search-prog-list)))
+      (cond
+       ((and (consp form) (stringp (car form)) (symbolp (cdr form)))
+        (push (cons (expand-file-name (car form)) (cdr form)) found))
+       ((stringp form)
+        (when (file-regular-p form)
+          (push (cons (expand-file-name form) nil) found)))
+       ((consp form)
+        (walk (car form))
+        (walk (cdr form)))))
+    found))
+
+(defun ddskk-bridge-dictionaries-drop-unused ()
+  "Kill the buffers of preloaded dictionaries the personal settings do not use.
+Also those whose name another dictionary in use has: DDSKK would take
+that buffer for it.  Called once the personal settings are read."
+  (when ddskk-bridge-dictionaries--preloaded
+    (let ((in-use (ddskk-bridge-dictionaries--in-use)))
+      (pcase-dolist (`(,buffer ,file . ,coding) ddskk-bridge-dictionaries--preloaded)
+        (let ((same-name (seq-filter (lambda (used)
+                                       (equal (file-name-nondirectory (car used))
+                                              (file-name-nondirectory file)))
+                                     in-use)))
+          (unless (and same-name
+                       (seq-every-p (lambda (used)
+                                      (and (equal (car used) (expand-file-name file))
+                                           (memq (cdr used) (list nil coding))))
+                                    same-name))
+            (when (buffer-live-p buffer)
+              (kill-buffer buffer))))))
+    (setq ddskk-bridge-dictionaries--preloaded nil)))
+
 (provide 'ddskk-bridge-dictionaries)
 ;;; ddskk-bridge-dictionaries.el ends here

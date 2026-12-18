@@ -1,9 +1,12 @@
 #!/bin/sh
 # Rust CLI → Emacs サーバー → DDSKK の結合テスト。
-# 使い方: tests/run-cli-test.sh DDSKK_CHECKOUT_DIR
+# 使い方: tests/run-cli-test.sh DDSKK_CHECKOUT_DIR [--dump]
 # cargo build したあと、テスト用 HOME で ddskk-cli を実行して結果を確かめる。
+# --dump では、インストーラーと同じく pdmp を作り（lisp/ddskk-bridge-dump.el）、
+# Emacs をそこから起動する。pdmp は別の HOME で作り、利用者ごとのパスが
+# 起動のときに決め直されることも確かめる。
 set -eu
-[ $# -eq 1 ] || { echo "usage: $0 DDSKK_CHECKOUT_DIR" >&2; exit 2; }
+[ $# -ge 1 ] && [ $# -le 2 ] || { echo "usage: $0 DDSKK_CHECKOUT_DIR [--dump]" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 # HOME を変える前にビルドする（cargo / rustup は HOME 配下を使う）。
@@ -12,11 +15,26 @@ cli=$(cargo metadata -q --format-version 1 --no-deps |
       sed 's/.*"target_directory":"\([^"]*\)".*/\1/')/debug/ddskk-cli
 . "$root/tests/test-home.sh"
 setup_test_home "$root" "$1"
+dump_args=
+if [ "${2:-}" = --dump ]; then
+  dump_home=$home/dump-home
+  mkdir -p "$dump_home/.ddskk-bridge"
+  ln -s "$home/.ddskk-bridge/ddskk" "$dump_home/.ddskk-bridge/ddskk"
+  cp "$home/.ddskk-bridge/SKK-JISYO.L" "$dump_home/.ddskk-bridge/"
+  HOME=$dump_home emacs -Q --batch -L "$root/lisp" -l ddskk-bridge-dump \
+    -f ddskk-bridge-dump "$home/test.pdmp" >"$home/dump.log" 2>&1 ||
+    { cat "$home/dump.log"; exit 1; }
+  # 個人のものは pdmp を作った HOME に作らない。
+  [ ! -e "$dump_home/.ddskk-bridge/user" ] ||
+    { echo "FAIL  the dump made $dump_home/.ddskk-bridge/user"; exit 1; }
+  dump_args="--dump-file $home/test.pdmp"
+fi
 
 failures=0
 check() {
   keys=$1 expected=$2
-  out=$(HOME=$home "$cli" --lisp-dir "$root/lisp" "$keys" 2>/dev/null | tail -n 1)
+  # shellcheck disable=SC2086
+  out=$(HOME=$home "$cli" --lisp-dir "$root/lisp" $dump_args "$keys" 2>/dev/null | tail -n 1)
   if [ "$out" = "$expected" ]; then
     echo "ok    $keys"
   else
@@ -36,7 +54,8 @@ check_cases() {
 check_cases e2e-cases.txt
 # routing（Rust の予測）とエンジンの判断が全キーで一致すること。
 check_routing() {
-  if HOME=$home "$cli" --lisp-dir "$root/lisp" --check-routing "$1" >"$home/out" 2>&1; then
+  # shellcheck disable=SC2086
+  if HOME=$home "$cli" --lisp-dir "$root/lisp" $dump_args --check-routing "$1" >"$home/out" 2>&1; then
     echo "ok    routing: $1"
   else
     echo "FAIL  routing: $1"; grep -E "MISMATCH|ddskk-cli:" "$home/out" | sed 's/^/  /'
