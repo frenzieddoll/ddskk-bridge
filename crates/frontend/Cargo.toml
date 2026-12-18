@@ -1,0 +1,12 @@
+[package]
+name = "ddskk-bridge-frontend"
+description = "OS-independent frontend of ddskk-bridge: runs the key routing against the Emacs server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ddskk-bridge-protocol.workspace = true
+ddskk-bridge-routing.workspace = true
+ddskk-bridge-ipc-client.workspace = true

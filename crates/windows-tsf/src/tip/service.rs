@@ -34,7 +34,7 @@ use super::langbar::{ModeButton, as_item};
 use super::panel;
 use super::trace;
 use super::{ApartmentBound, DllRef, guard};
-use crate::frontend::{DocOp, Frontend};
+use ddskk_bridge_frontend::{DocOp, Frontend};
 
 #[implement(
     ITfTextInputProcessorEx,

@@ -28,6 +28,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ddskk-bridge-frontend"
+version = "0.2.1"
+dependencies = [
+ "ddskk-bridge-ipc-client",
+ "ddskk-bridge-protocol",
+ "ddskk-bridge-routing",
+]
+
+[[package]]
 name = "ddskk-bridge-ipc-client"
 version = "0.2.1"
 dependencies = [
@@ -70,6 +79,7 @@ dependencies = [
 name = "ddskk-bridge-tsf"
 version = "0.2.1"
 dependencies = [
+ "ddskk-bridge-frontend",
  "ddskk-bridge-ipc-client",
  "ddskk-bridge-protocol",
  "ddskk-bridge-routing",
