@@ -1,5 +1,6 @@
 # Cases only the TSF test can run (tests\run-tsf-test.ps1, after
-# e2e-cases.txt). <kill-emacs> kills the Emacs server between keys.
+# e2e-cases.txt). <kill-emacs> kills the Emacs server between keys;
+# <restart-emacs> restarts it (below).
 # When Emacs stops, the key that finds it gone is lost (whether Emacs
 # handled it is unknown) and the composition is cancelled; ASCII input
 # goes on without Emacs; the next C-j starts Emacs again.
@@ -7,3 +8,11 @@ C-j a C-l <kill-emacs> xyz	document: "あxyz"  preedit: ""
 C-j a <kill-emacs> b	document: "あ"  preedit: ""
 C-j Kani <kill-emacs> SPC	document: ""  preedit: ""
 C-j a <kill-emacs> b C-j KiNInaru	document: "あ気になる"  preedit: ""
+# <restart-emacs> has the launcher restart Emacs (the menu, /@restart).
+# The IME is still linked to the old Emacs, so the first key after it is
+# lost the same way (a known limit, README); the next key starts anew in
+# ASCII. Once the launcher can tell the IME that the key did not reach
+# Emacs, the first case should give "ああ".
+C-j a <restart-emacs> C-j a	document: "あa"  preedit: ""
+C-j a <restart-emacs> C-j C-j a	document: "ああ"  preedit: ""
+C-j Kani <restart-emacs> SPC	document: ""  preedit: ""

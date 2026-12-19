@@ -853,6 +853,42 @@ mod tests {
         assert!(f.link.is_none());
     }
 
+    /// After Emacs restarts (the menu, `/@restart`), the link still goes
+    /// to the old one: the first key fails and is dropped, as when Emacs
+    /// dies (it might have run), and the next key reaches a new Emacs.
+    /// A known limit (README); when the launcher can say that the key did
+    /// not reach Emacs, the first C-j should work.
+    #[test]
+    fn the_first_key_after_a_restart_is_lost() {
+        let (mut f, log) = frontend(
+            true,
+            false,
+            vec![reply(InputMode::Hiragana, true, false, vec![])],
+        );
+        let cj = KeyEvent::ctrl('j');
+        f.key(cj.clone());
+        f.key(up(cj.clone()));
+        assert_eq!(f.mode(), Some(InputMode::Hiragana));
+        ops(&log);
+        // Emacs restarts: the old link fails; the new Emacs is in ASCII.
+        f.link
+            .as_mut()
+            .unwrap()
+            .script
+            .push_back(Err("restarted".into()));
+        f.connector.script = vec![Ok(reply(InputMode::Hiragana, true, false, vec![]))];
+        let outcome = f.key(cj.clone());
+        assert!(outcome.taken);
+        assert!(outcome.ops.is_empty());
+        assert_eq!(ops(&log), ["key"]);
+        assert_eq!(f.mode(), None);
+        // The second C-j connects and turns Japanese input on.
+        f.key(up(cj.clone()));
+        assert!(f.key(cj).taken);
+        assert_eq!(ops(&log), ["connect+start", "open", "focus", "key"]);
+        assert_eq!(f.mode(), Some(InputMode::Hiragana));
+    }
+
     #[test]
     fn focus_change_cancels_the_composition() {
         let script = vec![

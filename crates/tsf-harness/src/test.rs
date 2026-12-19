@@ -50,14 +50,21 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
         steps.push(Step::Pause(SETTLE));
         steps.push(Step::Clear);
         steps.push(Step::Snapshot(2 * i));
-        // `<kill-emacs>` stops the server between keys.
-        for (n, keys) in case.keys.split("<kill-emacs>").enumerate() {
+        // `<kill-emacs>` stops the server between keys; `<restart-emacs>`
+        // has the launcher restart it.
+        for (n, part) in case.keys.split("<kill-emacs>").enumerate() {
             if n > 0 {
                 steps.push(Step::Pause(SETTLE));
                 steps.push(Step::KillEmacs);
             }
-            for stroke in host::parse_keys(keys)? {
-                steps.push(Step::Key(stroke, gap));
+            for (m, keys) in part.split("<restart-emacs>").enumerate() {
+                if m > 0 {
+                    steps.push(Step::Pause(SETTLE));
+                    steps.push(Step::RestartEmacs);
+                }
+                for stroke in host::parse_keys(keys)? {
+                    steps.push(Step::Key(stroke, gap));
+                }
             }
         }
         steps.push(Step::Pause(SETTLE));

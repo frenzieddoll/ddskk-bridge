@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use ddskk_bridge_ipc_client::discovery;
+use ddskk_bridge_ipc_client::{discovery, pipe};
 use ddskk_bridge_protocol::{Effect, ServerStats};
 use windows::Win32::Foundation::{CloseHandle, HMODULE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{DEFAULT_GUI_FONT, GetStockObject};
@@ -310,6 +310,9 @@ pub enum Step {
     /// Kill the Emacs server named by the discovery file (tests of a
     /// server that stopped).
     KillEmacs,
+    /// Have the launcher restart Emacs, as the menu and `/@restart` do,
+    /// and wait for the new one.
+    RestartEmacs,
     /// Make DDSKK Bridge (`true`) or another Japanese input method the user
     /// has the input method of this process.
     Profile(bool),
@@ -837,6 +840,40 @@ fn kill_emacs() {
     }
 }
 
+/// Have the launcher restart Emacs (the menu's command) and wait until
+/// the new Emacs listens. As for `kill_emacs`, wait first for an Emacs a
+/// key just before may be starting.
+fn restart_emacs() {
+    let read = || discovery::default_path().and_then(|path| discovery::ServerInfo::read(&path));
+    let start = std::time::Instant::now();
+    let mut old = read();
+    while old.is_none() && start.elapsed() < KILL_WAIT_FOR_START {
+        std::thread::sleep(Duration::from_millis(50));
+        old = read();
+    }
+    let Some(old) = old else {
+        eprintln!("ddskk-bridge-tsf-harness: <restart-emacs>: no discovery file");
+        return;
+    };
+    if start.elapsed() > Duration::from_millis(50) {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let sent = pipe::default_name()
+        .and_then(|name| pipe::command(&name, pipe::RESTART, Duration::from_secs(5)));
+    if let Err(e) = sent {
+        eprintln!("ddskk-bridge-tsf-harness: <restart-emacs>: {e}");
+        return;
+    }
+    let start = std::time::Instant::now();
+    while start.elapsed() < KILL_WAIT_FOR_START {
+        if read().is_some_and(|info| info.pid != old.pid) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    eprintln!("ddskk-bridge-tsf-harness: <restart-emacs>: no new Emacs");
+}
+
 /// `class "title" (pid N)` of a window, for messages.
 fn describe_window(hwnd: HWND) -> String {
     let mut class = [0u16; 256];
@@ -1000,6 +1037,12 @@ pub fn run_with(tip: Tip, control: Control, steps: Vec<Step>) -> Result<Run, Str
                         wait_handled(path, last_key);
                     }
                     kill_emacs()
+                }
+                Step::RestartEmacs => {
+                    if let Some(path) = &driver_trace {
+                        wait_handled(path, last_key);
+                    }
+                    restart_emacs()
                 }
                 Step::Profile(ddskk) => post(WM_APP_PROFILE, usize::from(ddskk)),
                 Step::FreeLibraries(id) => post(WM_APP_FREE, id),
