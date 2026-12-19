@@ -9,6 +9,7 @@
 ;;   がんたん SPC    → 元日まであと17日
 ;;   Q1234zeikomi SPC → 1,234円（税込 1,357円）
 ;;   /=1+2*3 SPC     → 7（読みを calc で計算する。/=2^100、/=sqrt(2) も）
+;;   /@name SPC RET  → 名前を尋ね、「こんにちは、太郎」とメッセージに出す（確定したときに動くコマンド）
 ;; 関数名に / は使えない（SKK の辞書では / が候補の区切り）。
 
 
@@ -90,6 +91,12 @@
     (let ((r (calc-eval (substring skk-henkan-key 1))))
       (and (stringp r) (list r)))))
 (add-to-list 'skk-search-prog-list '(my-skk-search-calc))
+
+;; 確定したときに動くコマンド（SKK-JISYO.demo の @name）。名前を尋ねて挨拶する。
+(defun my-ime-hello ()
+  "名前を尋ね、挨拶をメッセージに出す。"
+  (let ((name (read-string "名前: ")))
+    (message "こんにちは、%s" name)))
 
 ;; デモの辞書は共通辞書より先に引く（ひので SPC ですぐ日の出の時刻を出す）。
 (add-to-list 'skk-search-prog-list
