@@ -1,6 +1,6 @@
 ﻿; DDSKK Bridge のデモの打鍵（AutoHotkey v1.1）
 ;
-; 録画中に F6〜F9 を押すと、メモ帳などにデモのキーを一定の速さで打つ。
+; 録画中に F6〜F11 を押すと、メモ帳などにデモのキーを一定の速さで打つ。
 ; F7〜F9 は examples/demo-init.el と examples/SKK-JISYO.demo を入れてから使う。
 ; F6 は基本の辞書（SKK-JISYO.L）だけで動く。
 ; F10 はインストーラーで「bridge: IME のコマンド」を選び、init.el に
@@ -150,6 +150,10 @@ F10::
     Command("/@restart")
     ; 再起動を待ってから、すぐ変換できることを見せる。
     Sleep, 2000
+    ; 再起動の直後は最初のキーが届かないことがあるので、C-j を 2 回送る
+    ; （届いていれば、2 回目は何も起きない）。
+    Send, ^j
+    Sleep, 300
     Send, ^j
     Sleep, 600
     Convert("Saikidou", true)
