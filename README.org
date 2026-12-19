@@ -13,6 +13,22 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 開発計画と経緯は [[file:ddskk-windows-ime-plan.org][ddskk-windows-ime-plan.org]]、Emacs との通信仕様は
 [[file:protocol/specification.org][protocol/specification.org]] にある。
 
+* デモ
+メモ帳で DDSKK Bridge を使っているところ。打鍵は [[file:examples/demo-keys.ahk][examples/demo-keys.ahk]] で再現できる。
+
+DDSKK の普段の入力（漢字変換・送り仮名・カタカナ・英数）:
+
+[[file:examples/日本語入力DDSKK通常機能.gif]]
+
+辞書の候補に書いた Emacs Lisp を変換で呼ぶ（暦・計算・数値）。設定は [[file:examples/demo-init.el][examples/demo-init.el]] と
+[[file:examples/SKK-JISYO.demo][examples/SKK-JISYO.demo]]:
+
+[[file:examples/プログラム変換.gif]]
+
+コマンドの辞書: =/@version= で版を出し、 =/@restart= で Emacs を再起動する。 =/@name= は init.el に書いた自分のコマンド:
+
+[[file:examples/プログラム変換_コマンド.gif]]
+
 * 現在の到達点（2026-12-18）
 *版 0.3.1* （変更点は [[file:release-notes/v0.3.1.md][release-notes/v0.3.1.md]]）。setup.exe は [[https://github.com/frenzieddoll/ddskk-bridge/releases][GitHub の Releases]] にある。
 
