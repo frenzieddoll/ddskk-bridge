@@ -2,6 +2,7 @@
 ;; okuri-ari entries.
 ;; okuri-nasi entries.
 #ぜいこみ /(my-zeikomi)/
+@name /(ddskk-bridge-on-commit "[名前を聞いて挨拶]" #'my-ime-hello)/
 がんたん /(my-days-until-newyear)/
 きゅうれき /(my-kyureki)/
 ひので /(my-sunrise)/
