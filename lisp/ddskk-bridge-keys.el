@@ -14,7 +14,9 @@
 ;; 未確定がないとき、IME はここにあるキー（と日本語での印字可能文字）だけを
 ;; 受け取り、ほかはアプリに渡す。DDSKK の keymap から決めないのは、
 ;; `skk-j-mode-map' には C-x や TAB もあり、アプリから奪ってしまうため。
-;; 変換中はすべてのキーを受け取るので、DDSKK の keymap や変数もそのまま効く。
+;; 変換中は、`ddskk-bridge-henkan-map' と DDSKK の keymap（Emacs 全体の
+;; keymap 以外）にあるキーを DDSKK が処理し、ほかのキーは何もしない。
+;; DDSKK の keymap や変数もそのまま効く。
 ;;
 ;; 割り当てと、IME に知らせる「受け取るキー」の一覧は、同じ keymap から作る
 ;; （`ddskk-bridge-keys-finish'）。
@@ -36,8 +38,10 @@ Besides these it always takes the printable characters and SPC.")
 
 (defvar ddskk-bridge-henkan-map (make-sparse-keymap)
   "Keys with a meaning of their own while something is being composed.
-The IME takes every key then, so DDSKK's keymaps and variables work too;
-this map comes before them.")
+DDSKK then gets the keys of this map and of DDSKK's own keymaps (any
+keymap but the global one); the other keys do nothing.  This map comes
+before DDSKK's.  Bind a key to `ddskk-bridge-pass-to-ddskk' to give it
+to DDSKK as Emacs would, global keymap included.")
 
 (defun ddskk-bridge-keys-reset ()
   "Give the three keymaps their default contents."
@@ -48,7 +52,13 @@ this map comes before them.")
                     ("C-j" . ddskk-bridge-hiragana-set))
                    (,ddskk-bridge-henkan-map
                     ;; AutoHotkey で C-g を ESC にしていても使えるように。
-                    ("<escape>" . keyboard-quit))))
+                    ("<escape>" . keyboard-quit)
+                    ;; DDSKK が Emacs 全体の keymap のまま扱うキー（newline・
+                    ;; keyboard-quit への advice、`skk-kakutei-key' を変えたときの
+                    ;; C-j）。
+                    ("RET" . ddskk-bridge-pass-to-ddskk)
+                    ("C-g" . ddskk-bridge-pass-to-ddskk)
+                    ("C-j" . ddskk-bridge-pass-to-ddskk))))
     (setcdr map nil)
     (pcase-dolist (`(,key . ,command) keys)
       (keymap-set map key command))))
@@ -74,6 +84,21 @@ STATE is `latin', `japanese', `henkan', or nil for none."
   (setq ddskk-bridge--latin-keys (eq state 'latin)
         ddskk-bridge--j-keys (eq state 'japanese)
         ddskk-bridge--henkan-keys (eq state 'henkan)))
+
+(defun ddskk-bridge-pass-to-ddskk ()
+  "Run what the key does without the IME's keymaps.
+In `ddskk-bridge-henkan-map', this gives the key to DDSKK while
+composing even when only the global keymap has it."
+  (interactive)
+  (let* ((keys (this-command-keys-vector))
+         (command (let ((ddskk-bridge--latin-keys nil)
+                        (ddskk-bridge--j-keys nil)
+                        (ddskk-bridge--henkan-keys nil))
+                    (key-binding keys t))))
+    (when (and (commandp command) (not (eq command this-command)))
+      (setq this-command command
+            real-this-command command)
+      (call-interactively command nil keys))))
 
 (defun ddskk-bridge-keys-command (map event)
   "Return the command EVENT has in MAP, or nil."

@@ -42,12 +42,6 @@
   "Current input mode shared by all contexts.
 One of `latin', `hiragana', `katakana', `jisx0208-latin' or `abbrev'.")
 
-(defvar ddskk-engine-composing-commands
-  '(newline newline-and-indent keyboard-quit self-insert-command
-            delete-backward-char backward-delete-char-untabify)
-  "Non-DDSKK commands that DDSKK handles while composing.
-DDSKK advises or remaps these to commit or cancel the conversion.")
-
 (defvar ddskk-engine--sessions (make-hash-table :test #'equal)
   "Context id -> session buffer.")
 
@@ -302,11 +296,6 @@ Other keys (Ctrl keys DDSKK does not use...) do nothing."
            (ddskk-engine--motion event)
            (and (characterp event) (<= 32 event 126)))))
 
-(defun ddskk-engine--skk-command-p (command)
-  "Return non-nil if COMMAND belongs to DDSKK or the IME settings."
-  (and (symbolp command)
-       (string-match-p "\\`\\(?:skk-\\|ddskk-\\)" (symbol-name command))))
-
 (defun ddskk-engine--local-command-p (event)
   "Return non-nil if EVENT has a command outside the global keymap.
 That is a command of DDSKK's or the IME's keymaps, or one the user put
@@ -323,19 +312,16 @@ Also select the IME's keymap for that state, for running EVENT."
   (let* ((idle (ddskk-engine--idle-p))
          (latin (eq (ddskk-engine--current-mode) 'latin)))
     (ddskk-bridge-keys-select (cond ((not idle) 'henkan) (latin 'latin) (t 'japanese)))
-    (let ((command (key-binding (vector event) t)))
-      (cond
-       ((not idle)
-        (or (ddskk-engine--skk-command-p command)
-            (memq command ddskk-engine-composing-commands)
-            (ddskk-engine--local-command-p event)))
-       (latin (ddskk-bridge-keys-command ddskk-bridge-latin-mode-map event))
-       ;; 未確定がなければ、印字可能文字と、IME の keymap のキーだけ。DEL・TAB も
-       ;; DDSKK のコマンドに束縛されているが、アプリに渡す（crates/routing と
-       ;; 同じ規則）。
-       (t (or (ddskk-bridge-keys-command ddskk-bridge-j-mode-map event)
-              (and (characterp event) (<= 32 event 126)
-                   (ddskk-engine--skk-command-p command))))))))
+    (cond
+     ;; 変換中は keymap だけで決める（`ddskk-bridge-henkan-map' の説明）。
+     ((not idle) (ddskk-engine--local-command-p event))
+     (latin (ddskk-bridge-keys-command ddskk-bridge-latin-mode-map event))
+     ;; 未確定がなければ、印字可能文字と、IME の keymap のキーだけ。DEL・TAB も
+     ;; DDSKK のコマンドに束縛されているが、アプリに渡す（crates/routing と
+     ;; 同じ規則）。
+     (t (or (ddskk-bridge-keys-command ddskk-bridge-j-mode-map event)
+            (and (characterp event) (<= 32 event 126)
+                 (ddskk-engine--local-command-p event)))))))
 
 (defun ddskk-engine--backtab-event ()
   "Return the event DDSKK's keymap has for Shift+Tab.
