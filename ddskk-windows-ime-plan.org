@@ -905,6 +905,9 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - 候補一覧: DDSKK に渡すのは C-g、Enter、文字、DDSKK の keymap にある文字のキー（DEL、C-_ など）だけ。読み替えたキーは取消のほか何もしない。C-] は何もしなくなった。
 - 登録の欄: 読み替えたキーは Emacs のとおり（単語単位の操作も）。Ctrl+V（C-y）はクリップボードから。元に戻す（Ctrl+Z）は表にないので何もしない（C-/ も前から何もしない）。
 - テスト: ERT 162、CLI 184（e2e-cases.txt に ↑、Ctrl+M、Ctrl+Z、C-b のケース）。調査をやり直し（target/key-survey/survey-key-rules.tsv）、規則と食い違う所はなかった。
+- 実機の手動テストで見つけた（2026-12-20）: 登録の欄の Ctrl+BS（M-DEL）の kill が Windows のクリップボードに書かれ、クリップボードが空になった
+  （Emacs は遅延レンダリングで書くが、--batch の常駐 Emacs には中身を渡すウィンドウがない。読むアプリは待たされ、Emacs 自身も自分のデータとして読まない）。
+  そのため Ctrl+V も貼り付けられなかった。常駐 Emacs ではクリップボードに書かない（ =interprogram-cut-function= などを nil）。kill ring は Emacs の中だけ。
 - 残り: 実機の TSF テストとベンチ。キーマップへの割り当て方の独立した文書（規則が決まった後。この節の冒頭）。
 
 * 受け入れテスト

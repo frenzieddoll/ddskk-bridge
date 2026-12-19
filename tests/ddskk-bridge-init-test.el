@@ -73,6 +73,19 @@
 ;; 先に走る他のテストで書き換えられる前の値を、読み込み時に記録する。
 (defconst ddskk-bridge-init-test--server-host skk-server-host)
 
+(ert-deftest ddskk-bridge-init-no-clipboard-writes ()
+  ;; kill は Windows のクリップボードに書かない（画面のない Emacs では空にしてしまう）。
+  (should-not select-enable-clipboard)
+  (should-not interprogram-cut-function)
+  (should-not interprogram-paste-function)
+  (let ((ddskk-engine-clipboard-function (lambda () "貼る"))
+        (c (ddskk-engine-test--fresh-context)))
+    (ddskk-engine-test--run "C-j Hoge SPC SPC C-l abc SPC def" c)
+    (let ((kill-ring nil))
+      (should (equal (nth 1 (ddskk-engine-test--registration
+                             (cadr (ddskk-engine-test--run "C-<backspace> C-v" c))))
+                     "abc 貼る")))))
+
 (ert-deftest ddskk-bridge-init-no-dictionary-server ()
   ;; 候補を使い切っても skkserv に接続しない（Windows では約 4 秒止まる）。
   (should-not ddskk-bridge-init-test--server-host)

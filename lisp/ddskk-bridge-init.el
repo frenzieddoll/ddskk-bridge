@@ -74,6 +74,17 @@
 ;; 設定した場合は、DDSKK がそちらを使う。
 (setq skk-server-host nil)
 
+;; 常駐 Emacs は Windows のクリップボードに書かない。kill（登録の欄の
+;; Ctrl+BS → M-DEL など）は Emacs の中の kill ring にだけ入れる。Windows 版の
+;; Emacs はクリップボードへの書き込みを遅延レンダリングにし、中身はほかのアプリ
+;; が読むときにウィンドウで渡すが、--batch の Emacs にはそのウィンドウがない。
+;; クリップボードは空になり、読もうとしたアプリは待たされ、Emacs 自身も自分の
+;; データとして読まなくなる（Ctrl+V で貼り付けられない）。
+(setq select-enable-clipboard nil
+      select-enable-primary nil
+      interprogram-cut-function nil
+      interprogram-paste-function nil)
+
 ;;;; DDSKK の読み込み
 
 ;; ネイティブコンパイル版の Emacs は、.elc を読み込むとその .eln を裏で作り
