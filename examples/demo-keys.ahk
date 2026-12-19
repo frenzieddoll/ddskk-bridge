@@ -153,9 +153,9 @@ F10::
     ; 再起動の直後は最初のキーが届かないことがあるので、C-j を 2 回送る
     ; （届いていれば、2 回目は何も起きない）。
     Send, ^j
-    Sleep, 300
+;    Sleep, 300
     Send, ^j
-    Sleep, 600
+    Sleep, 300
     Convert("Saikidou", true)
     Finish()
 return
