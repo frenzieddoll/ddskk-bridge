@@ -9,9 +9,16 @@ C-j KiNInaru	document: "気になる"  preedit: ""
 C-j Kanji SPC	document: ""  preedit: "▼漢字"
 C-j kalla C-l ok RET	document: "かっあok\n"  preedit: ""
 C-j Kanji C-l abc	document: "かんじabc"  preedit: ""
-# ▽の読みの中は矢印・Delete で編集できる（外へは出ない）。▼での移動は何もしない。ESC は C-g。
+# ▽の読みの中は矢印・Delete で編集できる（外へは出ない）。▼での ←→ は何もしない。
+# ▼の ↑↓ は確定してアプリへ。ESC は C-g。
 C-j Kanji <left> <left> <delete>	document: ""  preedit: "▽かじ"
-C-j Kanji SPC <left> <up>	document: ""  preedit: "▼漢字"
+C-j Kanji SPC <left>	document: ""  preedit: "▼漢字"
+C-j Kanji SPC <up>	document: "漢字"  preedit: ""
+C-j Kanji <up>	document: ""  preedit: "▽かんじ"
+# Emacs のキーそのもの（C-b など）と Ctrl+M は、変換中は何もしない。
+C-j Kanji C-b C-d	document: ""  preedit: "▽かんじ"
+C-j Kanji SPC C-m	document: ""  preedit: "▼漢字"
+C-j Kanji SPC C-z	document: ""  preedit: "▽かんじ"
 C-j Kanji SPC <escape>	document: ""  preedit: "▽かんじ"
 C-j Hoge SPC SPC C-l abc <left> <home> <delete>	document: ""  preedit: "▼ホゲ"  registration: [辞書登録] ほげ: |bc
 # 候補が尽きると辞書登録。登録欄で変換し、RET で登録して確定する（ほげを学習する。かんじの候補の順は変わらない）。

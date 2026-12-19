@@ -51,7 +51,7 @@
 (defun ddskk-document-test--keys (context keys)
   "Feed KEYS to CONTEXT; return (BEFORE PREEDIT AFTER LAST-RESULT)."
   (let (last)
-    (dolist (event (append (kbd keys) nil))
+    (dolist (event (ddskk-engine-test--events keys))
       (setq last (ddskk-engine-key context event))
       (ddskk-document-test--apply last)
       (should (plist-get last :handled)))

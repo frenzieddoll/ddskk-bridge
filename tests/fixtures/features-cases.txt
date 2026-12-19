@@ -301,8 +301,8 @@ C-j Tesuto SPC Kanji SPC RET	document: "漢字"  preedit: ""
 C-j Tesuto SPC kan RET	document: "かん"  preedit: ""
 
 [▽の移動と打ちかけのローマ字]
-C-j Kan C-b SPC	document: ""  preedit: "▼かん"  registration: [辞書登録] か: |
-C-j Kank C-b	document: ""  preedit: "▽かん"
+C-j Kan <left> SPC	document: ""  preedit: "▼かん"  registration: [辞書登録] か: |
+C-j Kank <left>	document: ""  preedit: "▽かん"
 
 [登録の中の RET で確定だけする]
 init: (setq skk-egg-like-newline t)

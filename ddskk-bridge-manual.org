@@ -11,8 +11,9 @@ init.el で使うもの。くわしくは、下の同じ名前の見出しか、
 |------+------+--------+------------|
 | =ddskk-bridge-latin-mode-map= | keymap | C-j | ASCII 入力で IME が受け取るキー |
 | =ddskk-bridge-j-mode-map= | keymap | C-j | 日本語入力で、未確定がないときに受け取るキー |
-| =ddskk-bridge-henkan-map= | keymap | ESC、RET、C-g、C-j | 変換中（▽・▼）だけのキー |
+| =ddskk-bridge-henkan-map= | keymap | Enter、C-g、C-j、Windows のキーの読み替え | 変換中（▽・▼）だけのキー |
 | =ddskk-bridge-pass-to-ddskk= | 命令 | | キーを、IME の keymap がないときと同じに DDSKK へ渡す |
+| =ddskk-bridge-kakutei-and-pass= | 命令 | | ▼ なら確定してキーをアプリへ渡す（↑↓） |
 | =ddskk-bridge-hiragana-set= | 命令 | | 日本語入力に入る・確定する |
 | =ddskk-bridge-add-jisyo= | 関数 | | 辞書を足す |
 | =ddskk-bridge-on-commit= | 関数 | | 確定したときに実行する候補（コマンド） |
@@ -88,7 +89,7 @@ IME がアプリから受け取るキーは、3 つの keymap に Emacs の =key
 |--------+------------+------|
 | =ddskk-bridge-latin-mode-map= | ASCII 入力 | C-j → =ddskk-bridge-hiragana-set= |
 | =ddskk-bridge-j-mode-map= | 日本語入力で、未確定がないとき | 同上 |
-| =ddskk-bridge-henkan-map= | 変換中（▽・▼） | ESC → =keyboard-quit= （取消）、RET・C-g・C-j → =ddskk-bridge-pass-to-ddskk= |
+| =ddskk-bridge-henkan-map= | 変換中（▽・▼） | Enter・C-g・C-j → =ddskk-bridge-pass-to-ddskk= 、↑↓ → =ddskk-bridge-kakutei-and-pass= 、Windows のキーの読み替え（下の「Windows のキーの読み替え」） |
 
 - *ASCII 入力*: ここにあるキーだけを受け取る。ほかはすべてアプリに渡る。
 - *日本語入力で、未確定がないとき*: ここにあるキーと、文字・SPC だけを受け取る。 =skk-j-mode-map= に割り当てたキーも、
@@ -97,8 +98,37 @@ IME がアプリから受け取るキーは、3 つの keymap に Emacs の =key
   =global-map= は除く）にあるキーを DDSKK が処理し、ほかのキーは何もしない。 =skk-kakutei-key= など DDSKK の設定も
   そのまま効くので、DDSKK の設定で足りなければここを使う。ここの割り当ては DDSKK のものより優先する。
   =global-map= にしかないキー（ =global-set-key= したキーなど）を変換中に使うときは、ここで
-  =ddskk-bridge-pass-to-ddskk= に割り当てる。DDSKK が =global-map= のまま扱う RET・C-g・C-j は、既定で割り当ててある。
+  =ddskk-bridge-pass-to-ddskk= に割り当てる。DDSKK が =global-map= のまま扱う Enter・C-g・C-j は、既定で割り当ててある。
   変換・無変換キーだけは、ここに割り当てたときに受け取る。
+
+** Windows のキーの読み替え
+変換中は、Windows の編集のキーを Emacs のキーとして DDSKK に渡す。 =ddskk-bridge-henkan-map= で、キーを
+1 キーのキーボードマクロ（Emacs のキーの文字列）に割り当てたもの:
+#+begin_src emacs-lisp
+(keymap-set ddskk-bridge-henkan-map "<left>" "C-b")
+#+end_src
+| Windows のキー | Emacs のキー | 効くところ |
+|----------------+--------------+------------|
+| ←、→ | C-b、C-f | ▽ の読みの中、入力欄 |
+| Home、End | C-a、C-e | ▽ の読みの中（読みの先頭・末尾）、入力欄 |
+| Delete | C-d | ▽ の読みの中、入力欄 |
+| Esc | C-g | どこでも（取消） |
+| Ctrl+Z | C-/ | ▽・▼（DDSKK の =skk-undo= ） |
+| Ctrl+←、Ctrl+→ | M-b、M-f | 入力欄 |
+| Ctrl+BS、Ctrl+Delete | M-DEL、M-d | 入力欄 |
+| Ctrl+V | C-y | 入力欄（クリップボードの 1 行目を貼り付ける。Emacs の kill ring は使わない） |
+読み替えたキーは、DDSKK の keymap と Emacs 全体の keymap のとおりに動く。ただし、▽ の外へはカーソルが出ず、
+▼ と候補一覧では Esc（取消）のほかは何もしない（アプリの文書が見えないため）。入力欄では元に戻す（Ctrl+Z）は何もしない。
+
+Emacs のキー（C-b など）そのものは、DDSKK の keymap になければ何もしない（アプリにも渡さない）。今までのように
+C-b で読みの中を動くには、そのキーを自分自身に読み替える:
+#+begin_src emacs-lisp
+(dolist (key '("C-b" "C-f" "C-a" "C-e" "C-d"))
+  (keymap-set ddskk-bridge-henkan-map key key))
+#+end_src
+
+Enter（ ="<return>"= ）と Ctrl+M（ ="RET"= 、 ="C-m"= ）は別のキーとして届く。Ctrl+M は、 =skk-kakutei-key= を
+="\C-m"= にしたときなど DDSKK の keymap にあれば効き、なければ何もしない。
 
 ** 例
 C-l で ASCII 入力に戻る（既定では C-l を受け取らないので、使うならこう書く）。ローマ字の規則に =la= などを足すと、 =l= は次のキーを待つので、代わりのキーがあるとよい:
@@ -144,9 +174,11 @@ Shift+Space で、日本語入力と ASCII 入力を切り替える:
 使えないキーは、起動後のメッセージで知らせて無視する。
 - Alt・Win との組み合わせ
 - =C-x C-j= のような 2 打鍵以上のキー
+- 2 キー以上のキーボードマクロへの読み替えと、 =ddskk-bridge-henkan-map= 以外での読み替え
 - ASCII 入力での文字・SPC・RET・TAB・BS（打てなくなるため）
 
-C-m と RET、C-i と TAB は、Emacs では同じキーなので、片方に割り当てると両方が効く。
+C-m と RET、C-i と TAB は、Emacs では同じキーなので、片方に割り当てると両方が効く。RET と書いたキーは Enter と Ctrl+M の両方、
+="<return>"= は Enter だけ。
 
 ** ddskk-bridge-hiragana-set
 - 種類: 命令

@@ -891,6 +891,21 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - 候補一覧の C-] が取り消しになる（DDSKK がキーを読むところで、abort-recursive-edit を取り消しとして扱う）。
 - C-m が Enter と同じに動く（Emacs では同じ文字）。
 - 表の Ctrl+Z、Ctrl+←→、Ctrl+BackSpace・Ctrl+Delete、Ctrl+V（▽）は、まだない。
+  （→ 2026-12-20 に決めた: ▽ では貼り付けない。貼り付けは登録の欄だけ。状態ごとの表のとおり）
+
+*** 実装（2026-12-20、feat/key-rules）
+調査をやり直した（develop 03c619f。target/key-survey/survey-0.3.1.tsv）。12-18 と同じ食い違いで、0.3.1 の変更による新しいものはなかった。
+- 表は =ddskk-bridge-henkan-map= に、1 キーのキーボードマクロとして置く（利用者の決定）: =(keymap-set ddskk-bridge-henkan-map "<left>" "C-b")= 。
+  エンジンは入力中だけ読み替える（ =ddskk-engine--translate= ）。読み替えた C-b・C-f・C-a・C-e・C-d だけが ▽ の読みの中を動く。
+  =ddskk-engine--motion= の決め打ちと、登録の欄の C-v の決め打ちはなくした。2 キー以上のマクロと、ほかの keymap での読み替えは設定の誤りとして知らせる。
+- Enter と Ctrl+M: DLL はどちらも変えず、Lisp でプロトコルの return を Emacs の =return= イベントにした（画面のある Emacs と同じ）。
+  Ctrl+M は =?\r= のまま届き、DDSKK の keymap になければ何もしない（ =skk-kakutei-key= を C-m にすれば効く。規則 3）。
+  "RET" と書いた割り当ては Enter・Ctrl+M の両方、"<return>" は Enter だけ。 =ddskk-bridge-pass-to-ddskk= は、 =<return>= を Emacs と同じく RET としても引く。
+- ↑↓: =ddskk-bridge-kakutei-and-pass= 。▼ なら確定し、エンジンが handled=false を返す（DLL は確定してからキーをアプリへ渡す。今の GiveBack の仕組み）。▽・候補一覧・登録の欄では何もしない。
+- 候補一覧: DDSKK に渡すのは C-g、Enter、文字、DDSKK の keymap にある文字のキー（DEL、C-_ など）だけ。読み替えたキーは取消のほか何もしない。C-] は何もしなくなった。
+- 登録の欄: 読み替えたキーは Emacs のとおり（単語単位の操作も）。Ctrl+V（C-y）はクリップボードから。元に戻す（Ctrl+Z）は表にないので何もしない（C-/ も前から何もしない）。
+- テスト: ERT 162、CLI 184（e2e-cases.txt に ↑、Ctrl+M、Ctrl+Z、C-b のケース）。調査をやり直し（target/key-survey/survey-key-rules.tsv）、規則と食い違う所はなかった。
+- 残り: 実機の TSF テストとベンチ。キーマップへの割り当て方の独立した文書（規則が決まった後。この節の冒頭）。
 
 * 受け入れテスト
 基準は固定したDDSKKバージョン・辞書と、init.elのleaf ddskkから切り出したサーバー用設定で、実際にEmacsから得られる結果とする。予想したSKK挙動を正解としてハードコードしない。Golden fixturesにはテスト用辞書を利用する。

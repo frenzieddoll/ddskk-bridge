@@ -182,7 +182,11 @@ KANA is what typing \"ka\" gives after C-j."
                  '(nil ((start ("j" "ctrl"))
                         (latin ("j" "ctrl"))
                         (japanese ("j" "ctrl"))
-                        (henkan ("escape") ("g" "ctrl") ("j" "ctrl") ("m" "ctrl") ("return")))))))
+                        (henkan ("backspace" "ctrl") ("delete") ("delete" "ctrl")
+                                ("down") ("end") ("escape") ("g" "ctrl") ("home")
+                                ("j" "ctrl") ("left") ("left" "ctrl") ("return")
+                                ("right") ("right" "ctrl") ("up") ("v" "ctrl")
+                                ("z" "ctrl")))))))
 
 ;; C-j をほかのキーに変える。元のキーは受け取らない。
 (ert-deftest ddskk-bridge-keys-rebound ()
@@ -204,7 +208,11 @@ KANA is what typing \"ka\" gives after C-j."
     '(nil (((start ("henkan"))
             (latin ("henkan"))
             (japanese ("muhenkan") ("space" "shift"))
-            (henkan ("escape") ("g" "ctrl") ("j" "ctrl") ("m" "ctrl") ("return")))
+            (henkan ("backspace" "ctrl") ("delete") ("delete" "ctrl")
+                    ("down") ("end") ("escape") ("g" "ctrl") ("home")
+                    ("j" "ctrl") ("left") ("left" "ctrl") ("return")
+                    ("right") ("right" "ctrl") ("up") ("v" "ctrl")
+                    ("z" "ctrl")))
            nil t "か" nil t latin t hiragana t latin)))))
 
 ;; 変換中は keymap だけで決める。名前が skk- で始まる命令でも、Emacs 全体の
@@ -242,6 +250,20 @@ KANA is what typing \"ka\" gives after C-j."
     '(nil ("!!" "漢字" "▽か" "")))))
 
 ;; 受け取れないキーは理由を残して無視し、ほかの設定は使う。
+(ert-deftest ddskk-bridge-keys-translations-rejected ()
+  ;; キーの読み替え（キーボードマクロ）は henkan-map で 1 キーだけ。
+  (pcase-let
+      ((`(,errors ,taken)
+        (ddskk-bridge-init-test--eval-with
+         "(keymap-set ddskk-bridge-henkan-map \"<f13>\" \"C-x C-f\")
+(keymap-set ddskk-bridge-j-mode-map \"<f14>\" \"C-b\")\n"
+         'ddskk-bridge-keys-taken)))
+    (should (= (length errors) 2))
+    (dolist (text '("<f13>: .*1 キー" "<f14>: .*henkan-map だけ"))
+      (should (cl-some (lambda (e) (string-match-p text e)) errors)))
+    (should-not (assoc "f13" (alist-get 'henkan taken)))
+    (should (equal (alist-get 'japanese taken) '(("j" "ctrl"))))))
+
 (ert-deftest ddskk-bridge-keys-rejected ()
   (pcase-let
       ((`(,errors ,taken)

@@ -54,11 +54,17 @@ A `let' would not reach the thread that runs DDSKK."
 
 (defun ddskk-engine-test--app-key (text event)
   "Return TEXT after an application without an IME received EVENT."
-  (cond ((eq event ?\r) (concat text "\n"))
+  (cond ((memq event '(?\r return)) (concat text "\n"))
         ((eq event ?\d) (if (string-empty-p text) text (substring text 0 -1)))
         ((and (characterp event) (<= 32 event 126))
          (concat text (string event)))
         (t text)))
+
+(defun ddskk-engine-test--events (keys)
+  "Return the events of KEYS (a `kbd' string) as the IME sends them.
+RET is the Enter key, <return>; Ctrl+M has to be given as an event."
+  (mapcar (lambda (event) (if (eq event ?\r) 'return event))
+          (kbd keys)))
 
 (defun ddskk-engine-test--run (keys &optional context)
   "Feed KEYS (a `kbd' string) to the engine.
@@ -67,7 +73,7 @@ after all commits and pass-through keys."
   (let ((context (or context (ddskk-engine-test--fresh-context)))
         (text "")
         results)
-    (dolist (event (append (kbd keys) nil))
+    (dolist (event (ddskk-engine-test--events keys))
       (let ((r (ddskk-engine-key context event)))
         (push r results)
         ;; 渡されなかったキーも、先に確定があればそれを挿入してからアプリへ。
@@ -150,7 +156,7 @@ after all commits and pass-through keys."
     "Hoge SPC SPC RET C-g C-g a"
     "Hoge SPC SPC Kanji C-g C-g C-g C-g a"
     "Hoge SPC SPC Kanji SPC C-g C-g C-g C-g C-g a"
-    "Hoge SPC SPC ka <left> ki C-e ku C-a C-d RET"
+    "Hoge SPC SPC ka <left> ki <end> ku <home> <right> DEL RET"
     "Hoge SPC SPC kan DEL i RET"
     "Hoge SPC SPC kak RET"
     "Hoge SPC SPC n RET"
@@ -451,7 +457,7 @@ They must end with nothing being asked.")
     (should (equal (funcall preedit (ddskk-engine-test--run "," c)) "▽きかい"))
     (should (equal (funcall preedit (ddskk-engine-test--run "TAB" c)) "▽きかん"))
     ;; カーソルを動かした後の . は句点。
-    (should (equal (funcall preedit (ddskk-engine-test--run "C-b C-e" c)) "▽きかん"))
+    (should (equal (funcall preedit (ddskk-engine-test--run "<left> <end>" c)) "▽きかん"))
     (should-not (equal (funcall preedit (ddskk-engine-test--run "," c)) "▽きかい"))))
 
 (ert-deftest ddskk-engine-candidate-list ()
@@ -760,11 +766,15 @@ They must end with nothing being asked.")
       (should (equal text "漢字")))))
 
 (ert-deftest ddskk-engine-motion-in-reading ()
-  ;; ▽の読みの中の移動・削除は DDSKK と同じ（AutoHotkey の矢印キーでも）。
-  (dolist (keys '("C-j Kanji C-b C-b C-d" "C-j Kanji <left> <left> <delete>"))
-    (let ((last (cadr (ddskk-engine-test--run keys))))
-      (should (equal (plist-get last :preedit) "▽かじ"))
-      (should (eql (plist-get last :cursor) 2))))
+  ;; ▽の読みの中の移動・削除は DDSKK と同じ。Windows のキーで（C-b などに読み替える）。
+  (let ((last (cadr (ddskk-engine-test--run "C-j Kanji <left> <left> <delete>"))))
+    (should (equal (plist-get last :preedit) "▽かじ"))
+    (should (eql (plist-get last :cursor) 2)))
+  ;; Emacs のキーそのものは何もしない（アプリにも渡さない）。
+  (let ((last (cadr (ddskk-engine-test--run "C-j Kanji C-b C-a C-d C-e C-f"))))
+    (should (plist-get last :handled))
+    (should (equal (plist-get last :preedit) "▽かんじ"))
+    (should (eql (plist-get last :cursor) 4)))
   ;; DDSKK はカーソルの前までの読みを変換する。
   (should (string-match-p "\\`▼.じ\\'"
                           (plist-get (cadr (ddskk-engine-test--run
@@ -795,15 +805,103 @@ They must end with nothing being asked.")
 (ert-deftest ddskk-engine-composing-swallows-other-keys ()
   ;; ▼での移動、DDSKK の使わないキーは何もしない（アプリにも渡さない）。
   (dolist (keys '("C-j Kanji SPC <left>" "C-j Kanji SPC C-f" "C-j Kanji SPC <end>"
-                  "C-j Kanji SPC <up>" "C-j Kanji SPC C-z" "C-j k <left>"))
+                  "C-j Kanji SPC C-n" "C-j Kanji SPC C-]" "C-j k <left>"))
     (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run keys)))
       (should (equal text ""))
       (should (plist-get last :handled))
       (should (equal (plist-get last :commit) ""))
       (should (plist-get last :composing))))
-  (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Kanji SPC <left> <up> C-z"))
+  (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Kanji SPC <left> C-n C-]"))
                             :preedit)
                  "▼漢字")))
+
+;;;; キーの変換規則（計画書の「キーの変換規則」）
+
+(ert-deftest ddskk-engine-key-rules-up-down ()
+  ;; ▼ の ↑↓ は確定してアプリへ。▽ と候補一覧では何もしない。
+  (dolist (key '("<up>" "<down>"))
+    (pcase-let ((`(,text ,last ,_) (ddskk-engine-test--run (concat "C-j Kanji SPC " key))))
+      (should (equal text "漢字"))
+      (should-not (plist-get last :handled))
+      (should (equal (plist-get last :commit) "漢字"))
+      (should-not (plist-get last :composing)))
+    (let ((last (cadr (ddskk-engine-test--run (concat "C-j Kanji " key)))))
+      (should (plist-get last :handled))
+      (should (equal (plist-get last :preedit) "▽かんじ")))
+    (let ((last (cadr (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " " key)))))
+      (should (plist-get last :handled))
+      (should (plist-get last :candidates)))))
+
+(ert-deftest ddskk-engine-key-rules-ctrl-m ()
+  ;; Ctrl+M（RET、?\r）は Enter（<return>）ではない。入力中は何もしない。
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (dolist (keys '("C-j Ka" "SPC"))
+      (let ((before (plist-get (cadr (ddskk-engine-test--run keys c)) :preedit))
+            (last (ddskk-engine-key c ?\r)))
+        (should (plist-get last :handled))
+        (should (equal (plist-get last :commit) ""))
+        (should (equal (plist-get last :preedit) before))))
+    (should (equal (car (ddskk-engine-test--run "RET" c)) "カ")))
+  ;; 何も入力していなければ、どちらもアプリへ。
+  (let ((c (ddskk-engine-test--fresh-context)))
+    (ddskk-engine-test--run "C-j" c)
+    (should-not (plist-get (ddskk-engine-key c ?\r) :handled))
+    (should-not (plist-get (ddskk-engine-key c 'return) :handled))))
+
+(ert-deftest ddskk-engine-key-rules-windows-keys ()
+  ;; Ctrl+Z は C-/（DDSKK の skk-undo）。
+  (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Kanji SPC C-z")) :preedit)
+                 "▽かんじ"))
+  ;; ▽ で貼り付けはしない。Emacs の C-y も何もしない。
+  (let ((ddskk-engine-clipboard-function (lambda () "貼る")))
+    (dolist (key '("C-v" "C-y"))
+      (let ((last (cadr (ddskk-engine-test--run (concat "C-j Ka " key)))))
+        (should (plist-get last :handled))
+        (should (equal (plist-get last :preedit) "▽か")))))
+  ;; 候補一覧では、Emacs 全体の keymap にしかないキー（C-]）は何もしない。Esc は取消。
+  (let ((last (cadr (ddskk-engine-test--run (concat ddskk-engine-test--list-keys " C-] <left>")))))
+    (should (plist-get last :candidates)))
+  (should (equal (plist-get (cadr (ddskk-engine-test--run
+                                   (concat ddskk-engine-test--list-keys " <escape>")))
+                            :preedit)
+                 "▽かんじ")))
+
+(ert-deftest ddskk-engine-key-rules-registration ()
+  ;; 登録の欄では、単語単位の操作と貼り付け（Ctrl+V）が Emacs のキーとして効く。
+  (let ((c (ddskk-engine-test--fresh-context))
+        (ddskk-engine-clipboard-function (lambda () "貼る")))
+    (ddskk-engine-test--run "C-j Hoge SPC SPC C-l abc SPC def" c)
+    (should (equal (ddskk-engine-test--registration
+                    (cadr (ddskk-engine-test--run "C-<backspace>" c)))
+                   (list "[辞書登録] ほげ: " "abc " 4)))
+    (should (equal (ddskk-engine-test--registration
+                    (cadr (ddskk-engine-test--run "C-<left>" c)))
+                   (list "[辞書登録] ほげ: " "abc " 0)))
+    (should (equal (ddskk-engine-test--registration
+                    (cadr (ddskk-engine-test--run "C-<delete>" c)))
+                   (list "[辞書登録] ほげ: " " " 0)))
+    (should (equal (ddskk-engine-test--registration
+                    (cadr (ddskk-engine-test--run "C-<right> C-v" c)))
+                   (list "[辞書登録] ほげ: " " 貼る" 3)))
+    ;; Emacs の C-y（kill ring）は何もしない。
+    (should (equal (ddskk-engine-test--registration
+                    (cadr (ddskk-engine-test--run "C-y" c)))
+                   (list "[辞書登録] ほげ: " " 貼る" 3)))))
+
+(ert-deftest ddskk-engine-key-rules-changeable ()
+  ;; 表は keymap なので、利用者が変えられる。C-b を前のように読みの中で動かす。
+  (let ((old (lookup-key ddskk-bridge-henkan-map (kbd "C-b"))))
+    (unwind-protect
+        (progn
+          (keymap-set ddskk-bridge-henkan-map "C-b" "C-b")
+          (keymap-set ddskk-bridge-henkan-map "<left>" "C-f")
+          (should (eql (plist-get (cadr (ddskk-engine-test--run "C-j Kanji C-b C-b")) :cursor)
+                       2))
+          (should (eql (plist-get (cadr (ddskk-engine-test--run "C-j Kanji C-b C-b <left>"))
+                                  :cursor)
+                       3)))
+      (keymap-set ddskk-bridge-henkan-map "<left>" "C-b")
+      (define-key ddskk-bridge-henkan-map (kbd "C-b") old))))
 
 (ert-deftest ddskk-engine-unknown-key ()
   ;; Emacs のイベントにならないキー（nil）：変換中は何もしない。
@@ -841,12 +939,12 @@ They must end with nothing being asked.")
 (ert-deftest ddskk-engine-registration-field-editing ()
   (let ((c (ddskk-engine-test--fresh-context)))
     (ddskk-engine-test--run "C-j Hoge SPC SPC C-l abc <left> <left> X <end> Y" c)
-    (let ((last (cadr (ddskk-engine-test--run "<home> <delete> C-f" c))))
+    (let ((last (cadr (ddskk-engine-test--run "<home> <delete> <right>" c))))
       (should (equal (ddskk-engine-test--registration last)
                      (list "[辞書登録] ほげ: " "XbcY" 1)))
       (should-not (plist-get last :error)))
-    ;; DDSKK の使わないキーは飲み込む。
-    (let ((last (cadr (ddskk-engine-test--run "C-z <up>" c))))
+    ;; DDSKK の使わないキー、Emacs のキー、↑↓（入力の履歴）は飲み込む。
+    (let ((last (cadr (ddskk-engine-test--run "C-n C-a C-d <up> <down>" c))))
       (should (plist-get last :handled))
       (should (equal (nth 1 (ddskk-engine-test--registration last)) "XbcY")))
     (should (equal (plist-get (ddskk-engine-key c nil) :handled) t))
@@ -925,7 +1023,7 @@ They must end with nothing being asked.")
   (ddskk-engine-test--with ((skk-rom-kana-rule-list (cons '("la" nil "ぁ") skk-rom-kana-rule-list))
                             (skk-rule-tree (skk-compile-rule-list skk-rom-kana-base-rule-list
                                                                   skk-rom-kana-rule-list)))
-    (dolist (keys '("C-j A l <right>" "C-j A l C-b"))
+    (dolist (keys '("C-j A l <right>" "C-j A l <left>"))
       (pcase-let ((`(,text ,last) (ddskk-engine-test--run keys)))
         (should (equal text "あ"))
         (should (equal (plist-get last :preedit) ""))
@@ -1100,7 +1198,7 @@ They must end with nothing being asked.")
     (setq ddskk-engine-test--count 0)
     (should (equal (car (plist-get (cadr (ddskk-engine-test--run "Hoge SPC" c)) :annotation))
                    "1"))
-    (dolist (event '(nil up f5))
+    (dolist (event '(nil ?\C-n f5))
       (should (equal (car (plist-get (ddskk-engine-key c event) :annotation)) "1")))
     (with-current-buffer (ddskk-engine--buffer c)
       (should (equal (ddskk-engine--view) (ddskk-engine--view))))
