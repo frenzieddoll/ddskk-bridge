@@ -485,6 +485,7 @@ mod tests {
             merge: None,
             stats: None,
             config: None,
+            paste: false,
         }
     }
 
@@ -503,6 +504,7 @@ mod tests {
                 RequestBody::Stats { .. } => "stats",
                 RequestBody::Shutdown { .. } => "shutdown",
                 RequestBody::Config { .. } => "config",
+                RequestBody::Paste { .. } => "paste",
             };
             self.log.borrow_mut().push(op.into());
             if op == "key" {

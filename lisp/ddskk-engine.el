@@ -298,19 +298,25 @@ Return non-nil if it means something."
         (error (ddskk-engine--set-message (error-message-string err))))
       t))))
 
-(defvar ddskk-engine-clipboard-function
-  (lambda ()
-    (if (fboundp 'w32-get-clipboard-data)
-        (w32-get-clipboard-data)
-      (ignore-errors (gui-get-selection 'CLIPBOARD 'UTF8_STRING))))
-  "Function returning the clipboard text, or nil.")
+;; クリップボードは OS のもので、エンジンは読まない。貼り付けのキーでは結果に
+;; :paste を付けて返し、フロントエンドがクリップボードの文字を
+;; `ddskk-engine-paste' で渡す（プロトコルの paste）。
 
-(defun ddskk-engine--paste ()
-  "Insert the first line of the clipboard text into the minibuffer."
-  (let ((text (funcall ddskk-engine-clipboard-function)))
-    (when (stringp text)
+(defvar ddskk-engine--paste-wanted nil
+  "Non-nil: the key just processed asks for the clipboard text.")
+
+(defun ddskk-engine-paste (context-id text)
+  "Insert the first line of TEXT, the clipboard's, in CONTEXT-ID.
+Only into a minibuffer DDSKK reads (a registration...).  Return the key
+result, like `ddskk-engine-key'."
+  (with-current-buffer (ddskk-engine--buffer context-id)
+    (setq ddskk-engine--message nil
+          ddskk-engine--error nil)
+    (when (and (stringp text) (ddskk-engine--minibuffer))
       (let ((line (car (split-string (substring-no-properties text) "[\r\n]"))))
-        (ddskk-engine--send (cons 'call (lambda () (insert line))))))))
+        (unless (string-empty-p line)
+          (ddskk-engine--send (cons 'call (lambda () (insert line)))))))
+    (ddskk-engine--key-result)))
 
 (defun ddskk-engine--minibuffer-key-p (event translated)
   "Return non-nil if EVENT is for the minibuffer, the current buffer.
@@ -379,11 +385,14 @@ Return a plist:
   :message    DDSKK's message to show until the next key, or nil
   :annotation (TEXT . DELAY): the candidate's annotation, to show DELAY ms
               later until the next key, or nil
-  :error      nil, or `command-error' if a command failed"
+  :error      nil, or `command-error' if a command failed
+  :paste      non-nil if the key asks for the clipboard text: call
+              `ddskk-engine-paste' with it"
   (unless (equal ddskk-engine--focused context-id)
     (ddskk-engine-focus context-id t))
   (cl-incf ddskk-engine--key-count)
   (setq ddskk-bridge--pass-key nil
+        ddskk-engine--paste-wanted nil
         ddskk-engine--message nil
         ddskk-engine--error nil)
   (with-current-buffer (ddskk-engine--buffer context-id)
@@ -428,7 +437,8 @@ Return a plist:
         (cond
          ((and translated (eq event ?\C-y))
           ;; 貼り付けはクリップボードから（Emacs の kill ring は使わない）。
-          (ddskk-engine--paste))
+          ;; 文字はフロントエンドが `ddskk-engine-paste' で渡す。
+          (setq ddskk-engine--paste-wanted t))
          ;; ↑↓（入力の履歴）と元に戻す（計画書の表にない）は何もしない。
          ;; Ctrl+M も、DDSKK が使わなければ（ミニバッファの RET は Enter のため）。
          ((eq raw-command 'ddskk-bridge-kakutei-and-pass))
@@ -461,12 +471,14 @@ Return a plist:
 The key goes on to the application if DDSKK asked for that
 \(`ddskk-bridge-kakutei-and-pass')."
   (let ((commit (ddskk-engine--take-commit))
-        (pass (prog1 ddskk-bridge--pass-key (setq ddskk-bridge--pass-key nil))))
+        (pass (prog1 ddskk-bridge--pass-key (setq ddskk-bridge--pass-key nil)))
+        (paste (prog1 ddskk-engine--paste-wanted (setq ddskk-engine--paste-wanted nil))))
     (setq ddskk-engine-mode (ddskk-engine--current-mode))
     (let ((minibuffer (ddskk-engine--minibuffer)))
       (with-current-buffer (or minibuffer (current-buffer))
         (ddskk-engine--prepare-annotation (and minibuffer t))))
-    (ddskk-engine--result (not pass) commit)))
+    (let ((result (ddskk-engine--result (not pass) commit)))
+      (if paste (append result (list :paste t)) result))))
 
 (provide 'ddskk-engine)
 ;;; ddskk-engine.el ends here

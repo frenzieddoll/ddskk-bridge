@@ -500,7 +500,10 @@ Only a key the IME took shows it, and not over DDSKK's own message."
           `((annotation . ((text . ,(car annotation))
                            (delay_ms . ,(cdr annotation))))))
       ,@(when (plist-get result :error)
-          `((warning . ,(symbol-name (plist-get result :error))))))))
+          `((warning . ,(symbol-name (plist-get result :error)))))
+      ;; クリップボードの 1 行目を paste で送ってほしい（貼り付けのキー）。
+      ,@(when (plist-get result :paste)
+          '((paste . t))))))
 
 (defun ddskk-server--key-event (key)
   "Convert the protocol KEY object to an Emacs event.
@@ -575,6 +578,11 @@ the engine still sees it, to commit before the application gets it."
            (plist-put state :generation (1+ (plist-get state :generation))))
          (ddskk-server--result-reply id context state
                                      (ddskk-engine-focus eid focused))))
+      ("paste"
+       (let ((text (alist-get 'text req)))
+         (if (stringp text)
+             (ddskk-server--result-reply id context state (ddskk-engine-paste eid text))
+           (ddskk-server--error-reply id "bad_request" "Missing text"))))
       ("reset"
        (plist-put state :generation (1+ (plist-get state :generation)))
        (ddskk-server--result-reply id context state (ddskk-engine-reset eid)))

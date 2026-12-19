@@ -66,6 +66,16 @@ RET is the Enter key, <return>; Ctrl+M has to be given as an event."
   (mapcar (lambda (event) (if (eq event ?\r) 'return event))
           (kbd keys)))
 
+(defvar ddskk-engine-test--clipboard nil
+  "The clipboard text the test frontend gives when a key asks for it.")
+
+(defun ddskk-engine-test--key (context event)
+  "Process EVENT in CONTEXT as a frontend does, pasting if asked."
+  (let ((r (ddskk-engine-key context event)))
+    (if (and (plist-get r :paste) ddskk-engine-test--clipboard)
+        (ddskk-engine-paste context ddskk-engine-test--clipboard)
+      r)))
+
 (defun ddskk-engine-test--run (keys &optional context)
   "Feed KEYS (a `kbd' string) to the engine.
 Return (APP-TEXT LAST-RESULT RESULTS).  APP-TEXT is the document text
@@ -74,7 +84,7 @@ after all commits and pass-through keys."
         (text "")
         results)
     (dolist (event (ddskk-engine-test--events keys))
-      (let ((r (ddskk-engine-key context event)))
+      (let ((r (ddskk-engine-test--key context event)))
         (push r results)
         ;; 渡されなかったキーも、先に確定があればそれを挿入してからアプリへ。
         (setq text (concat text (plist-get r :commit)))
@@ -853,7 +863,7 @@ They must end with nothing being asked.")
   (should (equal (plist-get (cadr (ddskk-engine-test--run "C-j Kanji SPC C-z")) :preedit)
                  "▽かんじ"))
   ;; ▽ で貼り付けはしない。Emacs の C-y も何もしない。
-  (let ((ddskk-engine-clipboard-function (lambda () "貼る")))
+  (let ((ddskk-engine-test--clipboard "貼る"))
     (dolist (key '("C-v" "C-y"))
       (let ((last (cadr (ddskk-engine-test--run (concat "C-j Ka " key)))))
         (should (plist-get last :handled))
@@ -869,7 +879,7 @@ They must end with nothing being asked.")
 (ert-deftest ddskk-engine-key-rules-registration ()
   ;; 登録の欄では、単語単位の操作と貼り付け（Ctrl+V）が Emacs のキーとして効く。
   (let ((c (ddskk-engine-test--fresh-context))
-        (ddskk-engine-clipboard-function (lambda () "貼る")))
+        (ddskk-engine-test--clipboard "貼る"))
     (ddskk-engine-test--run "C-j Hoge SPC SPC C-l abc SPC def" c)
     (should (equal (ddskk-engine-test--registration
                     (cadr (ddskk-engine-test--run "C-<backspace>" c)))
@@ -956,7 +966,7 @@ They must end with nothing being asked.")
 
 (ert-deftest ddskk-engine-registration-paste ()
   (let ((c (ddskk-engine-test--fresh-context))
-        (ddskk-engine-clipboard-function (lambda () "貼る\nほか")))
+        (ddskk-engine-test--clipboard "貼る\nほか"))
     (ddskk-engine-test--run "C-j Hoge SPC SPC Ka" c)
     (should (equal (ddskk-engine-test--registration
                     (cadr (ddskk-engine-test--run "C-v" c)))

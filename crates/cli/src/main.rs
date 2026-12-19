@@ -1,7 +1,7 @@
 //! `ddskk-cli`: drive the real DDSKK in an Emacs server from the terminal.
 //!
 //! ```text
-//! ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--dump-file PDMP] [--verbose] [--check-routing] [KEYS...]
+//! ddskk-cli [--emacs PATH] [--lisp-dir DIR] [--dump-file PDMP] [--verbose] [--check-routing] [--clipboard TEXT] [KEYS...]
 //! ddskk-cli --server 127.0.0.1:PORT [KEYS...]   # token from DDSKK_BRIDGE_TOKEN
 //! ddskk-cli --bench ROUNDS [KEYS...]           # latency of keys sent to DDSKK
 //! ```
@@ -16,6 +16,10 @@
 //! character of a word is one key; `C-x`, `SPC`, `RET`, `DEL`/`BS`, `TAB`
 //! and `ESC` are single keys. Without KEYS, each line of standard input
 //! is read as KEYS.
+//!
+//! `--clipboard TEXT` is the clipboard a paste (Ctrl+V in a registration)
+//! gets, as the launcher reads it on Windows; without it, the clipboard is
+//! empty.
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::SocketAddr;
@@ -28,6 +32,7 @@ use std::time::{Duration, Instant};
 use ddskk_bridge_ipc_client::{Client, discovery};
 use ddskk_bridge_protocol::{
     CandidateList, Effect, KeyEvent, Modifier, NamedKey, Registration, RequestBody, Response,
+    paste_text,
 };
 use ddskk_bridge_routing::{Action, Connection, Event, State, update};
 
@@ -45,6 +50,8 @@ struct Options {
     check_routing: bool,
     /// Type the keys this many times and report latencies.
     bench: Option<usize>,
+    /// The clipboard text for pastes.
+    clipboard: String,
     keys: Vec<String>,
 }
 
@@ -64,6 +71,7 @@ fn parse_options() -> Result<Options, String> {
         verbose: false,
         check_routing: false,
         bench: None,
+        clipboard: String::new(),
         keys: Vec::new(),
     };
     let mut args = std::env::args().skip(1);
@@ -78,6 +86,7 @@ fn parse_options() -> Result<Options, String> {
                 options.server = Some(addr.parse().map_err(|e| format!("--server {addr}: {e}"))?);
             }
             "--verbose" => options.verbose = true,
+            "--clipboard" => options.clipboard = value("--clipboard")?,
             "--check-routing" => options.check_routing = true,
             "--bench" => {
                 let n = value("--bench")?;
@@ -330,6 +339,8 @@ struct Session {
     quiet: bool,
     /// Round trip of every key sent to the server.
     timings: Vec<(String, Duration)>,
+    /// What a paste gets (`--clipboard`).
+    clipboard: String,
 }
 
 impl Session {
@@ -368,7 +379,7 @@ impl Session {
                 .as_mut()
                 .is_some_and(|f| std::mem::take(&mut f.app_key));
             let start = Instant::now();
-            let response = self
+            let mut response = self
                 .client
                 .call(RequestBody::Key {
                     context: CONTEXT.into(),
@@ -377,6 +388,17 @@ impl Session {
                     key: key.clone(),
                 })
                 .map_err(|e| e.to_string())?;
+            if response.paste {
+                // The engine does not read the clipboard: give it, as the
+                // launcher does.
+                response = self
+                    .client
+                    .call(RequestBody::Paste {
+                        context: CONTEXT.into(),
+                        text: paste_text(&self.clipboard),
+                    })
+                    .map_err(|e| e.to_string())?;
+            }
             let elapsed = start.elapsed();
             self.timings.push((label.clone(), elapsed));
             let handled = response.handled == Some(true);
@@ -472,6 +494,7 @@ fn run(options: Options) -> Result<(), String> {
         mismatches: 0,
         quiet: options.bench.is_some(),
         timings: Vec::new(),
+        clipboard: options.clipboard.clone(),
     };
     session.handle(Event::SetEnabled(true));
     session.handle(Event::ConnectionUp);

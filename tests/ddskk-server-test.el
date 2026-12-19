@@ -353,6 +353,35 @@
       (delete-process c)
       (ddskk-server-stop))))
 
+(ert-deftest ddskk-server-paste ()
+  ;; 貼り付けのキー（Ctrl+V）の応答は paste を持ち、フロントエンドがクリップボードの
+  ;; 文字を paste で送る。エンジンはクリップボードを読まない。
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (ddskk-server-test--hello c)
+          (ddskk-server-test--req c :op "open" :context "a")
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (ddskk-server-test--type c "a" "C-j Hoge SPC SPC a")
+          (let ((r (ddskk-server-test--key c "a" '((symbol . "v") (modifiers . ["ctrl"])))))
+            (should (eq (alist-get 'paste r) t))
+            (should (eq (alist-get 'handled r) t)))
+          (let ((r (ddskk-server-test--req c :op "paste" :context "a" :text "貼る\r\nほか")))
+            (should-not (alist-get 'paste r))
+            (should (member '((type . "show_registration") (prompt . "[辞書登録] ほげ: ")
+                              (text . "あ貼る") (cursor . 3))
+                            (alist-get 'effects r))))
+          (should (equal (alist-get 'code (alist-get 'error (ddskk-server-test--req
+                                                             c :op "paste" :context "a")))
+                         "bad_request"))
+          ;; 登録の欄がなければ何もしない。
+          (ddskk-server-test--type c "a" "C-g C-g C-g")
+          (let ((r (ddskk-server-test--req c :op "paste" :context "a" :text "x")))
+            (should (eq (alist-get 'ok r) t))
+            (should (equal (alist-get 'effects r) '(((type . "clear_preedit")))))))
+      (delete-process c)
+      (ddskk-server-stop))))
+
 (ert-deftest ddskk-server-save-delay-old-name ()
   ;; 0.2 までの名前で設定しても効く。
   (should (eq (indirect-variable 'ddskk-server-jisyo-save-delay)

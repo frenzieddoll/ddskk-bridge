@@ -908,6 +908,10 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - 実機の手動テストで見つけた（2026-12-20）: 登録の欄の Ctrl+BS（M-DEL）の kill が Windows のクリップボードに書かれ、クリップボードが空になった
   （Emacs は遅延レンダリングで書くが、--batch の常駐 Emacs には中身を渡すウィンドウがない。読むアプリは待たされ、Emacs 自身も自分のデータとして読まない）。
   そのため Ctrl+V も貼り付けられなかった。常駐 Emacs ではクリップボードに書かない（ =interprogram-cut-function= などを nil）。kill ring は Emacs の中だけ。
+- Emacs（Lisp）から OS への依存をなくした（2026-12-20、利用者の希望。fcitx5 などへ移しやすくするため）: エンジンはクリップボードを読まず、
+  貼り付けのキーの応答に paste を付ける。フロントエンドがクリップボードの1行目を要求 paste で送る（Windows では launcher。
+  AppContainer の中の DLL はクリップボードを読まなくてよく、DLL も変わらない）。 =ddskk-engine-clipboard-function= （ =w32-get-clipboard-data= ）はなくした。
+  ddskk-cli は =--clipboard= 、features-cases.txt は =clipboard:= の行で渡す。
 - 残り: 実機の TSF テストとベンチ。キーマップへの割り当て方の独立した文書（規則が決まった後。この節の冒頭）。
 
 * 受け入れテスト
