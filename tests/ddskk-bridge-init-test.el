@@ -357,7 +357,7 @@ KANA is what typing \"ka\" gives after C-j."
 (ert-deftest ddskk-bridge-frontend-defaults ()
   (should (equal (ddskk-bridge-init-test--eval-with
                   "\n" '(list ddskk-bridge-frontend-values ddskk-bridge-disabled-patterns))
-                 '(nil (nil ("\\Aemacs.*\\.exe\\z"))))))
+                 '(nil (nil ("\\Aemacs"))))))
 
 (ert-deftest ddskk-bridge-frontend-message-timeout ()
   (pcase-dolist (`(,value ,ms ,errors)
@@ -382,7 +382,7 @@ KANA is what typing \"ka\" gives after C-j."
     '(nil (((panel_colors (foreground . "#e5e5e5") (background . "#112233")
                           (key_foreground . "#483d8b"))
             (mode_labels (hiragana . "か") (latin . "_")))
-           ("mstsc" "\\Aemacs.*\\.exe\\z"))))))
+           ("mstsc" "\\Aemacs"))))))
 
 ;; 使えない値は理由を残し、その項目だけ既定に戻す。
 (ert-deftest ddskk-bridge-frontend-rejected ()

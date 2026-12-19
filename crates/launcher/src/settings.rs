@@ -90,7 +90,7 @@ mod tests {
     fn answers_per_application() {
         let saved = || Saved {
             frontend: Some(FrontendSettings::default()),
-            disabled_applications: vec![r"\Aemacs.*\.exe\z".into(), "(".into()],
+            disabled_applications: vec![r"\Aemacs".into(), "(".into()],
         };
         assert_eq!(saved().for_application("Emacs.exe").disabled, Some(true));
         let other = saved().for_application("notepad.exe");

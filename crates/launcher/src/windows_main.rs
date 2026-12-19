@@ -461,8 +461,26 @@ fn relay(emacs: &Arc<Emacs>, pipe: File) -> Result<(), String> {
             reply = pasted;
         }
         pipe_out.write_all(&reply).map_err(|e| e.to_string())?;
+        // An item of the IME's menu (/@restart...): after the reply is
+        // back in the application, as when chosen in the menu.
+        if let Some(command) = menu_wanted(&reply) {
+            let emacs = Arc::clone(emacs);
+            thread::spawn(move || crate::menu::run(&emacs, &command));
+        }
     }
     Ok(())
+}
+
+/// The menu command a reply line asks for, if one of `pipe::COMMANDS`.
+fn menu_wanted(reply: &[u8]) -> Option<String> {
+    const MARK: &[u8] = b"\"menu\":";
+    if !reply.windows(MARK.len()).any(|w| w == MARK) {
+        return None;
+    }
+    let command = decode_response(reply).ok()?.menu?;
+    pipe::COMMANDS
+        .contains(&command.as_str())
+        .then_some(command)
 }
 
 /// The `paste` request for a `reply` line that asks for the clipboard.

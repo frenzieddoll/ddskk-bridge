@@ -325,6 +325,10 @@ fn describe(label: &str, taken: bool, response: Option<&Response>) -> String {
     if let Some(w) = &response.warning {
         out += &format!(" warning={w}");
     }
+    // The launcher would do it; the CLI only shows it.
+    if let Some(m) = &response.menu {
+        out += &format!(" menu={m}");
+    }
     out
 }
 

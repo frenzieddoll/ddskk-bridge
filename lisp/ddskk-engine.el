@@ -298,6 +298,11 @@ Return non-nil if it means something."
         (error (ddskk-engine--set-message (error-message-string err))))
       t))))
 
+(defvar ddskk-engine-menu-request nil
+  "The IME's menu command the key just processed asks for, or nil.
+Set by `ddskk-bridge-menu'; the key's result has it as :menu, and the
+frontend does it (Emacs does nothing of the OS's itself).")
+
 ;; クリップボードは OS のもので、エンジンは読まない。貼り付けのキーでは結果に
 ;; :paste を付けて返し、フロントエンドがクリップボードの文字を
 ;; `ddskk-engine-paste' で渡す（プロトコルの paste）。
@@ -387,12 +392,15 @@ Return a plist:
               later until the next key, or nil
   :error      nil, or `command-error' if a command failed
   :paste      non-nil if the key asks for the clipboard text: call
-              `ddskk-engine-paste' with it"
+              `ddskk-engine-paste' with it
+  :menu       the IME's menu command to do after the key (\"restart\"...),
+              or nil; see `ddskk-bridge-menu'"
   (unless (equal ddskk-engine--focused context-id)
     (ddskk-engine-focus context-id t))
   (cl-incf ddskk-engine--key-count)
   (setq ddskk-bridge--pass-key nil
         ddskk-engine--paste-wanted nil
+        ddskk-engine-menu-request nil
         ddskk-engine--message nil
         ddskk-engine--error nil)
   (with-current-buffer (ddskk-engine--buffer context-id)
@@ -472,13 +480,16 @@ The key goes on to the application if DDSKK asked for that
 \(`ddskk-bridge-kakutei-and-pass')."
   (let ((commit (ddskk-engine--take-commit))
         (pass (prog1 ddskk-bridge--pass-key (setq ddskk-bridge--pass-key nil)))
-        (paste (prog1 ddskk-engine--paste-wanted (setq ddskk-engine--paste-wanted nil))))
+        (paste (prog1 ddskk-engine--paste-wanted (setq ddskk-engine--paste-wanted nil)))
+        (menu (prog1 ddskk-engine-menu-request (setq ddskk-engine-menu-request nil))))
     (setq ddskk-engine-mode (ddskk-engine--current-mode))
     (let ((minibuffer (ddskk-engine--minibuffer)))
       (with-current-buffer (or minibuffer (current-buffer))
         (ddskk-engine--prepare-annotation (and minibuffer t))))
     (let ((result (ddskk-engine--result (not pass) commit)))
-      (if paste (append result (list :paste t)) result))))
+      (append result
+              (and paste (list :paste t))
+              (and menu (list :menu menu))))))
 
 (provide 'ddskk-engine)
 ;;; ddskk-engine.el ends here

@@ -912,6 +912,8 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
   貼り付けのキーの応答に paste を付ける。フロントエンドがクリップボードの1行目を要求 paste で送る（Windows では launcher。
   AppContainer の中の DLL はクリップボードを読まなくてよく、DLL も変わらない）。 =ddskk-engine-clipboard-function= （ =w32-get-clipboard-data= ）はなくした。
   ddskk-cli は =--clipboard= 、features-cases.txt は =clipboard:= の行で渡す。
+  あわせて、 =ddskk-bridge-menu= は ddskk-bridge-server.exe を起動せず、キーの応答の menu で launcher に頼むようにした。
+  =ddskk-bridge-disabled-applications= の既定は =("\\`emacs")= にした（ =.exe= を前提にしない。DLL の既定も同じ）。
 - 残り: 実機の TSF テストとベンチ。キーマップへの割り当て方の独立した文書（規則が決まった後。この節の冒頭）。
 
 * 受け入れテスト

@@ -344,6 +344,11 @@ pub struct Response {
     /// send it with a `paste` request and use that reply instead.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paste: bool,
+    /// An item of the IME's menu for the frontend to do after the key
+    /// (`/@restart` and the like): "restart", "open-settings", ...
+    /// Emacs does nothing of the OS's itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menu: Option<String>,
 }
 
 /// Most characters of the clipboard a `paste` request carries.

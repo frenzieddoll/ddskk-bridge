@@ -114,8 +114,7 @@ fn host_exe() -> String {
 /// user's `ddskk-bridge-disabled-applications`: its default, Emacs, which
 /// has DDSKK itself.
 fn disabled_by_default(exe: &str) -> bool {
-    let name = exe.to_lowercase();
-    name.starts_with("emacs") && name.ends_with(".exe")
+    exe.to_lowercase().starts_with("emacs")
 }
 
 impl TextService_Impl {

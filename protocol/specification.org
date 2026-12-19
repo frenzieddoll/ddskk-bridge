@@ -22,10 +22,11 @@ AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続�
 - =ready= の後は上のとおりの JSON Lines。launcher は要求1行を Emacs へ、応答1行をクライアントへ中継する。
   クライアントは =hello= を送らない。応答が =paste= を持てば、launcher が Windows のクリップボードを読んで =paste= を送り、
   その応答をクライアントに渡す（下の「要求」の paste。DLL は paste を送らない）。
+  応答が =menu= を持てば、応答をクライアントに渡した後で、その操作を自分で行う（DLL のメニューと同じ）。
 - 最初の1行が =settings <実行ファイル名>= なら、launcher は ={"disabled":false,"frontend":{…}}= を1行で返して切断する。Emacs は起動しない。
   disabled はそのアプリで IME を使わないか、frontend は open の応答と同じもの。どちらも、最後に動いた Emacs から config で受け取り、
   %LOCALAPPDATA%\ddskk-bridge\settings.json に保存した値で、まだなければ ={}= 。DLL は入力欄に入るとき（1秒に1回まで）に尋ね、
-  frontend は Emacs につながっていないときだけ使う。disabled がなければ、Emacs（emacs*.exe）だけを無効とみなす。
+  frontend は Emacs につながっていないときだけ使う。disabled がなければ、Emacs（名前が emacs で始まるもの）だけを無効とみなす。
 - 最初の1行は、 =start= / =probe= の代わりに IME のメニューのコマンドでもよい（下）。
 - クライアントは SECURITY_IDENTIFICATION で開く（launcher はクライアントになりすませない）。
 - launcher は従来どおり %LOCALAPPDATA%\ddskk-bridge\server.json（ポート・トークン・pid）も書く（テスト・ツール用）。
@@ -127,6 +128,7 @@ modifiers は ctrl / shift / alt。repeat は将来用。Emacs のイベント�
 | warning | command-error。コマンドがエラーで終わったとき（文は message に入る） |
 | frontend | open の応答だけ。利用者のフロントエンド設定（下記） |
 | paste | true なら、クリップボードの文字を paste で送ってほしい（上の「要求」）。ないときは省く |
+| menu | キーの後でフロントエンドにしてほしい IME のメニューの操作（"restart"・"open-settings"・"open-folder"・"open-log"・"merge"・"version"）。 =ddskk-bridge-menu= （/@restart など）から。ないときは省く |
 
 frontend は個人設定（~/.ddskk-bridge/user/init.el）の変数から作る。値のない項目は既定値を使う。
 - =panel_font= 候補一覧・辞書登録のフォント名（ddskk-bridge-panel-font）。既定は Windows のメッセージ用フォント
