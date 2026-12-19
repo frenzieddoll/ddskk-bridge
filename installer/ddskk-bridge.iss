@@ -106,6 +106,12 @@ ja.Dict_itaiji=itaiji: 異体字
 en.Dict_itaiji=itaiji: Variant kanji
 ja.Dict_bridge=bridge: IME のコマンド（/@restart で Emacs を再起動 など。確かめてから行う）
 en.Dict_bridge=bridge: IME commands (/@restart restarts Emacs, ...; asks first)
+ja.Options=オプション:
+en.Options=Options:
+ja.FastStart=日本語入力を速く始める（DDSKK と選んだ辞書を、インストールのときに読み込んでおく。インストールが約 20 秒延び、ディスクを 25〜45 MB 使う）
+en.FastStart=Start Japanese input faster (read DDSKK and the chosen dictionaries now; setup takes about 20 s more and 25-45 MB of disk)
+ja.Dumping=辞書を読み込んで、日本語入力が速く始まるようにしています…
+en.Dumping=Reading the dictionaries so that Japanese input starts fast...
 
 ; One "type" only, so setup shows just the list. The dictionaries go into
 ; Program Files: DDSKK runs Lisp in them, so changing them should need an
@@ -174,6 +180,13 @@ Source: "{#StageDir}\emacs\*"; DestDir: "{app}\emacs"; Flags: ignoreversion recu
 Source: "{#StageDir}\doc\*"; DestDir: "{app}\doc"; Flags: ignoreversion recursesubdirs
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs
 
+; Options, on a page of their own after the dictionaries. Checked unless
+; unticked, also when updating from a version without them (Setup keeps
+; which tasks were unticked).
+[Tasks]
+; [Run] makes emacs\ddskk-bridge.pdmp.
+Name: "faststart"; Description: "{cm:FastStart}"; GroupDescription: "{cm:Options}"
+
 [InstallDelete]
 ; Files of an earlier version that this one does not have, and
 ; dictionaries no longer chosen.
@@ -187,11 +200,19 @@ Type: filesandordirs; Name: "{app}\licenses"
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ddskk-bridge-server"; ValueData: """{app}\ddskk-bridge-server.exe"""; Flags: uninsdeletevalue
 
 [Run]
+; Emacs with DDSKK and the chosen dictionaries read, which the launcher
+; starts from (lisp\ddskk-bridge-dump.el). Made here because it holds the
+; dictionaries chosen above and works only with this emacs.exe. Nothing of
+; the user's goes into it. If it fails, or "faststart" is not chosen, Emacs
+; starts without it ([InstallDelete] removed any earlier one with emacs\).
+Filename: "{app}\emacs\bin\emacs.exe"; Parameters: "-Q --batch -L ""{app}\lisp"" -l ddskk-bridge-dump -f ddskk-bridge-dump ""{app}\emacs\ddskk-bridge.pdmp"""; StatusMsg: "{cm:Dumping}"; Tasks: faststart; Flags: runhidden
 ; As the user who ran setup, not elevated: applications must be able to
 ; reach the launcher's pipe.
 Filename: "{app}\ddskk-bridge-server.exe"; Flags: nowait runasoriginaluser
 
 [UninstallDelete]
+; Made at install time ([Run] above).
+Type: files; Name: "{app}\emacs\ddskk-bridge.pdmp"
 ; DLL copies set aside earlier, if free now (else deleted at restart).
 Type: files; Name: "{app}\bin\*.old-*"
 Type: files; Name: "{app}\*.old-*"

@@ -182,7 +182,7 @@ KANA is what typing \"ka\" gives after C-j."
                  '(nil ((start ("j" "ctrl"))
                         (latin ("j" "ctrl"))
                         (japanese ("j" "ctrl"))
-                        (henkan ("escape")))))))
+                        (henkan ("escape") ("g" "ctrl") ("j" "ctrl") ("m" "ctrl") ("return")))))))
 
 ;; C-j をほかのキーに変える。元のキーは受け取らない。
 (ert-deftest ddskk-bridge-keys-rebound ()
@@ -204,8 +204,23 @@ KANA is what typing \"ka\" gives after C-j."
     '(nil (((start ("henkan"))
             (latin ("henkan"))
             (japanese ("muhenkan") ("space" "shift"))
-            (henkan ("escape")))
+            (henkan ("escape") ("g" "ctrl") ("j" "ctrl") ("m" "ctrl") ("return")))
            nil t "か" nil t latin t hiragana t latin)))))
+
+;; 変換中は keymap だけで決める。名前が skk- で始まる命令でも、Emacs 全体の
+;; keymap にしかなければ何もしない。`ddskk-bridge-pass-to-ddskk' で渡せる。
+(ert-deftest ddskk-bridge-keys-composing-by-keymap ()
+  (should
+   (equal
+    (ddskk-bridge-init-test--eval-with
+     "(global-set-key (kbd \"C-o\") #'skk-kakutei)
+(defun my/commit () (interactive) (skk-kakutei))
+(global-set-key (kbd \"C-t\") #'my/commit)
+(keymap-set ddskk-bridge-henkan-map \"C-t\" #'ddskk-bridge-pass-to-ddskk)\n"
+     '(list (type ?\C-j ?K ?a ?\C-o)
+            (plist-get (ddskk-engine-key "a" nil) :preedit)
+            (type ?\C-t)))
+    '(nil ("" "▽か" "か")))))
 
 ;; 自分で書いた命令を、未確定がないときも変換中も使える。
 (ert-deftest ddskk-bridge-keys-user-commands ()
@@ -468,6 +483,49 @@ KANA is what typing \"ka\" gives after C-j."
                    (expand-file-name "~/.ddskk-bridge/"))))
   (ddskk-bridge-test--with-dictionaries '((app "SKK-JISYO.S" euc-jp "") (app "SKK-JISYO.ML" euc-jp ""))
     (should (equal (file-name-nondirectory (car (ddskk-bridge-dictionaries-base))) "SKK-JISYO.ML"))))
+
+;; pdmp（ddskk-bridge-dump.el）から起動したときにすること。
+(ert-deftest ddskk-bridge-start-sets-the-user-paths ()
+  (let ((skk-jisyo "/where/the/dump/was/made/jisyo")
+        (skk-init-file "/where/the/dump/was/made/init")
+        (load-path nil))
+    (should (memq 'skk-jisyo (ddskk-bridge--user-path-variables)))
+    (should (memq 'skk-study-file (ddskk-bridge--user-path-variables)))
+    (should-not (memq 'skk-user-directory (ddskk-bridge--user-path-variables)))
+    (ddskk-bridge--start)
+    (should (equal skk-jisyo (expand-file-name "jisyo" skk-user-directory)))
+    (should (equal skk-init-file (expand-file-name "init" skk-user-directory)))
+    (should (equal load-path (list ddskk-bridge-ddskk-directory)))))
+
+(ert-deftest ddskk-bridge-preloaded-dictionaries ()
+  (let ((entries ";; okuri-ari entries.\n;; okuri-nasi entries.\nあ /亜/\n"))
+    (ddskk-bridge-test--with-dictionaries
+        `((app "SKK-JISYO.geo" euc-jp ,entries)
+          (app "SKK-JISYO.jinmei" euc-jp ,entries)
+          (app "SKK-JISYO.law" euc-jp ,entries)
+          (user "SKK-JISYO.jinmei" utf-8 ,entries))
+      (let ((skk-large-jisyo nil)
+            (skk-cdb-large-jisyo nil)
+            (ddskk-bridge-dictionaries--preloaded nil)
+            (names '(" *SKK-JISYO.geo*" " *SKK-JISYO.jinmei*" " *SKK-JISYO.law*")))
+        (unwind-protect
+            (progn
+              ;; インストール先の辞書だけを読む。
+              (ddskk-bridge-dictionaries-preload)
+              (should (= 3 (length ddskk-bridge-dictionaries--preloaded)))
+              (should (seq-every-p #'get-buffer names))
+              ;; 個人設定: geo はインストール先のもの、jinmei は自分で置いたもの。
+              ;; law は使わない。
+              (ddskk-bridge-add-jisyo "SKK-JISYO.geo")
+              (ddskk-bridge-add-jisyo "SKK-JISYO.jinmei")
+              (ddskk-bridge-dictionaries-drop-unused)
+              (should (get-buffer " *SKK-JISYO.geo*"))
+              ;; 名前が同じ別のファイル: 残すと、DDSKK はこのバッファを使ってしまう。
+              (should-not (get-buffer " *SKK-JISYO.jinmei*"))
+              (should-not (get-buffer " *SKK-JISYO.law*"))
+              (should-not ddskk-bridge-dictionaries--preloaded))
+          (dolist (name names)
+            (when (get-buffer name) (kill-buffer name))))))))
 
 (provide 'ddskk-bridge-init-test)
 ;;; ddskk-bridge-init-test.el ends here
