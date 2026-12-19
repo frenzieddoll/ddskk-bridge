@@ -40,6 +40,12 @@ function Stop-TestServer($server) {
     if (-not $server) { return }
     # With --foreground, Emacs is not in the launcher's job: stop both.
     if ($server.Info) { Stop-Process -Id $server.Info.pid -Force -ErrorAction SilentlyContinue }
+    # And the one of now, if a test restarted Emacs (<restart-emacs>).
+    $discovery = Join-Path $env:LOCALAPPDATA 'ddskk-bridge\server.json'
+    if (Test-Path -LiteralPath $discovery) {
+        $now = Get-Content -LiteralPath $discovery -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json -ErrorAction SilentlyContinue
+        if ($now -and $now.pid) { Stop-Process -Id $now.pid -Force -ErrorAction SilentlyContinue }
+    }
     if ($server.Process -and -not $server.Process.HasExited) {
         Stop-Process -Id $server.Process.Id -Force -ErrorAction SilentlyContinue
     }
