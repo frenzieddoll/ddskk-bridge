@@ -53,6 +53,12 @@ pub enum RequestBody {
     Close {
         context: String,
     },
+    /// The clipboard text a key asked for (a reply with `paste`): the
+    /// engine does not read the OS's clipboard. See [`paste_text`].
+    Paste {
+        context: String,
+        text: String,
+    },
     /// Merge an SKK dictionary file into the personal dictionary. Carries
     /// the token again, so that clients of the launcher's pipe (which do
     /// not know it) cannot ask for it.
@@ -334,6 +340,47 @@ pub struct Response {
     /// The reply of `config`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<ConfigStatus>,
+    /// The key asks for the clipboard text (a paste in a registration):
+    /// send it with a `paste` request and use that reply instead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paste: bool,
+    /// An item of the IME's menu for the frontend to do after the key
+    /// (`/@restart` and the like): "restart", "open-settings", ...
+    /// Emacs does nothing of the OS's itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menu: Option<String>,
+}
+
+/// Most characters of the clipboard a `paste` request carries.
+pub const PASTE_MAX_CHARS: usize = 1000;
+
+/// What a `paste` request carries of the clipboard `text`: its first
+/// line, at most [`PASTE_MAX_CHARS`] characters (the engine pastes one
+/// line, and the rest of the clipboard is none of its business).
+pub fn paste_text(text: &str) -> String {
+    text.split(['\r', '\n'])
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take(PASTE_MAX_CHARS)
+        .collect()
+}
+
+/// The `paste` request answering `reply`, if it asks for the clipboard:
+/// same id, same context, the first line of `clipboard`. A frontend sends
+/// it and uses its reply in place of `reply`.
+pub fn paste_request(reply: &Response, clipboard: &str) -> Option<Request> {
+    if !reply.paste {
+        return None;
+    }
+    Some(Request {
+        v: PROTOCOL_VERSION,
+        id: reply.id?,
+        body: RequestBody::Paste {
+            context: reply.context.clone()?,
+            text: paste_text(clipboard),
+        },
+    })
 }
 
 /// The reply of `config`: problems with the personal settings, ready to
@@ -572,6 +619,64 @@ pub fn decode_response(line: &[u8]) -> Result<Response, DecodeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paste_request_and_reply() {
+        let line = encode_request(&Request {
+            v: PROTOCOL_VERSION,
+            id: 3,
+            body: RequestBody::Paste {
+                context: "c1".into(),
+                text: paste_text("貼る\r\nほか"),
+            },
+        });
+        assert_eq!(
+            String::from_utf8(line).unwrap(),
+            "{\"v\":1,\"id\":3,\"op\":\"paste\",\"context\":\"c1\",\"text\":\"貼る\"}\n"
+        );
+        let reply = decode_response(br#"{"v":1,"id":2,"ok":true,"handled":true,"paste":true}"#);
+        assert!(reply.unwrap().paste);
+        let reply = decode_response(br#"{"v":1,"id":2,"ok":true}"#);
+        assert!(!reply.unwrap().paste);
+    }
+
+    #[test]
+    fn paste_request_answers_a_reply() {
+        let reply = |json: &str| decode_response(json.as_bytes()).unwrap();
+        let asks = reply(r#"{"v":1,"id":7,"ok":true,"context":"c1","paste":true}"#);
+        assert_eq!(
+            paste_request(&asks, "怪綺談\nほか"),
+            Some(Request {
+                v: PROTOCOL_VERSION,
+                id: 7,
+                body: RequestBody::Paste {
+                    context: "c1".into(),
+                    text: "怪綺談".into()
+                },
+            })
+        );
+        assert_eq!(
+            paste_request(&reply(r#"{"v":1,"id":7,"ok":true,"context":"c1"}"#), "x"),
+            None
+        );
+        assert_eq!(
+            paste_request(&reply(r#"{"v":1,"id":7,"ok":true,"paste":true}"#), "x"),
+            None
+        );
+    }
+
+    #[test]
+    fn paste_text_is_one_short_line() {
+        assert_eq!(paste_text(""), "");
+        assert_eq!(paste_text("\nabc"), "");
+        assert_eq!(paste_text("怪綺談\n"), "怪綺談");
+        assert_eq!(
+            paste_text(&"あ".repeat(PASTE_MAX_CHARS + 5))
+                .chars()
+                .count(),
+            PASTE_MAX_CHARS
+        );
+    }
 
     fn request(id: u64, body: RequestBody) -> String {
         String::from_utf8(encode_request(&Request {

@@ -18,6 +18,15 @@
 ;; keymap 以外）にあるキーを DDSKK が処理し、ほかのキーは何もしない。
 ;; DDSKK の keymap や変数もそのまま効く。
 ;;
+;; Windows の編集のキーは、`ddskk-bridge-henkan-map' で Emacs のキーに読み替える
+;; （計画書の「キーの変換規則」）。割り当てる先を 1 キーのキーボードマクロにする:
+;;
+;;   (keymap-set ddskk-bridge-henkan-map "<left>" "C-b")
+;;
+;; 読み替えたキーは、▽ の読みの中・登録の欄では Emacs のキーとして動く。
+;; Emacs のキー（C-b など）そのものは、DDSKK の keymap になければ何もしない。
+;; Enter は <return>、Ctrl+M は RET（C-m）として届く。"RET" と書いたキーは両方。
+;;
 ;; 割り当てと、IME に知らせる「受け取るキー」の一覧は、同じ keymap から作る
 ;; （`ddskk-bridge-keys-finish'）。
 
@@ -26,6 +35,8 @@
 (require 'cl-lib)
 
 (declare-function ddskk-bridge--config-error "ddskk-bridge-init")
+(declare-function skk-kakutei "skk")
+(defvar skk-henkan-mode)
 
 (defvar ddskk-bridge-latin-mode-map (make-sparse-keymap)
   "Keys the IME takes in ASCII mode.
@@ -51,14 +62,28 @@ to DDSKK as Emacs would, global keymap included.")
                    (,ddskk-bridge-j-mode-map
                     ("C-j" . ddskk-bridge-hiragana-set))
                    (,ddskk-bridge-henkan-map
-                    ;; AutoHotkey で C-g を ESC にしていても使えるように。
-                    ("<escape>" . keyboard-quit)
                     ;; DDSKK が Emacs 全体の keymap のまま扱うキー（newline・
                     ;; keyboard-quit への advice、`skk-kakutei-key' を変えたときの
-                    ;; C-j）。
-                    ("RET" . ddskk-bridge-pass-to-ddskk)
+                    ;; C-j）。Ctrl+M（RET）は受け取らない。
+                    ("<return>" . ddskk-bridge-pass-to-ddskk)
                     ("C-g" . ddskk-bridge-pass-to-ddskk)
-                    ("C-j" . ddskk-bridge-pass-to-ddskk))))
+                    ("C-j" . ddskk-bridge-pass-to-ddskk)
+                    ;; Windows の編集のキーを Emacs のキーに読み替える。
+                    ("<escape>" . "C-g")
+                    ("<left>" . "C-b")
+                    ("<right>" . "C-f")
+                    ("<home>" . "C-a")
+                    ("<end>" . "C-e")
+                    ("<delete>" . "C-d")
+                    ("C-z" . "C-/")
+                    ("C-<left>" . "M-b")
+                    ("C-<right>" . "M-f")
+                    ("C-<backspace>" . "M-DEL")
+                    ("C-<delete>" . "M-d")
+                    ("C-v" . "C-y")
+                    ;; ▼ では確定してアプリへ（本家は確定して next-line）。
+                    ("<up>" . ddskk-bridge-kakutei-and-pass)
+                    ("<down>" . ddskk-bridge-kakutei-and-pass))))
     (setcdr map nil)
     (pcase-dolist (`(,key . ,command) keys)
       (keymap-set map key command))))
@@ -91,10 +116,19 @@ In `ddskk-bridge-henkan-map', this gives the key to DDSKK while
 composing even when only the global keymap has it."
   (interactive)
   (let* ((keys (this-command-keys-vector))
-         (command (let ((ddskk-bridge--latin-keys nil)
-                        (ddskk-bridge--j-keys nil)
-                        (ddskk-bridge--henkan-keys nil))
-                    (key-binding keys t))))
+         (lookup (lambda (keys)
+                   (let ((ddskk-bridge--latin-keys nil)
+                         (ddskk-bridge--j-keys nil)
+                         (ddskk-bridge--henkan-keys nil))
+                     (key-binding keys t))))
+         (command (funcall lookup keys)))
+    ;; <return> などは、Emacs と同じく RET などとしても引く。
+    (unless (commandp command)
+      (let ((translated (lookup-key local-function-key-map keys)))
+        (when (arrayp translated)
+          (setq keys translated
+                command (funcall lookup keys)
+                last-command-event (aref keys (1- (length keys)))))))
     (when (and (commandp command) (not (eq command this-command)))
       (setq this-command command
             real-this-command command)
@@ -105,6 +139,39 @@ composing even when only the global keymap has it."
   (let ((binding (and event (lookup-key map (vector event)))))
     (and (commandp binding) binding)))
 
+(defvar ddskk-bridge--pass-key nil
+  "Non-nil: the key just processed goes on to the application.
+Set by `ddskk-bridge-kakutei-and-pass'; the engine reads and clears it.")
+
+(defun ddskk-bridge-kakutei-and-pass ()
+  "In ▼, commit and give the key to the application; elsewhere do nothing.
+For ↑↓: DDSKK commits and moves to the next line there."
+  (interactive)
+  ;; コマンドループは、この後で `this-command' を `last-command' に写す。
+  (setq this-command nil)
+  (when (and (eq skk-henkan-mode 'active) (not (minibufferp)))
+    (skk-kakutei)
+    (setq ddskk-bridge--pass-key t)))
+
+(defconst ddskk-bridge-emacs-keys
+  '("C-f" "C-b" "C-a" "C-e" "C-d" ("C-h" . "DEL"))
+  "The keys `ddskk-bridge-emacs-keys' makes work while composing.
+A key, or (KEY . AS-KEY).")
+
+(defun ddskk-bridge-emacs-keys ()
+  "Make Emacs's motion and deletion keys work while composing.
+In ▽ and the registration field, C-f C-b C-a C-e C-d move and delete as
+in Emacs, and C-h deletes backward; the application then does not get
+them (Ctrl+F, Ctrl+B, ... while composing).  The option of setup
+\(\"Emacs のキー\") calls this in site-start.el.  Undo one with
+`keymap-unset' on `ddskk-bridge-henkan-map'."
+  (dolist (key ddskk-bridge-emacs-keys)
+    (let ((key (if (consp key) (car key) key))
+          (as (if (consp key) (cdr key) key)))
+      ;; Windows のキーと同じく、読み替え（キーボードマクロ）にする: C-f
+      ;; そのものは、変換中は何もしない。
+      (keymap-set ddskk-bridge-henkan-map key as))))
+
 ;;;; Keys and the protocol
 ;;
 ;; プロトコルのキー（protocol/specification.org の「キー」）と Emacs の
@@ -112,7 +179,7 @@ composing even when only the global keymap has it."
 ;; 使える別名（端末・X・Windows の Emacs での呼び名）。
 
 (defconst ddskk-bridge-keys--names
-  `(("return" ?\r return) ("backspace" ?\d backspace) ("space" ?\s)
+  `(("return" return ?\r) ("backspace" ?\d backspace) ("space" ?\s)
     ("tab" ?\t tab) ("escape" escape ?\e)
     ("left" left) ("right" right) ("up" up) ("down" down)
     ("home" home) ("end" end) ("pageup" prior) ("pagedown" next)
@@ -193,6 +260,10 @@ start Emacs), each with a list of (SYMBOL MODIFIER...).")
     "ASCII 入力で打てなくなるので使えません")
    ((and (not (characterp event)) (null (ddskk-bridge-keys--protocol event)))
     "IME が受け取れないキーです")
+   ((and (arrayp binding) (/= (length binding) 1))
+    "読み替える先（キーボードマクロ）は 1 キーにしてください")
+   ((and (arrayp binding) (not (eq state 'henkan)))
+    "キーの読み替えは ddskk-bridge-henkan-map だけで使えます")
    ((not (commandp binding))
     (format "%S は命令ではありません（関数なら (interactive) が要ります）" binding))))
 

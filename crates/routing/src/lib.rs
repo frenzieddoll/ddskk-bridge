@@ -519,6 +519,8 @@ mod tests {
             merge: None,
             stats: None,
             config: None,
+            paste: false,
+            menu: None,
         }
     }
 

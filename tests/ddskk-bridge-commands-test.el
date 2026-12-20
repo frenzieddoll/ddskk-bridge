@@ -109,11 +109,16 @@
     (should (equal (car (ddskk-bridge-commands-test--run "/ @fail SPC RET a")) "あ"))))
 
 (ert-deftest ddskk-bridge-commands-menu ()
+  ;; Emacs は OS のことをしない: yes と答えたキーの結果の :menu で、フロントエンドに頼む。
   (should-error (ddskk-bridge-menu "format-c") :type 'user-error)
-  (let ((ddskk-bridge-root (make-temp-file "ddskk-root" t)))
-    (unwind-protect
-        (should-error (ddskk-bridge-menu "restart") :type 'user-error)
-      (delete-directory ddskk-bridge-root t))))
+  (let ((file (expand-file-name "dict/SKK-JISYO.bridge" ddskk-bridge-commands-test--root)))
+    (ddskk-engine-test--with ((skk-extra-jisyo-file-list (list (cons file 'utf-8))))
+      (pcase-let ((`(,_ ,last) (ddskk-bridge-commands-test--run "/ @log SPC RET y e s RET")))
+        (should (equal (plist-get last :menu) "open-log")))
+      (pcase-let ((`(,_ ,last) (ddskk-bridge-commands-test--run "/ @log SPC RET n o RET")))
+        (should-not (plist-get last :menu)))
+      (pcase-let ((`(,_ ,last) (ddskk-bridge-commands-test--run "a")))
+        (should-not (plist-get last :menu))))))
 
 (ert-deftest ddskk-bridge-commands-dictionary ()
   ;; 同梱の辞書: 並び順、IME のメニューにある操作だけ、確かめてから行う。

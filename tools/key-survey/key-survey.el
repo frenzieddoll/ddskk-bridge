@@ -25,10 +25,10 @@
 (advice-add (quote suspend-frame) :override (function ignore)) (advice-add (quote suspend-emacs) :override (function ignore))
 (dolist (f (quote (quoted-insert universal-argument execute-extended-command isearch-forward isearch-backward))) (advice-add f :override (function ignore)))
 (defvar kb-keys '("a" "A" "l" "L" "q" "Q" "x" "X" "/" "@" "\\" "." "," "-" "[" "1"
-  "SPC" "RET" "TAB" "<backtab>" "DEL" "<escape>" "<delete>" "<left>" "<right>" "<up>" "<down>" "<home>" "<end>" "<prior>" "<next>" "<insert>" "<f1>" "<f5>"
+  "SPC" "<return>" "TAB" "<backtab>" "DEL" "<escape>" "<delete>" "<left>" "<right>" "<up>" "<down>" "<home>" "<end>" "<prior>" "<next>" "<insert>" "<f1>" "<f5>"
   "C-a" "C-b" "C-c" "C-d" "C-e" "C-f" "C-g" "C-h" "C-i" "C-j" "C-k" "C-l" "C-m" "C-n" "C-o" "C-p" "C-q" "C-r" "C-s" "C-t" "C-u" "C-v" "C-w" "C-x" "C-y" "C-z"
   "C-@" "C-[" "C-\\" "C-]" "C-^" "C-_" "C-/" "C-SPC" "C-<return>" "S-SPC" "S-<return>" "C-<left>" "C-<right>" "M-x"))
-(defvar kb-states '(("英数" . "") ("ひらがな" . "C-j") ("カタカナ" . "C-j q") ("▽" . "C-j Ka") ("▼" . "C-j Kanji SPC") ("候補一覧" . "C-j Kanji SPC SPC SPC SPC SPC") ("登録の欄" . "C-j Hoge SPC") ("登録の欄（文字あり）" . "C-j Hoge SPC aiu C-b")))
+(defvar kb-states '(("英数" . "") ("ひらがな" . "C-j") ("カタカナ" . "C-j q") ("▽" . "C-j Ka") ("▼" . "C-j Kanji SPC") ("候補一覧" . "C-j Kanji SPC SPC SPC SPC SPC") ("登録の欄" . "C-j Hoge SPC") ("登録の欄（文字あり）" . "C-j Hoge SPC aiu <left>")))
 (defun kb-local (event)
   (let ((b (seq-some (lambda (map) (and (not (eq map (current-global-map)))
                                         (let ((b (lookup-key map (vector event)))) (and (not (numberp b)) b))))

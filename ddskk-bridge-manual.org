@@ -11,9 +11,11 @@ init.el で使うもの。くわしくは、下の同じ名前の見出しか、
 |------+------+--------+------------|
 | =ddskk-bridge-latin-mode-map= | keymap | C-j | ASCII 入力で IME が受け取るキー |
 | =ddskk-bridge-j-mode-map= | keymap | C-j | 日本語入力で、未確定がないときに受け取るキー |
-| =ddskk-bridge-henkan-map= | keymap | ESC、RET、C-g、C-j | 変換中（▽・▼）だけのキー |
+| =ddskk-bridge-henkan-map= | keymap | Enter、C-g、C-j、Windows のキーの読み替え | 変換中（▽・▼）だけのキー |
 | =ddskk-bridge-pass-to-ddskk= | 命令 | | キーを、IME の keymap がないときと同じに DDSKK へ渡す |
+| =ddskk-bridge-kakutei-and-pass= | 命令 | | ▼ なら確定してキーをアプリへ渡す（↑↓） |
 | =ddskk-bridge-hiragana-set= | 命令 | | 日本語入力に入る・確定する |
+| =ddskk-bridge-emacs-keys= | 関数 | | 変換中に C-f C-b C-a C-e C-d C-h を Emacs と同じにする（インストールの選択肢） |
 | =ddskk-bridge-add-jisyo= | 関数 | | 辞書を足す |
 | =ddskk-bridge-on-commit= | 関数 | | 確定したときに実行する候補（コマンド） |
 | =ddskk-bridge-menu= | 関数 | | メニューの操作をする |
@@ -38,6 +40,7 @@ init.el で使うもの。くわしくは、下の同じ名前の見出しか、
 | =~/.ddskk-bridge/user/study= | 文脈の学習（ =skk-study= を使うときだけ） |
 | =~/.ddskk-bridge/jisyo/= | 自分で用意した辞書を置く所 |
 | =C:\Program Files\ddskk-bridge\dict\= | インストーラーで選んだ辞書 |
+| =C:\Program Files\ddskk-bridge\site-start.el= | インストールの選択肢の設定（選んだときだけ）。init.el より先に読む。次のインストールで戻るので、手で書き換えない（自分の設定は init.el に） |
 | =%LOCALAPPDATA%\ddskk-bridge\emacs.log= | 常駐 Emacs の出力。ひとつ前の Emacs のものは =emacs.log.old= |
 =~= は =%USERPROFILE%= （ふつうは =C:\Users\ユーザー名= ）。
 
@@ -88,7 +91,7 @@ IME がアプリから受け取るキーは、3 つの keymap に Emacs の =key
 |--------+------------+------|
 | =ddskk-bridge-latin-mode-map= | ASCII 入力 | C-j → =ddskk-bridge-hiragana-set= |
 | =ddskk-bridge-j-mode-map= | 日本語入力で、未確定がないとき | 同上 |
-| =ddskk-bridge-henkan-map= | 変換中（▽・▼） | ESC → =keyboard-quit= （取消）、RET・C-g・C-j → =ddskk-bridge-pass-to-ddskk= |
+| =ddskk-bridge-henkan-map= | 変換中（▽・▼） | Enter・C-g・C-j → =ddskk-bridge-pass-to-ddskk= 、↑↓ → =ddskk-bridge-kakutei-and-pass= 、Windows のキーの読み替え（下の「Windows のキーの読み替え」） |
 
 - *ASCII 入力*: ここにあるキーだけを受け取る。ほかはすべてアプリに渡る。
 - *日本語入力で、未確定がないとき*: ここにあるキーと、文字・SPC だけを受け取る。 =skk-j-mode-map= に割り当てたキーも、
@@ -97,8 +100,51 @@ IME がアプリから受け取るキーは、3 つの keymap に Emacs の =key
   =global-map= は除く）にあるキーを DDSKK が処理し、ほかのキーは何もしない。 =skk-kakutei-key= など DDSKK の設定も
   そのまま効くので、DDSKK の設定で足りなければここを使う。ここの割り当ては DDSKK のものより優先する。
   =global-map= にしかないキー（ =global-set-key= したキーなど）を変換中に使うときは、ここで
-  =ddskk-bridge-pass-to-ddskk= に割り当てる。DDSKK が =global-map= のまま扱う RET・C-g・C-j は、既定で割り当ててある。
+  =ddskk-bridge-pass-to-ddskk= に割り当てる。DDSKK が =global-map= のまま扱う Enter・C-g・C-j は、既定で割り当ててある。
   変換・無変換キーだけは、ここに割り当てたときに受け取る。
+
+** Windows のキーの読み替え
+変換中は、Windows の編集のキーを Emacs のキーとして DDSKK に渡す。 =ddskk-bridge-henkan-map= で、キーを
+1 キーのキーボードマクロ（Emacs のキーの文字列）に割り当てたもの:
+#+begin_src emacs-lisp
+(keymap-set ddskk-bridge-henkan-map "<left>" "C-b")
+#+end_src
+| Windows のキー | Emacs のキー | 効くところ |
+|----------------+--------------+------------|
+| ←、→ | C-b、C-f | ▽ の読みの中、入力欄 |
+| Home、End | C-a、C-e | ▽ の読みの中（読みの先頭・末尾）、入力欄 |
+| Delete | C-d | ▽ の読みの中、入力欄 |
+| Esc | C-g | どこでも（取消） |
+| Ctrl+Z | C-/ | ▽・▼（DDSKK の =skk-undo= ） |
+| Ctrl+←、Ctrl+→ | M-b、M-f | 入力欄 |
+| Ctrl+BS、Ctrl+Delete | M-DEL、M-d | 入力欄 |
+| Ctrl+V | C-y | 入力欄（クリップボードの 1 行目を貼り付ける。Emacs の kill ring は使わない） |
+読み替えたキーは、DDSKK の keymap と Emacs 全体の keymap のとおりに動く。ただし、▽ の外へはカーソルが出ず、
+▼ と候補一覧では Esc（取消）のほかは何もしない（アプリの文書が見えないため）。入力欄では元に戻す（Ctrl+Z）は何もしない。
+
+Emacs のキー（C-b など）そのものは、DDSKK の keymap になければ何もしない（アプリにも渡さない）。C-b で読みの中を
+動くには、下の =ddskk-bridge-emacs-keys= を使う。
+
+** ddskk-bridge-emacs-keys
+- 種類: 関数 =(ddskk-bridge-emacs-keys)=
+- 変換中（▽ と登録の入力欄）に、次のキーを Emacs と同じにする。そのあいだ、アプリの Ctrl+F（検索）・Ctrl+B（太字）などは効かない
+  （変換していないときはアプリのまま）。
+  | キー | 動き |
+  |------+------|
+  | C-f、C-b | 1 文字進む・戻る |
+  | C-a、C-e | 先頭・末尾へ |
+  | C-d | カーソルの後ろを消す |
+  | C-h | カーソルの前を消す（BS と同じ） |
+- インストーラーの選択肢「変換中に Emacs のキーを使う」を選ぶと、 =site-start.el= （上の「場所と読み込み」）がこれを呼ぶ。
+  選ばずに init.el に =(ddskk-bridge-emacs-keys)= と書いても同じ。
+- 中身は、それぞれのキーを =ddskk-bridge-henkan-map= で自分自身（C-h は DEL）に読み替えるだけ。1 つだけ戻すには:
+  #+begin_src emacs-lisp
+  (keymap-unset ddskk-bridge-henkan-map "C-h" t)
+  #+end_src
+- M-f・M-b、C-n・C-p、変換していないときのキー、C-k・C-y・C-w は、まだない（予定は計画書）。
+
+Enter（ ="<return>"= ）と Ctrl+M（ ="RET"= 、 ="C-m"= ）は別のキーとして届く。Ctrl+M は、 =skk-kakutei-key= を
+="\C-m"= にしたときなど DDSKK の keymap にあれば効き、なければ何もしない。
 
 ** 例
 C-l で ASCII 入力に戻る（既定では C-l を受け取らないので、使うならこう書く）。ローマ字の規則に =la= などを足すと、 =l= は次のキーを待つので、代わりのキーがあるとよい:
@@ -144,9 +190,11 @@ Shift+Space で、日本語入力と ASCII 入力を切り替える:
 使えないキーは、起動後のメッセージで知らせて無視する。
 - Alt・Win との組み合わせ
 - =C-x C-j= のような 2 打鍵以上のキー
+- 2 キー以上のキーボードマクロへの読み替えと、 =ddskk-bridge-henkan-map= 以外での読み替え
 - ASCII 入力での文字・SPC・RET・TAB・BS（打てなくなるため）
 
-C-m と RET、C-i と TAB は、Emacs では同じキーなので、片方に割り当てると両方が効く。
+C-m と RET、C-i と TAB は、Emacs では同じキーなので、片方に割り当てると両方が効く。RET と書いたキーは Enter と Ctrl+M の両方、
+="<return>"= は Enter だけ。
 
 ** ddskk-bridge-hiragana-set
 - 種類: 命令
@@ -211,7 +259,7 @@ C-m と RET、C-i と TAB は、Emacs では同じキーなので、片方に割
 
 * アプリ
 ** ddskk-bridge-disabled-applications
-- 種類: 変数（既定は =("\\`emacs.*\\.exe\\'")= ）
+- 種類: 変数（既定は =("\\`emacs")= 。名前が emacs で始まるもの）
 - IME を使わないアプリ。実行ファイル名（フォルダーは除く）に一致する正規表現のリストで、一致したアプリには
   すべてのキーを渡す。
 #+begin_src emacs-lisp
@@ -312,8 +360,9 @@ init.el に =(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")= と書けば使える�
 ** ddskk-bridge-menu
 - 種類: 関数 =(ddskk-bridge-menu 操作)=
 - メニューの操作をする。 =操作= は ="restart"= ・ ="open-settings"= ・ ="open-folder"= ・ ="open-log"= ・ ="merge"= ・
-  ="version"= のどれか。実際にはランチャーが行う（下の =--command= ）。ランチャーは頼まれたことを受け付けるとすぐに返事をして、
-  その後で操作をするので、この関数が返った時点では、操作はまだ終わっていないことがある。
+  ="version"= のどれか。Emacs は頼むだけで、実際にはランチャーが行う（Emacs は OS のことをしない）。頼みはこのキーの応答に
+  付けて返り、ランチャーはその応答をアプリに渡してから操作をするので、この関数が返った時点では、操作はまだ始まっていない。
+  1 つのキーで頼めるのは 1 つで、後から呼んだものになる。
   =restart= では、今のキーへの答えを返してから Emacs を終わらせ、起動し直す。
   再起動の後、それまで使っていたアプリでは最初のキーが 1 つ効かない（IME は古い Emacs につながったままで、そのキーで
   切れたことに気付き、キーを捨ててつなぎ直す）。C-j なら 2 回押す。
@@ -363,6 +412,8 @@ init.el に次のように書くと、DDSKK の =skk-study= が使える。既�
 - =ddskk-bridge-jisyo-save-delay= （既定は =3= ）: 個人辞書を最初に更新してから保存するまでの秒数。続けて更新したときは、まとめて
   1 回だけ保存する。長くすると、PC が突然止まったときに失う語が増える。ふつうは変えなくてよい。0.2 までの名前
   =ddskk-server-jisyo-save-delay= でも設定できる。
+- =ddskk-bridge-site-file= （既定は =ddskk-bridge-root= の =site-start.el= ）: インストールの選択肢の設定。個人設定より先に読む。
+  間違いがあれば個人設定の間違いと同じく知らせ、そこまでで動く。
 - =ddskk-bridge-root=: インストール先のフォルダー（ =C:\Program Files\ddskk-bridge\= ）。読むだけで、変えない。
 #+begin_src emacs-lisp
 (expand-file-name "dict" ddskk-bridge-root) ; 入っている辞書のフォルダー

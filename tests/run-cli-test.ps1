@@ -97,18 +97,22 @@ try {
         if (-not $line -or $line.StartsWith('#')) { continue }
         if ($line.StartsWith('[')) {
             Write-Output $line
+            $clipboard = ''
             foreach ($d in 'user', 'jisyo') {
                 $dir = Join-Path $base $d
                 if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
                 New-Item -ItemType Directory -Path $dir | Out-Null
             }
             [IO.File]::WriteAllText((Join-Path $base 'user\init.el'), ";;; -*- lexical-binding: t; -*-`n", $utf8)
+        } elseif ($line -match '^clipboard: (.*)$') {
+            $clipboard = $Matches[1] -replace '\\r', "`r" -replace '\\n', "`n"
         } elseif ($line -match '^(init|jisyo|extra): (.*)$') {
             $file = @{ init = 'user\init.el'; jisyo = 'user\jisyo'; extra = 'jisyo\extra' }[$Matches[1]]
             [IO.File]::AppendAllText((Join-Path $base $file), $Matches[2] + "`n", $utf8)
         } else {
             $keys, $expected = $line -split "`t", 2
-            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') @dumpArgs ($keys -replace '\\$', '\\') 2>$null | Select-Object -Last 1
+            $clipArgs = if ($clipboard) { @('--clipboard', "`"$clipboard`"") } else { @() }
+            $out = & $cli --emacs $Emacs --lisp-dir (Join-Path $Root 'lisp') @dumpArgs @clipArgs ($keys -replace '\\$', '\\') 2>$null | Select-Object -Last 1
             if ($out -eq $expected) {
                 Write-Output "ok    $keys"
             } else {

@@ -74,6 +74,17 @@
 ;; 設定した場合は、DDSKK がそちらを使う。
 (setq skk-server-host nil)
 
+;; 常駐 Emacs は Windows のクリップボードに書かない。kill（登録の欄の
+;; Ctrl+BS → M-DEL など）は Emacs の中の kill ring にだけ入れる。Windows 版の
+;; Emacs はクリップボードへの書き込みを遅延レンダリングにし、中身はほかのアプリ
+;; が読むときにウィンドウで渡すが、--batch の Emacs にはそのウィンドウがない。
+;; クリップボードは空になり、読もうとしたアプリは待たされ、Emacs 自身も自分の
+;; データとして読まなくなる（Ctrl+V で貼り付けられない）。
+(setq select-enable-clipboard nil
+      select-enable-primary nil
+      interprogram-cut-function nil
+      interprogram-paste-function nil)
+
 ;;;; DDSKK の読み込み
 
 ;; ネイティブコンパイル版の Emacs は、.elc を読み込むとその .eln を裏で作り
@@ -266,10 +277,25 @@ FORMAT and ARGS are as for `format'."
          (push (cons symbol (default-value symbol)) values))))
     values))
 
+(defvar ddskk-bridge-site-file (expand-file-name "site-start.el" ddskk-bridge-root)
+  "Settings for every user of this installation, read before the personal ones.
+Setup writes it for its options (as Emacs's site-start.el).  nil: none.")
+
+(defun ddskk-bridge--load-site ()
+  "Load `ddskk-bridge-site-file' if there is one."
+  (when (and ddskk-bridge-site-file (file-exists-p ddskk-bridge-site-file))
+    (condition-case err
+        (load ddskk-bridge-site-file nil 'nomessage 'nosuffix)
+      ((error quit)
+       (ddskk-bridge--config-error "%s: %s" (abbreviate-file-name ddskk-bridge-site-file)
+                                   (error-message-string err))))))
+
 (defun ddskk-bridge--first-skk-mode (orig &rest args)
   "Start DDSKK: call ORIG with ARGS for the first time.
 If that fails because of the personal settings, start without them."
   (advice-remove 'skk-mode #'ddskk-bridge--first-skk-mode)
+  ;; インストールの設定は、個人設定より先に読む（個人設定で変えられる）。
+  (ddskk-bridge--load-site)
   (setq ddskk-bridge--personal-read (ddskk-bridge--personal-state))
   (let ((snapshot (ddskk-bridge--settings-snapshot)))
     (advice-add 'load :around #'ddskk-bridge--load-personal)
@@ -285,6 +311,7 @@ If that fails because of the personal settings, start without them."
                (set-default symbol value)))
            (ddskk-bridge-keys-reset)
            (ddskk-bridge-frontend-reset)
+           (ddskk-bridge--load-site)
            (setq skk-mode nil)
            (kill-local-variable 'skk-rule-tree)
            (let ((ddskk-bridge--ignore-personal t))

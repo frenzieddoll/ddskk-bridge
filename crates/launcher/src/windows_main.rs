@@ -27,7 +27,7 @@ use ddskk_bridge_ipc_client::discovery::ServerInfo;
 use ddskk_bridge_ipc_client::pipe;
 use ddskk_bridge_protocol::{
     ConfigStatus, MAX_LINE_BYTES, PROTOCOL_VERSION, Request, RequestBody, decode_response,
-    encode_request,
+    encode_request, paste_request,
 };
 use windows::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
 use windows::Win32::Foundation::{
@@ -446,12 +446,52 @@ fn relay(emacs: &Arc<Emacs>, pipe: File) -> Result<(), String> {
     // One request in flight: a line from the client, then Emacs's reply.
     while let Some(line) = read_line(&mut pipe_in)? {
         tcp_out.write_all(&line).map_err(|e| e.to_string())?;
-        let Some(reply) = read_line(&mut tcp_in)? else {
+        let Some(mut reply) = read_line(&mut tcp_in)? else {
             break;
         };
+        // A paste asks for the clipboard (the engine does not read it):
+        // send it and give the client that reply instead.
+        if let Some(paste) = paste_wanted(&reply) {
+            tcp_out
+                .write_all(&encode_request(&paste))
+                .map_err(|e| e.to_string())?;
+            let Some(pasted) = read_line(&mut tcp_in)? else {
+                break;
+            };
+            reply = pasted;
+        }
         pipe_out.write_all(&reply).map_err(|e| e.to_string())?;
+        // An item of the IME's menu (/@restart...): after the reply is
+        // back in the application, as when chosen in the menu.
+        if let Some(command) = menu_wanted(&reply) {
+            let emacs = Arc::clone(emacs);
+            thread::spawn(move || crate::menu::run(&emacs, &command));
+        }
     }
     Ok(())
+}
+
+/// The menu command a reply line asks for, if one of `pipe::COMMANDS`.
+fn menu_wanted(reply: &[u8]) -> Option<String> {
+    const MARK: &[u8] = b"\"menu\":";
+    if !reply.windows(MARK.len()).any(|w| w == MARK) {
+        return None;
+    }
+    let command = decode_response(reply).ok()?.menu?;
+    pipe::COMMANDS
+        .contains(&command.as_str())
+        .then_some(command)
+}
+
+/// The `paste` request for a `reply` line that asks for the clipboard.
+fn paste_wanted(reply: &[u8]) -> Option<Request> {
+    // Most replies do not: look before parsing.
+    const MARK: &[u8] = b"\"paste\":true";
+    if !reply.windows(MARK.len()).any(|w| w == MARK) {
+        return None;
+    }
+    let reply = decode_response(reply).ok()?;
+    paste_request(&reply, &crate::clipboard::text().unwrap_or_default())
 }
 
 /// One line with its newline; `None` at the end of the stream.

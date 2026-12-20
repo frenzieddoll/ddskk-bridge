@@ -20,11 +20,13 @@ AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続�
 - 接続したクライアントは最初に1行 =start= か =probe= を送る。launcher は Emacs が動いていなければ
   =start= のときだけ起動し、トークンで =hello= を済ませて =ready= を返す。 =probe= で Emacs がなければ =none= を返して切断する。
 - =ready= の後は上のとおりの JSON Lines。launcher は要求1行を Emacs へ、応答1行をクライアントへ中継する。
-  クライアントは =hello= を送らない。
+  クライアントは =hello= を送らない。応答が =paste= を持てば、launcher が Windows のクリップボードを読んで =paste= を送り、
+  その応答をクライアントに渡す（下の「要求」の paste。DLL は paste を送らない）。
+  応答が =menu= を持てば、応答をクライアントに渡した後で、その操作を自分で行う（DLL のメニューと同じ）。
 - 最初の1行が =settings <実行ファイル名>= なら、launcher は ={"disabled":false,"frontend":{…}}= を1行で返して切断する。Emacs は起動しない。
   disabled はそのアプリで IME を使わないか、frontend は open の応答と同じもの。どちらも、最後に動いた Emacs から config で受け取り、
   %LOCALAPPDATA%\ddskk-bridge\settings.json に保存した値で、まだなければ ={}= 。DLL は入力欄に入るとき（1秒に1回まで）に尋ね、
-  frontend は Emacs につながっていないときだけ使う。disabled がなければ、Emacs（emacs*.exe）だけを無効とみなす。
+  frontend は Emacs につながっていないときだけ使う。disabled がなければ、Emacs（名前が emacs で始まるもの）だけを無効とみなす。
 - 最初の1行は、 =start= / =probe= の代わりに IME のメニューのコマンドでもよい（下）。
 - クライアントは SECURITY_IDENTIFICATION で開く（launcher はクライアントになりすませない）。
 - launcher は従来どおり %LOCALAPPDATA%\ddskk-bridge\server.json（ポート・トークン・pid）も書く（テスト・ツール用）。
@@ -64,6 +66,7 @@ launcher は Emacs を起動するたびに %LOCALAPPDATA%\ddskk-bridge\emacs.lo
 | key | context, generation?, after_app_key?, key | キーを1つ処理する |
 | focus | context, focused | フォーカスの取得・喪失。喪失は未確定を取消し世代を進める |
 | reset | context | 未確定を取消し世代を進める |
+| paste | context, text | 応答に paste のあったキーの続き。text はクリップボードの1行目（最大 1000 文字）。応答はキーと同じ形 |
 | close | context | コンテキストを破棄する |
 | merge_jisyo | token, path | 辞書ファイル path（絶対パス）を個人辞書へマージして保存する |
 | stats | token | サーバーが持っている接続・コンテキスト・エンジンのセッションの数（テスト用） |
@@ -87,6 +90,11 @@ config も token を要る（利用者のファイルのパスを含むため）
 ="config":{"errors":["~/.ddskk-bridge/user/init.el:4: …"]}= 。問題がなければ errors は空。open の応答と同じ frontend と、IME を使わないアプリの正規表現 disabled_applications も入り、launcher が保存して Emacs が動いていないときに使う（パイプの要求 settings）。正規表現は ddskk-bridge-disabled-applications を Rust の regex の書き方に直したもの。読み込みの途中で
 エラーが起きたときは、その手前までの設定で動いている。値がおかしくて DDSKK が起動できなかったときは、
 個人設定なしで動いている。
+
+paste: エンジン（Emacs）は OS のクリップボードを読まない。登録の欄で貼り付けのキー（既定は Ctrl+V、C-y に読み替え）を
+受け取ると、キーの応答に ="paste":true= を付ける。クライアントは同じ id でクリップボードの1行目を paste で送り、その応答を
+キーの応答の代わりに使う（Windows では launcher がする。ddskk-cli は =--clipboard= の文字を送る）。
+常駐 Emacs はクリップボードに書きもしない（kill は Emacs の中の kill ring にだけ入る）。
 
 context は接続ごとの名前空間。切断すると、その接続のコンテキストはすべて破棄される。
 after_app_key が true なら、前の key の後にアプリが別のキーを受け取った（カーソルの前の文字は、最後に確定した文字とは限らない）。
@@ -119,6 +127,8 @@ modifiers は ctrl / shift / alt。repeat は将来用。Emacs のイベント�
 | annotation | ▼で出している候補の注釈 ={"text":"山勘","delay_ms":1000}= 。delay_ms たってから、次のキーまで出す（message_timeout_ms は効かない）。その前に次のキーが来たら出さない。message があればそちらを出す。個人設定の skk-show-annotation が nil（既定）なら省く |
 | warning | command-error。コマンドがエラーで終わったとき（文は message に入る） |
 | frontend | open の応答だけ。利用者のフロントエンド設定（下記） |
+| paste | true なら、クリップボードの文字を paste で送ってほしい（上の「要求」）。ないときは省く |
+| menu | キーの後でフロントエンドにしてほしい IME のメニューの操作（"restart"・"open-settings"・"open-folder"・"open-log"・"merge"・"version"）。 =ddskk-bridge-menu= （/@restart など）から。ないときは省く |
 
 frontend は個人設定（~/.ddskk-bridge/user/init.el）の変数から作る。値のない項目は既定値を使う。
 - =panel_font= 候補一覧・辞書登録のフォント名（ddskk-bridge-panel-font）。既定は Windows のメッセージ用フォント
@@ -144,12 +154,14 @@ effects:
 commit は常に preedit より前に来る（1キーで確定と次の未確定が同時に起きる）。辞書登録、候補一覧の effect はその後に来る。
 
 composing の間、フロントエンドは修飾キー単独以外のすべてのキーを送る（henkan・muhenkan は keys.henkan にあるときだけ）。エンジンは:
-- ddskk-bridge-henkan-map で keyboard-quit に割り当てたキー（既定は ESC）を C-g として扱う（何もないときの ESC は handled=false）。
-- ▽の読みの中では left/right/home/end/delete（と C-b/C-f/C-a/C-e/C-d）で DDSKK と同じに移動・削除する。カーソルは読みの外へは出ない（home・end は読みの先頭・末尾）。
-- ▼での移動、DDSKK の使わないキー（上下矢印、Ctrl+Z など）は何もしない（handled=true）。候補一覧でも同じ。
-- handled=false で effects に確定があれば、それを適用してからアプリにキーを渡す（いまのエンジンは変換中にこれを返さない）。
+- ddskk-bridge-henkan-map で 1 キーのキーボードマクロに割り当てたキー（既定では escape → C-g、left → C-b、right → C-f、home → C-a、end → C-e、delete → C-d、Ctrl+Z → C-/、Ctrl+left/right → M-b/M-f、Ctrl+backspace/delete → M-DEL/M-d、Ctrl+V → C-y）を、その Emacs のキーとして扱う。keyboard-quit に割り当てたキーも C-g として扱う（何もないときの ESC は handled=false）。
+- ▽の読みの中では、読み替えた C-b/C-f/C-a/C-e/C-d で DDSKK と同じに移動・削除する。カーソルは読みの外へは出ない（home・end は読みの先頭・末尾）。読み替えていない C-b などは、DDSKK の keymap になければ何もしない。
+- return は Enter、Ctrl+M は C-m（RET）として DDSKK に届く。C-m は DDSKK の keymap になければ何もしない。
+- ▼で up/down（ddskk-bridge-kakutei-and-pass）は確定して handled=false を返す。▽と候補一覧では何もしない。
+- ▼での移動、DDSKK の使わないキーは何もしない（handled=true）。候補一覧では、読み替えたキーは取消（C-g）のほか何もせず、Emacs 全体の keymap にしかない制御文字（C-] など）も何もしない。
+- handled=false で effects に確定があれば、それを適用してからアプリにキーを渡す。
 
-辞書登録・確認の間、キーはすべて入力欄に入る（composing は true）。入力欄では left/right/home/end/delete（と C-b/C-f/C-a/C-e/C-d）で DDSKK のミニバッファと同じく移動・削除し（▽・▼ のままでもよい）、C-v でクリップボードの1行目を貼り付ける。DDSKK の使わないキーは飲み込む。確認では RET で答える（yes で肯定、no で否定、ほかの答えなら DDSKK と同じくもう一度聞く）。辞書登録では RET は未確定を確定して登録を終え、入力中のものがなければ C-g で登録をやめる。preedit は登録に入る前のまま。
+辞書登録・確認の間、キーはすべて入力欄に入る（composing は true）。入力欄では、読み替えたキーが DDSKK のミニバッファと同じく効き（▽・▼ のままでもよい。単語単位の移動・削除も）、Ctrl+V（C-y）でクリップボードの1行目を貼り付ける（paste）。up/down（入力の履歴）と、元に戻す（Ctrl+Z）、DDSKK の使わないキーは飲み込む。確認では RET で答える（yes で肯定、no で否定、ほかの答えなら DDSKK と同じくもう一度聞く）。辞書登録では RET は未確定を確定して登録を終え、入力中のものがなければ C-g で登録をやめる。preedit は登録に入る前のまま。
 C-g は「否定」を答えるのではなく、Emacs と同じく問いをやめる（quit）。その後どうなるかは尋ねたコマンドが決める（▼で X の削除なら削除しない、 =ddskk-bridge-on-commit= のコマンドならそこで終わる）。
 focus 喪失・reset・close・切断では、利用者の C-g とは別に、尋ねている途中のものもたたんで捨てる。
 

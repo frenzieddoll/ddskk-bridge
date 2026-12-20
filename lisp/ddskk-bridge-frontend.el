@@ -53,7 +53,7 @@ An alist from the mode (`latin', `hiragana', `katakana',
                 :value-type string)
   :group 'ddskk-bridge)
 
-(defcustom ddskk-bridge-disabled-applications '("\\`emacs.*\\.exe\\'")
+(defcustom ddskk-bridge-disabled-applications '("\\`emacs")
   "Applications in which the IME does nothing: every key is theirs.
 A list of regexps, matched with the name of the executable without its
 directory, ignoring case.

@@ -31,10 +31,11 @@ if [ "${2:-}" = --dump ]; then
 fi
 
 failures=0
+clipboard=
 check() {
   keys=$1 expected=$2
   # shellcheck disable=SC2086
-  out=$(HOME=$home "$cli" --lisp-dir "$root/lisp" $dump_args "$keys" 2>/dev/null | tail -n 1)
+  out=$(HOME=$home "$cli" --lisp-dir "$root/lisp" $dump_args --clipboard "$clipboard" "$keys" 2>/dev/null | tail -n 1)
   if [ "$out" = "$expected" ]; then
     echo "ok    $keys"
   else
@@ -81,11 +82,13 @@ while IFS= read -r line; do
   case $line in
     ''|'#'*) ;;
     '['*) echo "$line"
+          clipboard=
           rm -rf "$base/user" "$base/jisyo"; mkdir "$base/user" "$base/jisyo"
           echo ';;; -*- lexical-binding: t; -*-' > "$base/user/init.el" ;;
     'init: '*)  printf '%s\n' "${line#init: }" >> "$base/user/init.el" ;;
     'jisyo: '*) printf '%s\n' "${line#jisyo: }" >> "$base/user/jisyo" ;;
     'extra: '*) printf '%s\n' "${line#extra: }" >> "$base/jisyo/extra" ;;
+    'clipboard: '*) clipboard=$(printf '%b' "${line#clipboard: }") ;;
     *) check "${line%%"$tab"*}" "${line#*"$tab"}" ;;
   esac
 done < "$root/tests/fixtures/features-cases.txt"

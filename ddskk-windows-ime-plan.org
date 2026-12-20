@@ -891,6 +891,44 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - 候補一覧の C-] が取り消しになる（DDSKK がキーを読むところで、abort-recursive-edit を取り消しとして扱う）。
 - C-m が Enter と同じに動く（Emacs では同じ文字）。
 - 表の Ctrl+Z、Ctrl+←→、Ctrl+BackSpace・Ctrl+Delete、Ctrl+V（▽）は、まだない。
+  （→ 2026-12-20 に決めた: ▽ では貼り付けない。貼り付けは登録の欄だけ。状態ごとの表のとおり）
+
+*** 実装（2026-12-20、feat/key-rules）
+調査をやり直した（develop 03c619f。target/key-survey/survey-0.3.1.tsv）。12-18 と同じ食い違いで、0.3.1 の変更による新しいものはなかった。
+- 表は =ddskk-bridge-henkan-map= に、1 キーのキーボードマクロとして置く（利用者の決定）: =(keymap-set ddskk-bridge-henkan-map "<left>" "C-b")= 。
+  エンジンは入力中だけ読み替える（ =ddskk-engine--translate= ）。読み替えた C-b・C-f・C-a・C-e・C-d だけが ▽ の読みの中を動く。
+  =ddskk-engine--motion= の決め打ちと、登録の欄の C-v の決め打ちはなくした。2 キー以上のマクロと、ほかの keymap での読み替えは設定の誤りとして知らせる。
+- Enter と Ctrl+M: DLL はどちらも変えず、Lisp でプロトコルの return を Emacs の =return= イベントにした（画面のある Emacs と同じ）。
+  Ctrl+M は =?\r= のまま届き、DDSKK の keymap になければ何もしない（ =skk-kakutei-key= を C-m にすれば効く。規則 3）。
+  "RET" と書いた割り当ては Enter・Ctrl+M の両方、"<return>" は Enter だけ。 =ddskk-bridge-pass-to-ddskk= は、 =<return>= を Emacs と同じく RET としても引く。
+- ↑↓: =ddskk-bridge-kakutei-and-pass= 。▼ なら確定し、エンジンが handled=false を返す（DLL は確定してからキーをアプリへ渡す。今の GiveBack の仕組み）。▽・候補一覧・登録の欄では何もしない。
+- 候補一覧: DDSKK に渡すのは C-g、Enter、文字、DDSKK の keymap にある文字のキー（DEL、C-_ など）だけ。読み替えたキーは取消のほか何もしない。C-] は何もしなくなった。
+- 登録の欄: 読み替えたキーは Emacs のとおり（単語単位の操作も）。Ctrl+V（C-y）はクリップボードから。元に戻す（Ctrl+Z）は表にないので何もしない（C-/ も前から何もしない）。
+- テスト: ERT 162、CLI 184（e2e-cases.txt に ↑、Ctrl+M、Ctrl+Z、C-b のケース）。調査をやり直し（target/key-survey/survey-key-rules.tsv）、規則と食い違う所はなかった。
+- 実機の手動テストで見つけた（2026-12-20）: 登録の欄の Ctrl+BS（M-DEL）の kill が Windows のクリップボードに書かれ、クリップボードが空になった
+  （Emacs は遅延レンダリングで書くが、--batch の常駐 Emacs には中身を渡すウィンドウがない。読むアプリは待たされ、Emacs 自身も自分のデータとして読まない）。
+  そのため Ctrl+V も貼り付けられなかった。常駐 Emacs ではクリップボードに書かない（ =interprogram-cut-function= などを nil）。kill ring は Emacs の中だけ。
+- Emacs（Lisp）から OS への依存をなくした（2026-12-20、利用者の希望。fcitx5 などへ移しやすくするため）: エンジンはクリップボードを読まず、
+  貼り付けのキーの応答に paste を付ける。フロントエンドがクリップボードの1行目を要求 paste で送る（Windows では launcher。
+  AppContainer の中の DLL はクリップボードを読まなくてよく、DLL も変わらない）。 =ddskk-engine-clipboard-function= （ =w32-get-clipboard-data= ）はなくした。
+  ddskk-cli は =--clipboard= 、features-cases.txt は =clipboard:= の行で渡す。
+  あわせて、 =ddskk-bridge-menu= は ddskk-bridge-server.exe を起動せず、キーの応答の menu で launcher に頼むようにした。
+  =ddskk-bridge-disabled-applications= の既定は =("\\`emacs")= にした（ =.exe= を前提にしない。DLL の既定も同じ）。
+- 実機の TSF テスト（x64・x86・AppContainer・lifetime・キーを変えた設定）とベンチは eb5fb52 で通った（AutoHotkey を止めて。
+  止めないと C-b・C-d・C-m が ←・Delete・Enter に変わり、新しいケースが落ちる）。
+- Emacs のキーを真似るインストールの選択肢（2026-12-20、利用者の希望）: 今回は変換中だけ。 =ddskk-bridge-emacs-keys= が henkan-map で
+  C-f C-b C-a C-e C-d を自分自身に、C-h を DEL に読み替える。セットアップの選択肢（既定はオフ）で Program Files に site-start.el を置き、
+  個人設定より先に読む（ =ddskk-bridge-site-file= 。個人設定で戻せる。選ばなければ上書きインストールで消える）。
+  M-f・M-b は入れなかった（DLL は Alt の組み合わせを名前なしでアプリに渡す。Alt+F はアプリのメニューも開く）。
+- 次の版以降（利用者の決定。どこまで真似るかは後で調整）:
+  - 変換していないとき（latin・ひらがな）の Emacs のキー: アプリにキーを送る仕組みが要る。latin-mode-map・j-mode-map でも
+    キーボードマクロを許し、意味を「代わりにこのキーをアプリに送る」にする（ =(keymap-set ddskk-bridge-latin-mode-map "C-f" "<right>")= ）。
+    応答に送るキーを足し、フロントエンドが送る（Windows では SendInput。送ったキーを読み替え直さない。AppContainer では launcher から）。
+    C-f C-b C-a C-e C-d C-h、M-f M-b（Ctrl+→←）、C-n C-p（↓↑。変換中も、▼ なら確定してから動く）。
+  - コピペ系: C-y（Ctrl+V）、C-w（Ctrl+X。範囲はアプリで選んだところ）、C-k（Shift+End、Ctrl+X。行末で改行を消さない）。
+    変換中・登録の欄の C-k・C-w は Emacs のまま動くが、消した文字をクリップボードに入れるには、paste と逆向きの copy（応答に付け、
+    フロントエンドが書く）が要る。これで注釈のコピー（C-c）も戻せる。C-SPC のマークは入れない。
+- 残り: キーマップへの割り当て方の独立した文書（規則が決まった後。この節の冒頭）。
 
 * 受け入れテスト
 基準は固定したDDSKKバージョン・辞書と、init.elのleaf ddskkから切り出したサーバー用設定で、実際にEmacsから得られる結果とする。予想したSKK挙動を正解としてハードコードしない。Golden fixturesにはテスト用辞書を利用する。

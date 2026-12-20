@@ -64,6 +64,8 @@ use ddskk_bridge_ipc_client::discovery::{self, ServerInfo};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 
+#[cfg(windows)]
+mod clipboard;
 mod first_settings;
 #[cfg(windows)]
 mod menu;

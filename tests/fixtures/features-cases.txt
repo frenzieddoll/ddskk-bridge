@@ -4,6 +4,7 @@
 #   init: 式       init.el に足す行
 #   jisyo: 行      個人辞書（~/.ddskk-bridge/user/jisyo）に足す行
 #   extra: 行      ~/.ddskk-bridge/jisyo/extra（UTF-8 の追加の辞書）に足す行
+#   clipboard: 文字 貼り付け（Ctrl+V）で渡すクリップボード（\r \n は改行。Windows では launcher が読む）
 #   KEYS<TAB>結果  e2e-cases.txt と同じ。覚えたことは次の行に残らない（保存の前に終わる）
 # 共通辞書は SKK-JISYO.test。辞書サーバー・CDB・総画数は ddskk-engine-test.el にある。
 
@@ -301,8 +302,8 @@ C-j Tesuto SPC Kanji SPC RET	document: "漢字"  preedit: ""
 C-j Tesuto SPC kan RET	document: "かん"  preedit: ""
 
 [▽の移動と打ちかけのローマ字]
-C-j Kan C-b SPC	document: ""  preedit: "▼かん"  registration: [辞書登録] か: |
-C-j Kank C-b	document: ""  preedit: "▽かん"
+C-j Kan <left> SPC	document: ""  preedit: "▼かん"  registration: [辞書登録] か: |
+C-j Kank <left>	document: ""  preedit: "▽かん"
 
 [登録の中の RET で確定だけする]
 init: (setq skk-egg-like-newline t)
@@ -355,3 +356,20 @@ C-j f l j	document: "j"  preedit: ""
 [同時打鍵の時間を過ぎたとき]
 init: (setq skk-sticky-key '(?f ?j) skk-sticky-double-interval 0)
 C-j fja	document: "じゃ"  preedit: ""
+
+[登録の欄の貼り付けと単語単位の操作]
+clipboard: 怪綺談\r\nほか
+C-j Hoge SPC a C-v	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: あ怪綺談|
+C-j Hoge SPC a C-v RET	document: "あ怪綺談"  preedit: ""
+C-j Hoge SPC labc SPC def C-<backspace> C-v	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: abc 怪綺談|
+C-j Hoge SPC labc SPC def C-<left> C-<delete>	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: abc |
+C-j Hoge SPC labc C-y	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: abc|
+C-j Ka C-v	document: ""  preedit: "▽か"
+
+[Emacs のキー（変換中、インストールの選択肢）]
+init: (ddskk-bridge-emacs-keys)
+C-j Kanji C-b C-b C-d	document: ""  preedit: "▽かじ"
+C-j Kanji C-a C-f C-h C-e i	document: ""  preedit: "▽んじい"
+C-j Kanji SPC C-b	document: ""  preedit: "▼漢字"
+C-j Hoge SPC labc SPC def C-a C-f C-d C-e C-b C-h	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: ac d|f
+C-j Hoge SPC a C-b C-h	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: |あ  message: Text is read-only

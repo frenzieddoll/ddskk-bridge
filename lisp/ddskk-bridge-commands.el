@@ -22,7 +22,6 @@
 
 (require 'skk)
 
-(defvar ddskk-bridge-root)              ; ddskk-bridge-init.el
 
 (defun ddskk-bridge-on-commit (label &rest commands)
   "A dictionary candidate showing LABEL that runs COMMANDS when committed.
@@ -102,24 +101,18 @@ DDSKK's RET commits and then inserts a newline; a command inserts nothing."
   '("restart" "open-settings" "open-folder" "open-log" "merge" "version")
   "What `ddskk-bridge-menu' can do: the items of the IME's menu.")
 
+(defvar ddskk-engine-menu-request)      ; ddskk-engine.el
+
 (defun ddskk-bridge-menu (command)
   "Do COMMAND of the IME's menu, as choosing it there does.
-COMMAND is one of `ddskk-bridge-menu-commands'.  The launcher does it,
-after this key's answer is back in the application."
+COMMAND is one of `ddskk-bridge-menu-commands'.  The frontend does it
+\(on Windows the launcher), after this key's answer is back in the
+application: Emacs only asks for it, in the key's answer."
   (unless (member command ddskk-bridge-menu-commands)
     (user-error "知らない操作です: %s" command))
-  (let ((program (expand-file-name "ddskk-bridge-server.exe" ddskk-bridge-root)))
-    (unless (file-executable-p program)
-      (user-error "%s がありません" program))
-    ;; ランチャーは受け取るとすぐに答え、あとは自分で行う。再起動では、この
-    ;; Emacs に終わるように頼む。頼みはキーの合間に読むので、このキーの応答
-    ;; がアプリに返った後になる。
-    (with-temp-buffer
-      (let ((status (call-process program nil t nil "--command" command)))
-        (unless (eql status 0)
-          (user-error "%s" (string-trim (if (zerop (buffer-size))
-                                            (format "%s: %s" command status)
-                                          (buffer-string)))))))))
+  ;; 再起動では、ランチャーがこの Emacs に終わるように頼む。頼みはキーの
+  ;; 合間に読むので、このキーの応答がアプリに返った後になる。
+  (setq ddskk-engine-menu-request command))
 
 (defun ddskk-bridge-menu-confirm (command prompt)
   "Do COMMAND of the IME's menu after PROMPT is answered with yes.

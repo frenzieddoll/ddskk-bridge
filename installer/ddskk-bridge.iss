@@ -110,6 +110,8 @@ ja.Options=オプション:
 en.Options=Options:
 ja.FastStart=日本語入力を速く始める（DDSKK と選んだ辞書を、インストールのときに読み込んでおく。インストールが約 20 秒延び、ディスクを 25〜45 MB 使う）
 en.FastStart=Start Japanese input faster (read DDSKK and the chosen dictionaries now; setup takes about 20 s more and 25-45 MB of disk)
+ja.EmacsKeys=変換中に Emacs のキーを使う（▽ と登録の欄で、C-f C-b C-a C-e C-d C-h が Emacs と同じに動く。そのあいだアプリの Ctrl+F などは効かない）
+en.EmacsKeys=Use Emacs keys while composing (C-f C-b C-a C-e C-d C-h act as in Emacs in ▽ and the registration field; the application's Ctrl+F etc. do not work then)
 ja.Dumping=辞書を読み込んで、日本語入力が速く始まるようにしています…
 en.Dumping=Reading the dictionaries so that Japanese input starts fast...
 
@@ -153,6 +155,7 @@ Source: "{#StageDir}\bin\ddskk_bridge_tsf32.dll"; DestDir: "{app}\bin"; DestName
 Source: "{#StageDir}\bin\ddskk_bridge_tsf64.dll"; DestDir: "{app}\bin"; DestName: "ddskk_bridge_tsf64-{#BuildStamp}.dll"; Flags: ignoreversion regserver 64bit
 Source: "{#StageDir}\ddskk-bridge-server.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\lisp\*"; DestDir: "{app}\lisp"; Flags: ignoreversion recursesubdirs
+Source: "site-start-emacs-keys.el"; DestDir: "{app}"; DestName: "site-start.el"; Tasks: emacskeys; Flags: ignoreversion
 Source: "{#StageDir}\ddskk\*"; DestDir: "{app}\ddskk"; Flags: ignoreversion recursesubdirs
 Source: "{#StageDir}\dict\SKK-JISYO.L"; DestDir: "{app}\dict"; Components: base\l; Flags: ignoreversion
 Source: "{#StageDir}\dict\SKK-JISYO.ML"; DestDir: "{app}\dict"; Components: base\ml; Flags: ignoreversion
@@ -181,11 +184,14 @@ Source: "{#StageDir}\doc\*"; DestDir: "{app}\doc"; Flags: ignoreversion recurses
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs
 
 ; Options, on a page of their own after the dictionaries. Checked unless
-; unticked, also when updating from a version without them (Setup keeps
-; which tasks were unticked).
+; unticked (or marked unchecked), also when updating from a version
+; without them (Setup keeps which tasks were unticked).
 [Tasks]
 ; [Run] makes emacs\ddskk-bridge.pdmp.
 Name: "faststart"; Description: "{cm:FastStart}"; GroupDescription: "{cm:Options}"
+; site-start.el (installer\site-start-emacs-keys.el), read before each
+; user's init.el. Off unless ticked.
+Name: "emacskeys"; Description: "{cm:EmacsKeys}"; GroupDescription: "{cm:Options}"; Flags: unchecked
 
 [InstallDelete]
 ; Files of an earlier version that this one does not have, and
@@ -195,6 +201,8 @@ Type: filesandordirs; Name: "{app}\ddskk"
 Type: filesandordirs; Name: "{app}\emacs"
 Type: filesandordirs; Name: "{app}\dict"
 Type: filesandordirs; Name: "{app}\licenses"
+; Made from the options above: gone unless chosen again.
+Type: files; Name: "{app}\site-start.el"
 
 [Registry]
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ddskk-bridge-server"; ValueData: """{app}\ddskk-bridge-server.exe"""; Flags: uninsdeletevalue

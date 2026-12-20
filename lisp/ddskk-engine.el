@@ -234,16 +234,41 @@ being composed, only BEFORE nil has an effect."
 
 ;;;; Keys
 
+(defun ddskk-engine--translate (event)
+  "Return the Emacs key EVENT is read as, or nil.
+That is the one-key keyboard macro `ddskk-bridge-henkan-map' binds EVENT
+to: Windows keys stand for Emacs keys (<left> for C-b...)."
+  (let ((binding (and event (lookup-key ddskk-bridge-henkan-map (vector event)))))
+    (and (arrayp binding) (= (length binding) 1) (aref binding 0))))
+
 (defun ddskk-engine--motion (event)
-  "Return the cursor motion EVENT stands for, or nil.
-One of `left', `right', `home', `end' or `delete'.  Emacs keys (C-b...)
-and the keys Windows sends for them (AutoHotkey) mean the same."
+  "Return the cursor motion the Emacs key EVENT stands for, or nil.
+One of `left', `right', `home', `end' or `delete'.  Only for a key read
+from a Windows key (`ddskk-engine--translate'): C-b typed as it is does
+nothing."
   (pcase event
-    ((or 'left ?\C-b) 'left)
-    ((or 'right ?\C-f) 'right)
-    ((or 'home ?\C-a) 'home)
-    ((or 'end ?\C-e) 'end)
-    ((or 'delete 'deletechar ?\C-d) 'delete)))
+    (?\C-b 'left)
+    (?\C-f 'right)
+    (?\C-a 'home)
+    (?\C-e 'end)
+    (?\C-d 'delete)))
+
+(defun ddskk-engine--plain-char-p (event)
+  "Return non-nil if EVENT is a character without Ctrl or Meta."
+  (and (characterp event) (>= event 32) (/= event 127)))
+
+(defun ddskk-engine--skk-key-p (event)
+  "Return non-nil if one of DDSKK's mode keymaps has a command for EVENT."
+  (seq-some (lambda (map) (commandp (lookup-key map (vector event))))
+            (list skk-j-mode-map skk-latin-mode-map
+                  skk-jisx0208-latin-mode-map skk-abbrev-mode-map)))
+
+(defun ddskk-engine--ddskk-command-p (event)
+  "Return non-nil if DDSKK's keymaps (not the IME's) have a command for EVENT."
+  (let ((ddskk-bridge--latin-keys nil)
+        (ddskk-bridge--j-keys nil)
+        (ddskk-bridge--henkan-keys nil))
+    (ddskk-engine--local-command-p event)))
 
 ;; 既定が nil なのは、常駐 Emacs の `w32-set-clipboard-data' がエラーなしで戻るのに、
 ;; 貼り付けられなかったため（計画書の課題）。できないのに「コピーした」と出さない。
@@ -273,28 +298,41 @@ Return non-nil if it means something."
         (error (ddskk-engine--set-message (error-message-string err))))
       t))))
 
-(defvar ddskk-engine-clipboard-function
-  (lambda ()
-    (if (fboundp 'w32-get-clipboard-data)
-        (w32-get-clipboard-data)
-      (ignore-errors (gui-get-selection 'CLIPBOARD 'UTF8_STRING))))
-  "Function returning the clipboard text, or nil.")
+(defvar ddskk-engine-menu-request nil
+  "The IME's menu command the key just processed asks for, or nil.
+Set by `ddskk-bridge-menu'; the key's result has it as :menu, and the
+frontend does it (Emacs does nothing of the OS's itself).")
 
-(defun ddskk-engine--paste ()
-  "Insert the first line of the clipboard text into the minibuffer."
-  (let ((text (funcall ddskk-engine-clipboard-function)))
-    (when (stringp text)
+;; クリップボードは OS のもので、エンジンは読まない。貼り付けのキーでは結果に
+;; :paste を付けて返し、フロントエンドがクリップボードの文字を
+;; `ddskk-engine-paste' で渡す（プロトコルの paste）。
+
+(defvar ddskk-engine--paste-wanted nil
+  "Non-nil: the key just processed asks for the clipboard text.")
+
+(defun ddskk-engine-paste (context-id text)
+  "Insert the first line of TEXT, the clipboard's, in CONTEXT-ID.
+Only into a minibuffer DDSKK reads (a registration...).  Return the key
+result, like `ddskk-engine-key'."
+  (with-current-buffer (ddskk-engine--buffer context-id)
+    (setq ddskk-engine--message nil
+          ddskk-engine--error nil)
+    (when (and (stringp text) (ddskk-engine--minibuffer))
       (let ((line (car (split-string (substring-no-properties text) "[\r\n]"))))
-        (ddskk-engine--send (cons 'call (lambda () (insert line))))))))
+        (unless (string-empty-p line)
+          (ddskk-engine--send (cons 'call (lambda () (insert line)))))))
+    (ddskk-engine--key-result)))
 
-(defun ddskk-engine--minibuffer-key-p (event)
+(defun ddskk-engine--minibuffer-key-p (event translated)
   "Return non-nil if EVENT is for the minibuffer, the current buffer.
-Other keys (Ctrl keys DDSKK does not use...) do nothing."
+TRANSLATED non-nil means that EVENT was read from a Windows key; such
+keys act as in Emacs.  Other keys (Ctrl keys DDSKK does not use...) do
+nothing."
   (and event
-       (or (ddskk-engine--wants-key-p event)
-           (memq event '(?\r ?\C-g ?\d ?\t ?\s))
-           (ddskk-engine--motion event)
-           (and (characterp event) (<= 32 event 126)))))
+       (or translated
+           (ddskk-engine--wants-key-p event)
+           (memq event '(return ?\C-g ?\d ?\t ?\s))
+           (ddskk-engine--plain-char-p event))))
 
 (defun ddskk-engine--local-command-p (event)
   "Return non-nil if EVENT has a command outside the global keymap.
@@ -352,11 +390,18 @@ Return a plist:
   :message    DDSKK's message to show until the next key, or nil
   :annotation (TEXT . DELAY): the candidate's annotation, to show DELAY ms
               later until the next key, or nil
-  :error      nil, or `command-error' if a command failed"
+  :error      nil, or `command-error' if a command failed
+  :paste      non-nil if the key asks for the clipboard text: call
+              `ddskk-engine-paste' with it
+  :menu       the IME's menu command to do after the key (\"restart\"...),
+              or nil; see `ddskk-bridge-menu'"
   (unless (equal ddskk-engine--focused context-id)
     (ddskk-engine-focus context-id t))
   (cl-incf ddskk-engine--key-count)
-  (setq ddskk-engine--message nil
+  (setq ddskk-bridge--pass-key nil
+        ddskk-engine--paste-wanted nil
+        ddskk-engine-menu-request nil
+        ddskk-engine--message nil
         ddskk-engine--error nil)
   (with-current-buffer (ddskk-engine--buffer context-id)
     (when after-app-key
@@ -365,8 +410,15 @@ Return a plist:
       (setq ddskk-engine--before nil
             ddskk-engine--after nil))
     (let* ((composing (or ddskk-engine--waiting (not (ddskk-engine--idle-p))))
-           (command (ddskk-bridge-keys-command ddskk-bridge-henkan-map event))
-           (minibuffer (ddskk-engine--minibuffer)))
+           (minibuffer (ddskk-engine--minibuffer))
+           (raw-command (ddskk-bridge-keys-command ddskk-bridge-henkan-map event))
+           ;; Windows のキーは、入力中だけ Emacs のキーとして読む。
+           (translated (and composing (ddskk-engine--translate event)))
+           (command nil))
+      (when translated
+        (setq event translated))
+      (setq command (let ((c (ddskk-bridge-keys-command ddskk-bridge-henkan-map event)))
+                      (and (not (arrayp c)) c)))
       (when composing
         (cond
          ((eq command 'keyboard-quit)
@@ -379,18 +431,34 @@ Return a plist:
           (ddskk-engine--annotation-key event))
         (ddskk-engine--result t ddskk-engine--no-commit))
        ((eq ddskk-engine--waiting 'event)
-        ;; 候補一覧など。文字でないキーと移動のキーには意味がない。
-        (when (and (characterp event) (not (ddskk-engine--motion event)))
+        ;; 候補一覧など。DDSKK がキーを読む。読み替えたキーは取消だけ、
+        ;; Emacs 全体の keymap にしかないキー（C-] など）は何もしない。
+        (when (or (eq event ?\C-g)
+                  (and (not translated)
+                       (or (eq event 'return)
+                           (ddskk-engine--plain-char-p event)
+                           (and (characterp event)
+                                (ddskk-engine--ddskk-command-p event)))))
           (ddskk-engine--feed event))
         (ddskk-engine--key-result))
        (minibuffer
         (cond
-         ((eq event ?\C-v) (ddskk-engine--paste))
-         ((with-current-buffer minibuffer (ddskk-engine--minibuffer-key-p event))
-          ;; 画面のある Emacs と同じ読み替え。
-          (ddskk-engine--feed (if (eq event 'delete) 'deletechar event))))
+         ((and translated (eq event ?\C-y))
+          ;; 貼り付けはクリップボードから（Emacs の kill ring は使わない）。
+          ;; 文字はフロントエンドが `ddskk-engine-paste' で渡す。
+          (setq ddskk-engine--paste-wanted t))
+         ;; ↑↓（入力の履歴）と元に戻す（計画書の表にない）は何もしない。
+         ;; Ctrl+M も、DDSKK が使わなければ（ミニバッファの RET は Enter のため）。
+         ((eq raw-command 'ddskk-bridge-kakutei-and-pass))
+         ((and translated
+               (memq (with-current-buffer minibuffer (key-binding (vector event)))
+                     '(skk-undo undo undo-only undo-redo))))
+         ((and (eq event ?\r) (not command) (not (ddskk-engine--skk-key-p event))))
+         ((with-current-buffer minibuffer
+            (ddskk-engine--minibuffer-key-p event translated))
+          (ddskk-engine--feed event)))
         (ddskk-engine--key-result))
-       ((and composing (ddskk-engine--motion event) (not command))
+       ((and composing translated (ddskk-engine--motion event) (not command))
         ;; 途中のローマ字を終えるとき、それがモードを変えるキー（l で始まる
         ;; 規則を足したときの l など）なら、▽ が確定して英数になる。
         (let ((motion (ddskk-engine--motion event)))
@@ -407,13 +475,21 @@ Return a plist:
         (ddskk-engine--key-result))))))
 
 (defun ddskk-engine--key-result ()
-  "Return the result after DDSKK processed a key in the current buffer."
-  (let ((commit (ddskk-engine--take-commit)))
+  "Return the result after DDSKK processed a key in the current buffer.
+The key goes on to the application if DDSKK asked for that
+\(`ddskk-bridge-kakutei-and-pass')."
+  (let ((commit (ddskk-engine--take-commit))
+        (pass (prog1 ddskk-bridge--pass-key (setq ddskk-bridge--pass-key nil)))
+        (paste (prog1 ddskk-engine--paste-wanted (setq ddskk-engine--paste-wanted nil)))
+        (menu (prog1 ddskk-engine-menu-request (setq ddskk-engine-menu-request nil))))
     (setq ddskk-engine-mode (ddskk-engine--current-mode))
     (let ((minibuffer (ddskk-engine--minibuffer)))
       (with-current-buffer (or minibuffer (current-buffer))
         (ddskk-engine--prepare-annotation (and minibuffer t))))
-    (ddskk-engine--result t commit)))
+    (let ((result (ddskk-engine--result (not pass) commit)))
+      (append result
+              (and paste (list :paste t))
+              (and menu (list :menu menu))))))
 
 (provide 'ddskk-engine)
 ;;; ddskk-engine.el ends here

@@ -73,6 +73,21 @@
 ;; 先に走る他のテストで書き換えられる前の値を、読み込み時に記録する。
 (defconst ddskk-bridge-init-test--server-host skk-server-host)
 
+(defvar ddskk-engine-test--clipboard)
+
+(ert-deftest ddskk-bridge-init-no-clipboard-writes ()
+  ;; kill は Windows のクリップボードに書かない（画面のない Emacs では空にしてしまう）。
+  (should-not select-enable-clipboard)
+  (should-not interprogram-cut-function)
+  (should-not interprogram-paste-function)
+  (let ((ddskk-engine-test--clipboard "貼る")
+        (c (ddskk-engine-test--fresh-context)))
+    (ddskk-engine-test--run "C-j Hoge SPC SPC C-l abc SPC def" c)
+    (let ((kill-ring nil))
+      (should (equal (nth 1 (ddskk-engine-test--registration
+                             (cadr (ddskk-engine-test--run "C-<backspace> C-v" c))))
+                     "abc 貼る")))))
+
 (ert-deftest ddskk-bridge-init-no-dictionary-server ()
   ;; 候補を使い切っても skkserv に接続しない（Windows では約 4 秒止まる）。
   (should-not ddskk-bridge-init-test--server-host)
@@ -88,12 +103,14 @@
 
 ;;;; 個人設定の間違い
 
-(defun ddskk-bridge-init-test--eval-with (settings form)
+(defun ddskk-bridge-init-test--eval-with (settings form &optional site)
   "Start DDSKK in another Emacs with SETTINGS as the personal settings.
+SITE, if non-nil, is the text of the installation's site-start.el.
 Return (ERRORS VALUE): the reported errors and the value of FORM,
 evaluated after the session \"a\" was opened.  In FORM, (type EVENT...)
 types keys and returns the committed text."
   (let ((file (make-temp-file "ddskk-init" nil ".el" settings))
+        (site-file (make-temp-file "ddskk-site" nil ".el" (or site "")))
         (init (locate-library "ddskk-bridge-init")))
     (unwind-protect
         (with-temp-buffer
@@ -103,6 +120,7 @@ types keys and returns the committed text."
            "--eval"
            (format "%S" `(progn
                            (setq skk-init-file ,(file-name-sans-extension file))
+                           (setq ddskk-bridge-site-file ,(and site site-file))
                            (require 'ddskk-engine)
                            (ddskk-engine-open "a")
                            (defun type (&rest events)
@@ -118,7 +136,8 @@ types keys and returns the committed text."
           (goto-char (point-min))
           (should (search-forward "RESULT" nil t))
           (read (current-buffer)))
-      (delete-file file))))
+      (delete-file file)
+      (delete-file site-file))))
 
 (defun ddskk-bridge-init-test--start-with (settings)
   "Start DDSKK with SETTINGS; return (ERRORS EGG-LIKE-NEWLINE KANA).
@@ -182,7 +201,11 @@ KANA is what typing \"ka\" gives after C-j."
                  '(nil ((start ("j" "ctrl"))
                         (latin ("j" "ctrl"))
                         (japanese ("j" "ctrl"))
-                        (henkan ("escape") ("g" "ctrl") ("j" "ctrl") ("m" "ctrl") ("return")))))))
+                        (henkan ("backspace" "ctrl") ("delete") ("delete" "ctrl")
+                                ("down") ("end") ("escape") ("g" "ctrl") ("home")
+                                ("j" "ctrl") ("left") ("left" "ctrl") ("return")
+                                ("right") ("right" "ctrl") ("up") ("v" "ctrl")
+                                ("z" "ctrl")))))))
 
 ;; C-j をほかのキーに変える。元のキーは受け取らない。
 (ert-deftest ddskk-bridge-keys-rebound ()
@@ -204,7 +227,11 @@ KANA is what typing \"ka\" gives after C-j."
     '(nil (((start ("henkan"))
             (latin ("henkan"))
             (japanese ("muhenkan") ("space" "shift"))
-            (henkan ("escape") ("g" "ctrl") ("j" "ctrl") ("m" "ctrl") ("return")))
+            (henkan ("backspace" "ctrl") ("delete") ("delete" "ctrl")
+                    ("down") ("end") ("escape") ("g" "ctrl") ("home")
+                    ("j" "ctrl") ("left") ("left" "ctrl") ("return")
+                    ("right") ("right" "ctrl") ("up") ("v" "ctrl")
+                    ("z" "ctrl")))
            nil t "か" nil t latin t hiragana t latin)))))
 
 ;; 変換中は keymap だけで決める。名前が skk- で始まる命令でも、Emacs 全体の
@@ -242,6 +269,41 @@ KANA is what typing \"ka\" gives after C-j."
     '(nil ("!!" "漢字" "▽か" "")))))
 
 ;; 受け取れないキーは理由を残して無視し、ほかの設定は使う。
+;; インストールの選択肢「Emacs のキー」（site-start.el）。個人設定で戻せる。
+(ert-deftest ddskk-bridge-keys-emacs-keys ()
+  (let ((form '(list (cdr (assq 'henkan ddskk-bridge-keys-taken))
+                     (type ?\C-j ?K ?a ?n ?j ?i ?\C-b ?\C-b ?\C-d ?\C-a ?\C-f ?\C-h ?\C-e ?\C-j)))
+        (henkan '(("a" "ctrl") ("b" "ctrl") ("backspace" "ctrl") ("d" "ctrl") ("delete")
+                  ("delete" "ctrl") ("down") ("e" "ctrl") ("end") ("escape") ("f" "ctrl")
+                  ("g" "ctrl") ("h" "ctrl") ("home") ("j" "ctrl") ("left") ("left" "ctrl")
+                  ("return") ("right") ("right" "ctrl") ("up") ("v" "ctrl") ("z" "ctrl"))))
+    (should (equal (ddskk-bridge-init-test--eval-with "\n" form "(ddskk-bridge-emacs-keys)\n")
+                   `(nil (,henkan "じ"))))
+    (should (equal (ddskk-bridge-init-test--eval-with
+                    "(keymap-unset ddskk-bridge-henkan-map \"C-h\" t)\n" form
+                    "(ddskk-bridge-emacs-keys)\n")
+                   `(nil (,(remove '("h" "ctrl") henkan) "かじ"))))
+    ;; site-start.el の間違いも、知らせるだけで入力を止めない。
+    (pcase-let ((`(,errors ,kana)
+                 (ddskk-bridge-init-test--eval-with "\n" '(type ?\C-j ?k ?a) "(no-such)\n")))
+      (should (= (length errors) 1))
+      (should (string-match-p "site.*no-such" (car errors)))
+      (should (equal kana "か")))))
+
+(ert-deftest ddskk-bridge-keys-translations-rejected ()
+  ;; キーの読み替え（キーボードマクロ）は henkan-map で 1 キーだけ。
+  (pcase-let
+      ((`(,errors ,taken)
+        (ddskk-bridge-init-test--eval-with
+         "(keymap-set ddskk-bridge-henkan-map \"<f13>\" \"C-x C-f\")
+(keymap-set ddskk-bridge-j-mode-map \"<f14>\" \"C-b\")\n"
+         'ddskk-bridge-keys-taken)))
+    (should (= (length errors) 2))
+    (dolist (text '("<f13>: .*1 キー" "<f14>: .*henkan-map だけ"))
+      (should (cl-some (lambda (e) (string-match-p text e)) errors)))
+    (should-not (assoc "f13" (alist-get 'henkan taken)))
+    (should (equal (alist-get 'japanese taken) '(("j" "ctrl"))))))
+
 (ert-deftest ddskk-bridge-keys-rejected ()
   (pcase-let
       ((`(,errors ,taken)
@@ -320,7 +382,7 @@ KANA is what typing \"ka\" gives after C-j."
 (ert-deftest ddskk-bridge-frontend-defaults ()
   (should (equal (ddskk-bridge-init-test--eval-with
                   "\n" '(list ddskk-bridge-frontend-values ddskk-bridge-disabled-patterns))
-                 '(nil (nil ("\\Aemacs.*\\.exe\\z"))))))
+                 '(nil (nil ("\\Aemacs"))))))
 
 (ert-deftest ddskk-bridge-frontend-message-timeout ()
   (pcase-dolist (`(,value ,ms ,errors)
@@ -345,7 +407,7 @@ KANA is what typing \"ka\" gives after C-j."
     '(nil (((panel_colors (foreground . "#e5e5e5") (background . "#112233")
                           (key_foreground . "#483d8b"))
             (mode_labels (hiragana . "か") (latin . "_")))
-           ("mstsc" "\\Aemacs.*\\.exe\\z"))))))
+           ("mstsc" "\\Aemacs"))))))
 
 ;; 使えない値は理由を残し、その項目だけ既定に戻す。
 (ert-deftest ddskk-bridge-frontend-rejected ()
