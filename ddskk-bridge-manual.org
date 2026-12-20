@@ -40,7 +40,7 @@ init.el で使うもの。くわしくは、下の同じ名前の見出しか、
 | =~/.ddskk-bridge/user/study= | 文脈の学習（ =skk-study= を使うときだけ） |
 | =~/.ddskk-bridge/jisyo/= | 自分で用意した辞書を置く所 |
 | =C:\Program Files\ddskk-bridge\dict\= | インストーラーで選んだ辞書 |
-| =C:\Program Files\ddskk-bridge\site-start.el= | インストールの選択肢の設定（選んだときだけ）。init.el より先に読む |
+| =C:\Program Files\ddskk-bridge\site-start.el= | インストールの選択肢の設定（選んだときだけ）。init.el より先に読む。次のインストールで戻るので、手で書き換えない（自分の設定は init.el に） |
 | =%LOCALAPPDATA%\ddskk-bridge\emacs.log= | 常駐 Emacs の出力。ひとつ前の Emacs のものは =emacs.log.old= |
 =~= は =%USERPROFILE%= （ふつうは =C:\Users\ユーザー名= ）。
 
