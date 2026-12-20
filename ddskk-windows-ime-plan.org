@@ -914,7 +914,21 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
   ddskk-cli は =--clipboard= 、features-cases.txt は =clipboard:= の行で渡す。
   あわせて、 =ddskk-bridge-menu= は ddskk-bridge-server.exe を起動せず、キーの応答の menu で launcher に頼むようにした。
   =ddskk-bridge-disabled-applications= の既定は =("\\`emacs")= にした（ =.exe= を前提にしない。DLL の既定も同じ）。
-- 残り: 実機の TSF テストとベンチ。キーマップへの割り当て方の独立した文書（規則が決まった後。この節の冒頭）。
+- 実機の TSF テスト（x64・x86・AppContainer・lifetime・キーを変えた設定）とベンチは eb5fb52 で通った（AutoHotkey を止めて。
+  止めないと C-b・C-d・C-m が ←・Delete・Enter に変わり、新しいケースが落ちる）。
+- Emacs のキーを真似るインストールの選択肢（2026-12-20、利用者の希望）: 今回は変換中だけ。 =ddskk-bridge-emacs-keys= が henkan-map で
+  C-f C-b C-a C-e C-d を自分自身に、C-h を DEL に読み替える。セットアップの選択肢（既定はオフ）で Program Files に site-start.el を置き、
+  個人設定より先に読む（ =ddskk-bridge-site-file= 。個人設定で戻せる。選ばなければ上書きインストールで消える）。
+  M-f・M-b は入れなかった（DLL は Alt の組み合わせを名前なしでアプリに渡す。Alt+F はアプリのメニューも開く）。
+- 次の版以降（利用者の決定。どこまで真似るかは後で調整）:
+  - 変換していないとき（latin・ひらがな）の Emacs のキー: アプリにキーを送る仕組みが要る。latin-mode-map・j-mode-map でも
+    キーボードマクロを許し、意味を「代わりにこのキーをアプリに送る」にする（ =(keymap-set ddskk-bridge-latin-mode-map "C-f" "<right>")= ）。
+    応答に送るキーを足し、フロントエンドが送る（Windows では SendInput。送ったキーを読み替え直さない。AppContainer では launcher から）。
+    C-f C-b C-a C-e C-d C-h、M-f M-b（Ctrl+→←）、C-n C-p（↓↑。変換中も、▼ なら確定してから動く）。
+  - コピペ系: C-y（Ctrl+V）、C-w（Ctrl+X。範囲はアプリで選んだところ）、C-k（Shift+End、Ctrl+X。行末で改行を消さない）。
+    変換中・登録の欄の C-k・C-w は Emacs のまま動くが、消した文字をクリップボードに入れるには、paste と逆向きの copy（応答に付け、
+    フロントエンドが書く）が要る。これで注釈のコピー（C-c）も戻せる。C-SPC のマークは入れない。
+- 残り: キーマップへの割り当て方の独立した文書（規則が決まった後。この節の冒頭）。
 
 * 受け入れテスト
 基準は固定したDDSKKバージョン・辞書と、init.elのleaf ddskkから切り出したサーバー用設定で、実際にEmacsから得られる結果とする。予想したSKK挙動を正解としてハードコードしない。Golden fixturesにはテスト用辞書を利用する。

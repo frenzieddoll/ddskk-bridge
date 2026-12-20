@@ -15,6 +15,7 @@ init.el で使うもの。くわしくは、下の同じ名前の見出しか、
 | =ddskk-bridge-pass-to-ddskk= | 命令 | | キーを、IME の keymap がないときと同じに DDSKK へ渡す |
 | =ddskk-bridge-kakutei-and-pass= | 命令 | | ▼ なら確定してキーをアプリへ渡す（↑↓） |
 | =ddskk-bridge-hiragana-set= | 命令 | | 日本語入力に入る・確定する |
+| =ddskk-bridge-emacs-keys= | 関数 | | 変換中に C-f C-b C-a C-e C-d C-h を Emacs と同じにする（インストールの選択肢） |
 | =ddskk-bridge-add-jisyo= | 関数 | | 辞書を足す |
 | =ddskk-bridge-on-commit= | 関数 | | 確定したときに実行する候補（コマンド） |
 | =ddskk-bridge-menu= | 関数 | | メニューの操作をする |
@@ -39,6 +40,7 @@ init.el で使うもの。くわしくは、下の同じ名前の見出しか、
 | =~/.ddskk-bridge/user/study= | 文脈の学習（ =skk-study= を使うときだけ） |
 | =~/.ddskk-bridge/jisyo/= | 自分で用意した辞書を置く所 |
 | =C:\Program Files\ddskk-bridge\dict\= | インストーラーで選んだ辞書 |
+| =C:\Program Files\ddskk-bridge\site-start.el= | インストールの選択肢の設定（選んだときだけ）。init.el より先に読む |
 | =%LOCALAPPDATA%\ddskk-bridge\emacs.log= | 常駐 Emacs の出力。ひとつ前の Emacs のものは =emacs.log.old= |
 =~= は =%USERPROFILE%= （ふつうは =C:\Users\ユーザー名= ）。
 
@@ -120,12 +122,26 @@ IME がアプリから受け取るキーは、3 つの keymap に Emacs の =key
 読み替えたキーは、DDSKK の keymap と Emacs 全体の keymap のとおりに動く。ただし、▽ の外へはカーソルが出ず、
 ▼ と候補一覧では Esc（取消）のほかは何もしない（アプリの文書が見えないため）。入力欄では元に戻す（Ctrl+Z）は何もしない。
 
-Emacs のキー（C-b など）そのものは、DDSKK の keymap になければ何もしない（アプリにも渡さない）。今までのように
-C-b で読みの中を動くには、そのキーを自分自身に読み替える:
-#+begin_src emacs-lisp
-(dolist (key '("C-b" "C-f" "C-a" "C-e" "C-d"))
-  (keymap-set ddskk-bridge-henkan-map key key))
-#+end_src
+Emacs のキー（C-b など）そのものは、DDSKK の keymap になければ何もしない（アプリにも渡さない）。C-b で読みの中を
+動くには、下の =ddskk-bridge-emacs-keys= を使う。
+
+** ddskk-bridge-emacs-keys
+- 種類: 関数 =(ddskk-bridge-emacs-keys)=
+- 変換中（▽ と登録の入力欄）に、次のキーを Emacs と同じにする。そのあいだ、アプリの Ctrl+F（検索）・Ctrl+B（太字）などは効かない
+  （変換していないときはアプリのまま）。
+  | キー | 動き |
+  |------+------|
+  | C-f、C-b | 1 文字進む・戻る |
+  | C-a、C-e | 先頭・末尾へ |
+  | C-d | カーソルの後ろを消す |
+  | C-h | カーソルの前を消す（BS と同じ） |
+- インストーラーの選択肢「変換中に Emacs のキーを使う」を選ぶと、 =site-start.el= （上の「場所と読み込み」）がこれを呼ぶ。
+  選ばずに init.el に =(ddskk-bridge-emacs-keys)= と書いても同じ。
+- 中身は、それぞれのキーを =ddskk-bridge-henkan-map= で自分自身（C-h は DEL）に読み替えるだけ。1 つだけ戻すには:
+  #+begin_src emacs-lisp
+  (keymap-unset ddskk-bridge-henkan-map "C-h" t)
+  #+end_src
+- M-f・M-b、C-n・C-p、変換していないときのキー、C-k・C-y・C-w は、まだない（予定は計画書）。
 
 Enter（ ="<return>"= ）と Ctrl+M（ ="RET"= 、 ="C-m"= ）は別のキーとして届く。Ctrl+M は、 =skk-kakutei-key= を
 ="\C-m"= にしたときなど DDSKK の keymap にあれば効き、なければ何もしない。
@@ -396,6 +412,8 @@ init.el に次のように書くと、DDSKK の =skk-study= が使える。既�
 - =ddskk-bridge-jisyo-save-delay= （既定は =3= ）: 個人辞書を最初に更新してから保存するまでの秒数。続けて更新したときは、まとめて
   1 回だけ保存する。長くすると、PC が突然止まったときに失う語が増える。ふつうは変えなくてよい。0.2 までの名前
   =ddskk-server-jisyo-save-delay= でも設定できる。
+- =ddskk-bridge-site-file= （既定は =ddskk-bridge-root= の =site-start.el= ）: インストールの選択肢の設定。個人設定より先に読む。
+  間違いがあれば個人設定の間違いと同じく知らせ、そこまでで動く。
 - =ddskk-bridge-root=: インストール先のフォルダー（ =C:\Program Files\ddskk-bridge\= ）。読むだけで、変えない。
 #+begin_src emacs-lisp
 (expand-file-name "dict" ddskk-bridge-root) ; 入っている辞書のフォルダー

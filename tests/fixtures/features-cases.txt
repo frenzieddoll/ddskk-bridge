@@ -365,3 +365,11 @@ C-j Hoge SPC labc SPC def C-<backspace> C-v	document: ""  preedit: "▼ほげ"  
 C-j Hoge SPC labc SPC def C-<left> C-<delete>	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: abc |
 C-j Hoge SPC labc C-y	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: abc|
 C-j Ka C-v	document: ""  preedit: "▽か"
+
+[Emacs のキー（変換中、インストールの選択肢）]
+init: (ddskk-bridge-emacs-keys)
+C-j Kanji C-b C-b C-d	document: ""  preedit: "▽かじ"
+C-j Kanji C-a C-f C-h C-e i	document: ""  preedit: "▽んじい"
+C-j Kanji SPC C-b	document: ""  preedit: "▼漢字"
+C-j Hoge SPC labc SPC def C-a C-f C-d C-e C-b C-h	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: ac d|f
+C-j Hoge SPC a C-b C-h	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: |あ  message: Text is read-only

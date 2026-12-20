@@ -153,6 +153,25 @@ For ↑↓: DDSKK commits and moves to the next line there."
     (skk-kakutei)
     (setq ddskk-bridge--pass-key t)))
 
+(defconst ddskk-bridge-emacs-keys
+  '("C-f" "C-b" "C-a" "C-e" "C-d" ("C-h" . "DEL"))
+  "The keys `ddskk-bridge-emacs-keys' makes work while composing.
+A key, or (KEY . AS-KEY).")
+
+(defun ddskk-bridge-emacs-keys ()
+  "Make Emacs's motion and deletion keys work while composing.
+In ▽ and the registration field, C-f C-b C-a C-e C-d move and delete as
+in Emacs, and C-h deletes backward; the application then does not get
+them (Ctrl+F, Ctrl+B, ... while composing).  The option of setup
+\(\"Emacs のキー\") calls this in site-start.el.  Undo one with
+`keymap-unset' on `ddskk-bridge-henkan-map'."
+  (dolist (key ddskk-bridge-emacs-keys)
+    (let ((key (if (consp key) (car key) key))
+          (as (if (consp key) (cdr key) key)))
+      ;; Windows のキーと同じく、読み替え（キーボードマクロ）にする: C-f
+      ;; そのものは、変換中は何もしない。
+      (keymap-set ddskk-bridge-henkan-map key as))))
+
 ;;;; Keys and the protocol
 ;;
 ;; プロトコルのキー（protocol/specification.org の「キー」）と Emacs の

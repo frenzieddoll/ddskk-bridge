@@ -103,12 +103,14 @@
 
 ;;;; 個人設定の間違い
 
-(defun ddskk-bridge-init-test--eval-with (settings form)
+(defun ddskk-bridge-init-test--eval-with (settings form &optional site)
   "Start DDSKK in another Emacs with SETTINGS as the personal settings.
+SITE, if non-nil, is the text of the installation's site-start.el.
 Return (ERRORS VALUE): the reported errors and the value of FORM,
 evaluated after the session \"a\" was opened.  In FORM, (type EVENT...)
 types keys and returns the committed text."
   (let ((file (make-temp-file "ddskk-init" nil ".el" settings))
+        (site-file (make-temp-file "ddskk-site" nil ".el" (or site "")))
         (init (locate-library "ddskk-bridge-init")))
     (unwind-protect
         (with-temp-buffer
@@ -118,6 +120,7 @@ types keys and returns the committed text."
            "--eval"
            (format "%S" `(progn
                            (setq skk-init-file ,(file-name-sans-extension file))
+                           (setq ddskk-bridge-site-file ,(and site site-file))
                            (require 'ddskk-engine)
                            (ddskk-engine-open "a")
                            (defun type (&rest events)
@@ -133,7 +136,8 @@ types keys and returns the committed text."
           (goto-char (point-min))
           (should (search-forward "RESULT" nil t))
           (read (current-buffer)))
-      (delete-file file))))
+      (delete-file file)
+      (delete-file site-file))))
 
 (defun ddskk-bridge-init-test--start-with (settings)
   "Start DDSKK with SETTINGS; return (ERRORS EGG-LIKE-NEWLINE KANA).
@@ -265,6 +269,27 @@ KANA is what typing \"ka\" gives after C-j."
     '(nil ("!!" "漢字" "▽か" "")))))
 
 ;; 受け取れないキーは理由を残して無視し、ほかの設定は使う。
+;; インストールの選択肢「Emacs のキー」（site-start.el）。個人設定で戻せる。
+(ert-deftest ddskk-bridge-keys-emacs-keys ()
+  (let ((form '(list (cdr (assq 'henkan ddskk-bridge-keys-taken))
+                     (type ?\C-j ?K ?a ?n ?j ?i ?\C-b ?\C-b ?\C-d ?\C-a ?\C-f ?\C-h ?\C-e ?\C-j)))
+        (henkan '(("a" "ctrl") ("b" "ctrl") ("backspace" "ctrl") ("d" "ctrl") ("delete")
+                  ("delete" "ctrl") ("down") ("e" "ctrl") ("end") ("escape") ("f" "ctrl")
+                  ("g" "ctrl") ("h" "ctrl") ("home") ("j" "ctrl") ("left") ("left" "ctrl")
+                  ("return") ("right") ("right" "ctrl") ("up") ("v" "ctrl") ("z" "ctrl"))))
+    (should (equal (ddskk-bridge-init-test--eval-with "\n" form "(ddskk-bridge-emacs-keys)\n")
+                   `(nil (,henkan "じ"))))
+    (should (equal (ddskk-bridge-init-test--eval-with
+                    "(keymap-unset ddskk-bridge-henkan-map \"C-h\" t)\n" form
+                    "(ddskk-bridge-emacs-keys)\n")
+                   `(nil (,(remove '("h" "ctrl") henkan) "かじ"))))
+    ;; site-start.el の間違いも、知らせるだけで入力を止めない。
+    (pcase-let ((`(,errors ,kana)
+                 (ddskk-bridge-init-test--eval-with "\n" '(type ?\C-j ?k ?a) "(no-such)\n")))
+      (should (= (length errors) 1))
+      (should (string-match-p "site.*no-such" (car errors)))
+      (should (equal kana "か")))))
+
 (ert-deftest ddskk-bridge-keys-translations-rejected ()
   ;; キーの読み替え（キーボードマクロ）は henkan-map で 1 キーだけ。
   (pcase-let

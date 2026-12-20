@@ -277,10 +277,25 @@ FORMAT and ARGS are as for `format'."
          (push (cons symbol (default-value symbol)) values))))
     values))
 
+(defvar ddskk-bridge-site-file (expand-file-name "site-start.el" ddskk-bridge-root)
+  "Settings for every user of this installation, read before the personal ones.
+Setup writes it for its options (as Emacs's site-start.el).  nil: none.")
+
+(defun ddskk-bridge--load-site ()
+  "Load `ddskk-bridge-site-file' if there is one."
+  (when (and ddskk-bridge-site-file (file-exists-p ddskk-bridge-site-file))
+    (condition-case err
+        (load ddskk-bridge-site-file nil 'nomessage 'nosuffix)
+      ((error quit)
+       (ddskk-bridge--config-error "%s: %s" (abbreviate-file-name ddskk-bridge-site-file)
+                                   (error-message-string err))))))
+
 (defun ddskk-bridge--first-skk-mode (orig &rest args)
   "Start DDSKK: call ORIG with ARGS for the first time.
 If that fails because of the personal settings, start without them."
   (advice-remove 'skk-mode #'ddskk-bridge--first-skk-mode)
+  ;; インストールの設定は、個人設定より先に読む（個人設定で変えられる）。
+  (ddskk-bridge--load-site)
   (setq ddskk-bridge--personal-read (ddskk-bridge--personal-state))
   (let ((snapshot (ddskk-bridge--settings-snapshot)))
     (advice-add 'load :around #'ddskk-bridge--load-personal)
@@ -296,6 +311,7 @@ If that fails because of the personal settings, start without them."
                (set-default symbol value)))
            (ddskk-bridge-keys-reset)
            (ddskk-bridge-frontend-reset)
+           (ddskk-bridge--load-site)
            (setq skk-mode nil)
            (kill-local-variable 'skk-rule-tree)
            (let ((ddskk-bridge--ignore-personal t))
