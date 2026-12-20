@@ -67,7 +67,7 @@ DDSKK の普段の入力（漢字変換・送り仮名・カタカナ・英数�
     Windows の編集のキーは Emacs のキーに読み替える（←→ は C-b・C-f、Home・End は C-a・C-e、Delete は C-d、Ctrl+Z は C-/ など）。
     矢印キー・Home・End・Delete は ▽ の読みの中で DDSKK と同じに動き、▼ の ↑↓ は確定してアプリに渡す。
     Emacs のキー（C-f など）そのものと Ctrl+M は、DDSKK の keymap になければ何もしない。
-  init.el の keymap で変えられる（マニュアルの「受け取るキー」）。C-l は既定では受け取らない（ASCII 入力へは =l= ）。
+  init.el の keymap で変えられる（[[file:ddskk-bridge-keys.org][キーの割り当て]]）。C-l は既定では受け取らない（ASCII 入力へは =l= ）。
 - *DDSKK の機能*: 使える機能・使えない機能と設定の例は [[file:ddskk-features.org][ddskk-features.org]]。再変換と確定の取り消しはない。
   ミニバッファで答える質問（辞書登録、yes / no、文字コード入力 =\= など）は、候補一覧の場所の入力欄で答える。
   Emacs のウィンドウに一覧を出す機能（文字コードの一覧、部首検索）は見えない。入力欄での編集は上のキーと、Ctrl+←→・Ctrl+BS・Ctrl+Delete（単語単位）、Ctrl+V（貼り付け）。
@@ -160,7 +160,8 @@ ASCII 入力から始まり、C-j で日本語入力、 =l= で ASCII 入力に�
 もっと変えたいとき:
 | 知りたいこと | 読むもの |
 |--------------+----------|
-| 受け取るキー、色、フォント、タスクバーの文字、辞書の足し方など、DDSKK Bridge だけの設定 | [[file:ddskk-bridge-manual.org][ddskk-bridge-manual.org]] |
+| 受け取るキーとその動き（どの keymap に書くか、目的別の書き方） | [[file:ddskk-bridge-keys.org][ddskk-bridge-keys.org]] |
+| 色、フォント、タスクバーの文字、辞書の足し方など、DDSKK Bridge だけの設定 | [[file:ddskk-bridge-manual.org][ddskk-bridge-manual.org]] |
 | DDSKK の機能のうち、使えるもの・使えないもの | [[file:ddskk-features.org][ddskk-features.org]] |
 | DDSKK の設定（ローマ字の規則、送り仮名、補完、AZIK など） | DDSKK のマニュアルの [[https://ddskk.readthedocs.io/ja/latest/06_apps.html][便利な応用機能]]・[[https://ddskk.readthedocs.io/ja/latest/07_other-IM.html][ローマ字入力以外の入力方式]] |
 | SKK の使い方 | DDSKK のマニュアルの [[https://ddskk.readthedocs.io/ja/latest/05_basic.html][基本的な使い方]] |
