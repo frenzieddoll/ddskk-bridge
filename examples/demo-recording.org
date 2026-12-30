@@ -68,6 +68,8 @@ powershell -ExecutionPolicy Bypass -File examples\record-demos.ps1 -List      # 
 - 次のことは、撮る日によって変わる。
   - calendar の値（日の出・満月・旧暦・元日まで）と、calc の「3 日後」の日付
   - commands の版の画面に出る、一時フォルダーのパス（ログの場所）
+- よければ =target\demo\= の GIF と MP4 を [[file:demo/][demo/]] に写して、コミットする。
+  README と [[file:demos.org][demos.org]] は、そこの GIF を見せている。デモを足したら demos.org にも足す。
 - 投稿する。X には MP4 の方がきれいに載る。載せられる大きさの上限は、投稿する前にそれぞれのサイトで確かめる。
 
 * 気を付けること

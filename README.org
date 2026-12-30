@@ -14,20 +14,17 @@ Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DD
 [[file:protocol/specification.org][protocol/specification.org]] にある。
 
 * デモ
-メモ帳で DDSKK Bridge を使っているところ。打鍵は [[file:examples/demo-keys.ahk][examples/demo-keys.ahk]] で再現できる。
+メモ帳で DDSKK Bridge を使っているところ。ほかのデモ（辞書登録の中の辞書登録、候補と注釈、DDSKK の拡張、
+IME から Emacs を操作する、設定の反映など）は [[file:examples/demos.org][examples/demos.org]] にまとめてある。
 
 DDSKK の普段の入力（漢字変換・送り仮名・カタカナ・英数）:
 
-#+HTML: <p align="center"><img src="examples/日本語入力DDSKK通常機能.gif" width="420"></p>
+#+HTML: <p align="center"><img src="examples/demo/basic.gif" width="640"></p>
 
-辞書の候補に書いた Emacs Lisp を変換で呼ぶ（暦・計算・数値）。設定は [[file:examples/demo-init.el][examples/demo-init.el]] と
+辞書の候補に書いた Emacs Lisp を変換で呼ぶ（日の出・満月・旧暦・元日まで）。設定は [[file:examples/demo-init.el][examples/demo-init.el]] と
 [[file:examples/SKK-JISYO.demo][examples/SKK-JISYO.demo]]:
 
-#+HTML: <p align="center"><img src="examples/プログラム変換.gif" width="420"></p>
-
-コマンドの辞書: =/@version= で版を出し、 =/@restart= で Emacs を再起動する。 =/@name= は init.el に書いた自分のコマンド:
-
-#+HTML: <p align="center"><img src="examples/プログラム変換_コマンド.gif" width="420"></p>
+#+HTML: <p align="center"><img src="examples/demo/calendar.gif" width="640"></p>
 
 * 現在の到達点（2026-12-19）
 *版 0.3.1* （変更点は [[file:release-notes/v0.3.1.md][release-notes/v0.3.1.md]]）。setup.exe は [[https://github.com/frenzieddoll/ddskk-bridge/releases][GitHub の Releases]] にある。

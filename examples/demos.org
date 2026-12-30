@@ -1,0 +1,75 @@
+#+TITLE: DDSKK Bridge のデモ
+#+LANGUAGE: ja
+
+メモ帳で DDSKK Bridge を使っているところ。どれも Windows の IME の中で、本物の DDSKK と Emacs Lisp が動いている。
+Emacs の辞書・設定・自作の関数が、そのまま Windows のアプリで使える。
+
+- 打鍵の台本は [[file:demo-keys.ahk][demo-keys.ahk]] 、設定は [[file:demo-init.el][demo-init.el]] と [[file:SKK-JISYO.demo][SKK-JISYO.demo]] 。
+  デモごとに足した設定は [[file:record-demos.ps1][record-demos.ps1]] の =$Demos= にある。
+- 撮り方は [[file:demo-recording.org][demo-recording.org]] 。 =record-demos.ps1= で、全部を自動で撮り直せる。
+- 暦や日付の値は、撮った日（2026-12-30）のもの。
+- それぞれ MP4 もある（ [[file:demo/][demo/]] ）。
+
+* ふつうに打つ
+変換の区切りは自分で決め、送り仮名もカタカナ（ =q= ）も DDSKK と同じ打ち方。
+
+#+HTML: <p align="center"><img src="demo/basic.gif" width="720"></p>
+
+* 辞書の候補で Emacs Lisp を呼ぶ
+辞書の候補に書いた Emacs Lisp が、変換のときに動く。
+「ひので」で今日の日の出、「まんげつ」で次の満月、「きゅうれき」で旧暦、「がんたん」で元日までの日数。
+Emacs の calendar を、メモ帳から呼んでいる。
+
+#+HTML: <p align="center"><img src="demo/calendar.gif" width="720"></p>
+
+* 読みを計算する
+読みがイコールで始まったら calc で計算する検索を、init.el に数行書き足している（ [[file:demo-init.el][demo-init.el]] の =my-skk-search-calc= ）。
+=/=2^100= も =/=sqrt(2)= も、その場で答えが出る。
+数値変換と自作の関数で税込みの金額を、 =SKK-JISYO.lisp= で 3 日後の日付を出す。
+
+#+HTML: <p align="center"><img src="demo/calc.gif" width="720"></p>
+
+* DDSKK の拡張
+DDSKK に付いてくる拡張も使える。
+skk-hint（ =;= の後の読みで候補を絞る）、単漢字変換（部首と画数の注釈つき）、総画数での検索、
+Lisp のシンボル名の補完。
+
+#+HTML: <p align="center"><img src="demo/extensions.gif" width="720"></p>
+
+* 候補・注釈・メッセージ
+候補の注釈、5 回目の SPC で出る候補一覧、補完できないときの DDSKK のメッセージ。
+どれも DDSKK が出したものを、そのまま Windows の画面に出している。
+
+#+HTML: <p align="center"><img src="demo/candidates.gif" width="720"></p>
+
+* 辞書登録の中で辞書登録
+辞書にない語は、その場で登録できる。
+登録の欄でさらに知らない語が出てきても、その中でもう一度登録できる。
+DDSKK がミニバッファで尋ねる登録が、そのまま IME の画面になっている。
+
+#+HTML: <p align="center"><img src="demo/registration.gif" width="720"></p>
+
+* 確定したときに尋ねるコマンド
+確定したときに動く「コマンドの候補」は、自分でも書ける。
+これは名前を尋ねて挨拶するだけのもの（ [[file:demo-init.el][demo-init.el]] の =/@name= ）。
+=read-string= がそのまま IME の入力欄になり、その中でも日本語を打てる。
+
+#+HTML: <p align="center"><img src="demo/ask.gif" width="720"></p>
+
+* IME から Emacs を操作する
+=/@version= で版を表示し、 =/@restart= で裏の Emacs を再起動して、すぐ次の変換に移る。
+どちらもコマンドの辞書（インストールのとき「bridge: IME のコマンド」を選ぶ）の 1 語で、確定したときだけ動く。
+
+#+HTML: <p align="center"><img src="demo/commands.gif" width="720"></p>
+
+* 設定を変えて反映する
+設定は init.el に Emacs Lisp で書く。書き換えると、次に日本語入力に入ったときに知らせが出て、
+=/@restart= で反映する。この動画では、候補一覧の文字を大きくしている。
+
+#+HTML: <p align="center"><img src="demo/settings.gif" width="720"></p>
+
+* 変換中の Emacs のキー
+変換中（▽）の読みを C-a・C-f・C-d・C-e・C-h で直せる。
+インストールのときに選ぶか、init.el に =(ddskk-bridge-emacs-keys)= と書くと使える。
+
+#+HTML: <p align="center"><img src="demo/emacs-keys.gif" width="720"></p>
