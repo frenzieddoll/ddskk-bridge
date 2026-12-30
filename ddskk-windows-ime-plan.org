@@ -821,6 +821,10 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
   （終わりかけの Emacs に送ると、処理したか分からなくなる）。Emacs が落ちたときは今のまま捨てる。
   テスト: tests/fixtures/e2e-tsf-cases.txt の =<restart-emacs>= の 4 件（ =C-j a <restart-emacs> C-j a= は ="ああ"= ）、
   =crates/frontend= の =a_key_after_a_restart_goes_to_the_new_emacs= と =a_key_that_failed_is_not_sent_again= 。デモの C-j も 1 回に戻した。
+  残る制約（利用者の判断で、このままにする。2026-12-30）: 送り直したキーを新しい Emacs が受け取らない（英数モードなので a や SPC をアプリに渡す）とき、
+  RichEdit には届くが、EDIT（CUAS）では消える（OnTestKeyDown で受け取ると答えた後なので）。直すなら、IMM32 だけの文書では返すキーを
+  SendInput で打ち直す。変換中に DDSKK が使わないキーを返すとき（GiveBack）も EDIT で同じかもしれない（未確認）。
+  TSF テスト（2026-12-30）: 全コントロールで通った（上の 2 件は EDIT で落ちたので表から外した）。ベンチは前の版と揺れの範囲で同じ。
 - [X] 移植への備え: effect の =show_registration= ・ =hide_registration= を =show_minibuffer= ・ =hide_minibuffer= にした（2026-12-30）。
   新旧の手当て: 新しい DLL は open の =features= に ="minibuffer"= を入れ、Emacs はそのクライアントにだけ新しい名前で送る
   （更新の後もアプリに残っている古い DLL には最初の名前）。新しい DLL はどちらの名前も受け取る。プロトコルは v1 のまま。

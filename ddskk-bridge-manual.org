@@ -287,6 +287,8 @@ init.el に =(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")= と書けば使える�
   =restart= では、今のキーへの答えを返してから Emacs を終わらせ、起動し直す。
   再起動の後、それまで使っていたアプリの IME は古い Emacs につながったままだが、次のキーでランチャーが
   「Emacs を入れ替えたので送っていない」と答え、IME は新しい Emacs につなぎ直して同じキーを送る。
+  新しい Emacs は英数モードで始まるので、そのキーが英数のキー（日本語入力のときの a や SPC など）なら、アプリに渡す。
+  ただし IMM32 しか知らないアプリ（EDIT コントロールなど）では、そのキーは 1 つ消える。
 - =SKK-JISYO.bridge= の候補は、 =(ddskk-bridge-menu-confirm 操作 問い)= で、尋ねてから呼んでいる。
 
 * 個人辞書

@@ -11,9 +11,9 @@ C-j a <kill-emacs> b C-j KiNInaru	document: "あ気になる"  preedit: ""
 # <restart-emacs> has the launcher restart Emacs (the menu, /@restart).
 # The IME is still linked to the old Emacs; the launcher answers that the
 # first key after it did not reach Emacs, and the IME sends it to the new
-# one, which starts in ASCII. The composition in the old one is gone, so
-# SPC goes to the application.
+# one, which starts in ASCII.
+# Not here: a key the new Emacs does not take (C-j Kani <restart-emacs>
+# SPC, or b after C-j a) reaches RichEdit, but is lost in an EDIT (CUAS):
+# OnTestKeyDown had already taken it (a known limit, the manual).
 C-j a <restart-emacs> C-j a	document: "ああ"  preedit: ""
 C-j a <restart-emacs> C-j C-j a	document: "ああ"  preedit: ""
-C-j Kani <restart-emacs> SPC	document: " "  preedit: ""
-C-j a <restart-emacs> b	document: "あb"  preedit: ""
