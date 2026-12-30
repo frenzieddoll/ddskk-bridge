@@ -1,0 +1,80 @@
+#+TITLE: デモの GIF の撮り方
+#+LANGUAGE: ja
+
+DDSKK Bridge のデモ（GIF と MP4）は、 [[file:record-demos.ps1][record-demos.ps1]] でまとめて撮れる。
+打鍵は [[file:demo-keys.ahk][demo-keys.ahk]] 、設定は [[file:demo-init.el][demo-init.el]] と [[file:SKK-JISYO.demo][SKK-JISYO.demo]] 。
+
+* 仕組み
+
+デモごとに、次のことを自動でする。
+
+1. 使い捨ての HOME を作り、 =user-init.el= ・ =demo-init.el= ・デモごとの設定を init.el にし、
+   =SKK-JISYO.demo= を置く。
+2. その HOME で、別のランチャーと Emacs を別のパイプ（ =DDSKK_BRIDGE_PIPE= ）で起動する。
+   いつも使っている Emacs・個人辞書・init.el には触らない（ =tests\test-server.ps1= と同じ方法）。
+3. 同じ環境でメモ帳を開き、決まった大きさに置いて、文字を 200% にする。
+4. ffmpeg でメモ帳のウィンドウだけを録画しながら、AutoHotkey がデモのキーを打つ。
+5. 文書を空にしてメモ帳を閉じ、ランチャーと Emacs を止める。
+6. =target\demo\= に GIF（Qiita など）と MP4（X など）を作る。
+
+* 前もってすること（手で）
+
+- DDSKK Bridge をインストールし、既定の入力方式にしておく。
+  インストールのとき「bridge: IME のコマンド」と「SKK-JISYO.lisp」を選んでおく
+  （commands・settings・calc のデモが使う）。
+- ffmpeg と AutoHotkey v1.1 を入れる（ =scoop install ffmpeg autohotkey= ）。
+- メモ帳をすべて閉じる。開いていると、新しいメモ帳がそのタブになり、いつもの Emacs につながる
+  （スクリプトは、メモ帳が開いていれば止まる）。
+- 通知を「応答不可」にする（録画に映らないように）。
+- 画面の拡大率は 100% で確かめた。違うと、ウィンドウの位置と大きさがずれるかもしれない。
+
+自分の AutoHotkey（Emacs 風のキーの読み替えなど）は止めなくてよい。
+AutoHotkey のホットキーは、ほかの AutoHotkey のスクリプトが送ったキーを読み替えない。
+
+* 撮る
+
+リポジトリのルートで、普段のユーザーとして:
+
+#+begin_src powershell
+powershell -ExecutionPolicy Bypass -File examples\record-demos.ps1            # 全部
+powershell -ExecutionPolicy Bypass -File examples\record-demos.ps1 -Demo basic,calc
+powershell -ExecutionPolicy Bypass -File examples\record-demos.ps1 -List      # デモの名前
+#+end_src
+
+- 撮っている間は、キーボードにもマウスにも触らない。キーは前面のウィンドウに届く。
+- 全部で 5 分ほど。
+- =-Keep= を付けると、デモごとの HOME（init.el・emacs.log）を消さずに残し、その場所を表示する。
+  うまく撮れないときに見る。見終わったら、そのフォルダーを手で消す。
+- =-Width= ・ =-Height= ・ =-Zoom= （Ctrl+＋ の回数。1 回 10%）・ =-Fps= で、大きさと滑らかさを変えられる。
+
+* デモ
+
+| 名前 | 見せること | GIF の長さ |
+|------+------------+------------|
+| basic | ふつうの文章の入力（送り仮名・カタカナ・英数） | 約 55 秒 |
+| calendar | 辞書の候補で Emacs の暦を呼ぶ（日の出・満月・旧暦・元日まで） | 約 19 秒 |
+| calc | 読みを calc で計算する検索、数値変換と自作の関数（税込み）、3 日後の日付 | 約 26 秒 |
+| commands | IME から Emacs を操作する（ =/@version= ・ =/@restart= ） | 約 25 秒 |
+| ask | 確定したときに名前を尋ね、挨拶を出す自作のコマンド | 約 15 秒 |
+| emacs-keys | 変換中の C-a・C-f・C-d・C-e・C-h | 約 19 秒 |
+| registration | 辞書登録の中でさらに辞書登録する | 約 24 秒 |
+| candidates | 候補の注釈、候補一覧、DDSKK のメッセージ | 約 20 秒 |
+| settings | init.el を書き換えると知らせが出て、 =/@restart= で反映する | 約 45 秒 |
+| extensions | skk-hint・単漢字（部首と画数）・総画数・Lisp のシンボルの補完 | 約 23 秒 |
+
+* 撮った後（手で）
+
+- =target\demo\*.gif= を開いて、1 本ずつ見る。おかしいものだけ =-Demo= で撮り直す。
+- 次のことは、撮る日によって変わる。
+  - calendar の値（日の出・満月・旧暦・元日まで）と、calc の「3 日後」の日付
+  - commands の版の画面に出る、一時フォルダーのパス（ログの場所）
+- よければ =target\demo\= の GIF と MP4 を [[file:demo/][demo/]] に写して、コミットする。
+  README と [[file:demos.org][demos.org]] は、そこの GIF を見せている。デモを足したら demos.org にも足す。
+- 投稿する。X には MP4 の方がきれいに載る。載せられる大きさの上限は、投稿する前にそれぞれのサイトで確かめる。
+
+* 気を付けること
+
+- 再起動の直後は、最初のキーが届かないことがある（計画書の「次の改善の候補」）。
+  commands と settings のデモでは、再起動の後に C-j を 2 回送っている。直したら 1 回に戻す。
+- settings のデモで出る「init.el が変わりました」は、次のキーで消える。台本では C-j の後に何も打たずに見せている。
+- commands の版の画面は、ランチャーのメッセージボックスで、画面の中央に出る。台本で、メモ帳の中に動かしてから閉じている。
