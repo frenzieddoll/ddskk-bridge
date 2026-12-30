@@ -104,12 +104,12 @@ impl Inner {
                 return panel::show_candidates(list, anchor);
             }
             DocOp::HideCandidates => return panel::hide_candidates(),
-            DocOp::ShowRegistration(registration) => {
+            DocOp::ShowMinibuffer(registration) => {
                 // SAFETY: see DoEditSession.
                 let anchor = unsafe { self.composition_rect(ec) };
-                return panel::show_registration(registration, anchor);
+                return panel::show_minibuffer(registration, anchor);
             }
-            DocOp::HideRegistration => return panel::hide_registration(),
+            DocOp::HideMinibuffer => return panel::hide_minibuffer(),
             DocOp::ShowMessage(text) => {
                 // SAFETY: see DoEditSession.
                 let anchor = unsafe {
@@ -172,8 +172,8 @@ impl Inner {
                 }
                 DocOp::ShowCandidates(_)
                 | DocOp::HideCandidates
-                | DocOp::ShowRegistration(_)
-                | DocOp::HideRegistration
+                | DocOp::ShowMinibuffer(_)
+                | DocOp::HideMinibuffer
                 | DocOp::ShowMessage(_)
                 | DocOp::ShowAnnotation(_)
                 | DocOp::HideMessage => unreachable!(),

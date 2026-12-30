@@ -16,7 +16,7 @@
 use std::cell::{Cell, RefCell};
 
 use ddskk_bridge_protocol::{
-    Annotation, CandidateList, Effect, FrontendSettings, PanelColors, Registration,
+    Annotation, CandidateList, Effect, FrontendSettings, Minibuffer, PanelColors,
 };
 use windows::Win32::Foundation::{
     COLORREF, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT,
@@ -128,7 +128,7 @@ struct Line {
 struct Window {
     hwnd: HWND,
     font: HFONT,
-    registration: Option<Registration>,
+    registration: Option<Minibuffer>,
     list: Option<CandidateList>,
     /// The message or the annotation.
     message: Option<String>,
@@ -243,7 +243,7 @@ fn help_line(line: &str) -> Line {
 }
 
 fn lines(
-    registration: Option<&Registration>,
+    registration: Option<&Minibuffer>,
     list: Option<&CandidateList>,
     message: Option<&str>,
 ) -> Vec<Line> {
@@ -301,14 +301,15 @@ pub fn hide_candidates() -> Result<()> {
     update(None, |w| w.list = None)
 }
 
-/// Show the dictionary registration being typed; see [`show_candidates`].
-pub fn show_registration(registration: &Registration, anchor: Option<RECT>) -> Result<()> {
+/// Show what DDSKK asks for in the minibuffer (a dictionary registration,
+/// a yes or no...); see [`show_candidates`].
+pub fn show_minibuffer(registration: &Minibuffer, anchor: Option<RECT>) -> Result<()> {
     update(Some(anchor), |w| {
         w.registration = Some(registration.clone())
     })
 }
 
-pub fn hide_registration() -> Result<()> {
+pub fn hide_minibuffer() -> Result<()> {
     update(None, |w| w.registration = None)
 }
 
@@ -782,7 +783,7 @@ mod tests {
 
     #[test]
     fn registration_comes_first_with_a_caret() {
-        let registration = Registration {
+        let registration = Minibuffer {
             prompt: "[辞書登録] ほげ: ".into(),
             text: "▼漢字".into(),
             cursor: 9,                    // past the end: clamped
@@ -806,7 +807,7 @@ mod tests {
 
     #[test]
     fn help_is_below_the_registration() {
-        let registration = Registration {
+        let registration = Minibuffer {
             prompt: "[辞書登録] #かい: ".into(),
             text: String::new(),
             cursor: 0,
@@ -876,13 +877,13 @@ mod tests {
         }
         assert_eq!((rect.left, rect.top), (100, 122)); // just below
         assert!(rect.right > rect.left && rect.bottom > rect.top);
-        let registration = Registration {
+        let registration = Minibuffer {
             prompt: "[辞書登録] ほげ: ".into(),
             text: String::new(),
             cursor: 0,
             help: None,
         };
-        show_registration(&registration, None).unwrap();
+        show_minibuffer(&registration, None).unwrap();
         hide_candidates().unwrap();
         // SAFETY: as above.
         assert!(unsafe { IsWindowVisible(hwnd) }.as_bool());

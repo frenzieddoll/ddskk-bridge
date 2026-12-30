@@ -238,9 +238,6 @@ Commands:
     Command("/@restart")
     ; 再起動を待ってから、すぐ変換できることを見せる。
     Sleep, 2000
-    ; 再起動の直後は最初のキーが届かないことがあるので、C-j を 2 回送る
-    ; （届いていれば、2 回目は何も起きない）。
-    Send, ^j
     Send, ^j
     Sleep, 300
     Convert("Saikidou", true)
@@ -371,7 +368,6 @@ Settings:
     Sleep, 4000
     Command("/@restart")
     Sleep, 2000
-    Send, ^j
     Send, ^j
     Sleep, 300
     SendRaw, Sikou

@@ -1,6 +1,6 @@
 //! Test cases and what the DLL's trace says the IME showed.
 
-use ddskk_bridge_protocol::{CandidateList, Effect, Registration};
+use ddskk_bridge_protocol::{CandidateList, Effect, Minibuffer};
 
 /// One line of a case file: `KEYS<TAB>EXPECTED`.
 #[derive(Debug, PartialEq, Eq)]
@@ -34,7 +34,7 @@ pub fn parse(text: &str) -> Result<Vec<Case>, String> {
 pub struct Shown {
     pub preedit: String,
     pub candidates: Option<CandidateList>,
-    pub registration: Option<Registration>,
+    pub registration: Option<Minibuffer>,
     pub message: Option<String>,
 }
 
@@ -45,8 +45,8 @@ impl Shown {
             Effect::SetPreedit { text, .. } => self.preedit = text.clone(),
             Effect::ShowCandidates(list) => self.candidates = Some(list.clone()),
             Effect::HideCandidates => self.candidates = None,
-            Effect::ShowRegistration(r) => self.registration = Some(r.clone()),
-            Effect::HideRegistration => self.registration = None,
+            Effect::ShowMinibuffer(r) => self.registration = Some(r.clone()),
+            Effect::HideMinibuffer => self.registration = None,
             Effect::ShowMessage { text } => self.message = Some(text.clone()),
             Effect::ShowAnnotation(a) => self.message = Some(a.text.clone()),
             Effect::HideMessage => self.message = None,
