@@ -9,10 +9,11 @@ C-j a <kill-emacs> b	document: "あ"  preedit: ""
 C-j Kani <kill-emacs> SPC	document: ""  preedit: ""
 C-j a <kill-emacs> b C-j KiNInaru	document: "あ気になる"  preedit: ""
 # <restart-emacs> has the launcher restart Emacs (the menu, /@restart).
-# The IME is still linked to the old Emacs, so the first key after it is
-# lost the same way (a known limit, README); the next key starts anew in
-# ASCII. Once the launcher can tell the IME that the key did not reach
-# Emacs, the first case should give "ああ".
-C-j a <restart-emacs> C-j a	document: "あa"  preedit: ""
+# The IME is still linked to the old Emacs; the launcher answers that the
+# first key after it did not reach Emacs, and the IME sends it to the new
+# one, which starts in ASCII. The composition in the old one is gone, so
+# SPC goes to the application.
+C-j a <restart-emacs> C-j a	document: "ああ"  preedit: ""
 C-j a <restart-emacs> C-j C-j a	document: "ああ"  preedit: ""
-C-j Kani <restart-emacs> SPC	document: ""  preedit: ""
+C-j Kani <restart-emacs> SPC	document: " "  preedit: ""
+C-j a <restart-emacs> b	document: "あb"  preedit: ""

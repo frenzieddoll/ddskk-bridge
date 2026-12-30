@@ -31,8 +31,8 @@ use std::time::{Duration, Instant};
 
 use ddskk_bridge_ipc_client::{Client, discovery};
 use ddskk_bridge_protocol::{
-    CandidateList, Effect, KeyEvent, Modifier, NamedKey, Registration, RequestBody, Response,
-    paste_text,
+    CandidateList, Effect, FEATURES, KeyEvent, Minibuffer, Modifier, NamedKey, RequestBody,
+    Response, paste_text,
 };
 use ddskk_bridge_routing::{Action, Connection, Event, State, update};
 
@@ -237,7 +237,7 @@ struct Document {
     after: usize,
     preedit: String,
     candidates: Option<CandidateList>,
-    registration: Option<Registration>,
+    registration: Option<Minibuffer>,
     /// DDSKK's message about the last key, or the candidate's annotation.
     message: Option<String>,
 }
@@ -257,8 +257,8 @@ impl Document {
                 Effect::ClearPreedit => self.preedit.clear(),
                 Effect::ShowCandidates(list) => self.candidates = Some(list.clone()),
                 Effect::HideCandidates => self.candidates = None,
-                Effect::ShowRegistration(r) => self.registration = Some(r.clone()),
-                Effect::HideRegistration => self.registration = None,
+                Effect::ShowMinibuffer(r) => self.registration = Some(r.clone()),
+                Effect::HideMinibuffer => self.registration = None,
                 Effect::ShowMessage { text } => self.message = Some(text.clone()),
                 Effect::ShowAnnotation(a) => self.message = Some(a.text.clone()),
                 Effect::HideMessage => self.message = None,
@@ -310,8 +310,8 @@ fn describe(label: &str, taken: bool, response: Option<&Response>) -> String {
             Effect::ClearPreedit => {}
             Effect::ShowCandidates(list) => out += &format!(" list=[{list}]"),
             Effect::HideCandidates => out += " list=closed",
-            Effect::ShowRegistration(r) => out += &format!(" registration=[{r}]"),
-            Effect::HideRegistration => out += " registration=closed",
+            Effect::ShowMinibuffer(r) => out += &format!(" registration=[{r}]"),
+            Effect::HideMinibuffer => out += " registration=closed",
             // Never sent: see `Response::message`.
             Effect::ShowMessage { .. } | Effect::ShowAnnotation(_) | Effect::HideMessage => {}
         }
@@ -506,6 +506,7 @@ fn run(options: Options) -> Result<(), String> {
     for body in [
         RequestBody::Open {
             context: CONTEXT.into(),
+            features: FEATURES.map(String::from).to_vec(),
         },
         RequestBody::Focus {
             context: CONTEXT.into(),

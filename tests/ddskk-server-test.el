@@ -353,6 +353,23 @@
       (delete-process c)
       (ddskk-server-stop))))
 
+(ert-deftest ddskk-server-minibuffer-names ()
+  ;; open で features に minibuffer があれば、ミニバッファの effect を新しい名前で返す。
+  (let ((c (ddskk-server-test--connect)))
+    (unwind-protect
+        (progn
+          (ddskk-server-test--hello c)
+          (ddskk-server-test--req c :op "open" :context "a" :features ["minibuffer"])
+          (ddskk-server-test--req c :op "focus" :context "a" :focused t)
+          (let ((r (car (last (ddskk-server-test--type c "a" "C-j Hoge SPC SPC a")))))
+            (should (member '((type . "show_minibuffer") (prompt . "[辞書登録] ほげ: ")
+                              (text . "あ") (cursor . 1))
+                            (alist-get 'effects r))))
+          (let ((r (car (last (ddskk-server-test--type c "a" "C-g")))))
+            (should (member '((type . "hide_minibuffer")) (alist-get 'effects r)))))
+      (delete-process c)
+      (ddskk-server-stop))))
+
 (ert-deftest ddskk-server-paste ()
   ;; 貼り付けのキー（Ctrl+V）の応答は paste を持ち、フロントエンドがクリップボードの
   ;; 文字を paste で送る。エンジンはクリップボードを読まない。

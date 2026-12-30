@@ -266,6 +266,7 @@ mod tests {
         let err = c
             .call(RequestBody::Open {
                 context: "a".into(),
+                features: vec![],
             })
             .unwrap_err();
         assert!(matches!(err, Error::Server { ref code, .. } if code == "exists"));

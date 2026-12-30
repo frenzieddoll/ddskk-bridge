@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 
 use ddskk_bridge_ipc_client::Client;
 use ddskk_bridge_protocol::{
-    Annotation, AppSettings, CandidateList, Effect, FrontendSettings, InputMode, KeyEvent, KeyKind,
-    KeySpec, Registration, RequestBody, Response,
+    Annotation, AppSettings, CandidateList, EMACS_REPLACED, Effect, FEATURES, FrontendSettings,
+    InputMode, KeyEvent, KeyKind, KeySpec, Minibuffer, RequestBody, Response,
 };
 use ddskk_bridge_routing::{Action, Connection, Event, KeyClass, State, update};
 
@@ -33,15 +33,30 @@ pub const CONTEXT: &str = "c";
 /// How often to look for a server started by someone else.
 const PROBE_INTERVAL: Duration = Duration::from_secs(1);
 
+/// Why a [`Link::call`] failed. Either way the connection can no longer
+/// be used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkError {
+    /// The launcher restarted Emacs since the connection was made and did
+    /// not send the request: it may be sent again on a new connection.
+    Replaced,
+    /// Anything else. The request may or may not have run.
+    Failed(String),
+}
+
 /// One request/reply exchange with the server.
 pub trait Link {
-    /// `Err` means the connection can no longer be used.
-    fn call(&mut self, body: RequestBody) -> Result<Response, String>;
+    fn call(&mut self, body: RequestBody) -> Result<Response, LinkError>;
 }
 
 impl Link for Client {
-    fn call(&mut self, body: RequestBody) -> Result<Response, String> {
-        Client::call(self, body).map_err(|e| e.to_string())
+    fn call(&mut self, body: RequestBody) -> Result<Response, LinkError> {
+        Client::call(self, body).map_err(|e| match e {
+            ddskk_bridge_ipc_client::Error::Server { code, .. } if code == EMACS_REPLACED => {
+                LinkError::Replaced
+            }
+            e => LinkError::Failed(e.to_string()),
+        })
     }
 }
 
@@ -76,10 +91,10 @@ pub enum DocOp {
     /// Show (or replace) the candidate list next to the composition.
     ShowCandidates(CandidateList),
     HideCandidates,
-    /// Show (or update) the dictionary registration next to the
-    /// composition.
-    ShowRegistration(Registration),
-    HideRegistration,
+    /// Show (or update) what DDSKK asks for in the minibuffer (a
+    /// dictionary registration...) next to the composition.
+    ShowMinibuffer(Minibuffer),
+    HideMinibuffer,
     /// Show DDSKK's message next to the composition or the selection.
     ShowMessage(String),
     /// Show the candidate's annotation there after a while.
@@ -95,8 +110,8 @@ impl From<Effect> for DocOp {
             Effect::ClearPreedit => DocOp::EndComposition,
             Effect::ShowCandidates(list) => DocOp::ShowCandidates(list),
             Effect::HideCandidates => DocOp::HideCandidates,
-            Effect::ShowRegistration(r) => DocOp::ShowRegistration(r),
-            Effect::HideRegistration => DocOp::HideRegistration,
+            Effect::ShowMinibuffer(r) => DocOp::ShowMinibuffer(r),
+            Effect::HideMinibuffer => DocOp::HideMinibuffer,
             Effect::ShowMessage { text } => DocOp::ShowMessage(text),
             Effect::ShowAnnotation(a) => DocOp::ShowAnnotation(a),
             Effect::HideMessage => DocOp::HideMessage,
@@ -119,8 +134,8 @@ impl DocOp {
             DocOp::EndComposition => Effect::ClearPreedit,
             DocOp::ShowCandidates(list) => Effect::ShowCandidates(list.clone()),
             DocOp::HideCandidates => Effect::HideCandidates,
-            DocOp::ShowRegistration(r) => Effect::ShowRegistration(r.clone()),
-            DocOp::HideRegistration => Effect::HideRegistration,
+            DocOp::ShowMinibuffer(r) => Effect::ShowMinibuffer(r.clone()),
+            DocOp::HideMinibuffer => Effect::HideMinibuffer,
             DocOp::ShowMessage(text) => Effect::ShowMessage { text: text.clone() },
             DocOp::ShowAnnotation(a) => Effect::ShowAnnotation(a.clone()),
             DocOp::HideMessage => Effect::HideMessage,
@@ -155,6 +170,9 @@ pub struct Frontend<C: Connector> {
     /// The user wants no IME in this application: every key is the
     /// application's.
     disabled: bool,
+    /// A request was answered [`LinkError::Replaced`] since this was last
+    /// cleared.
+    replaced: bool,
 }
 
 /// Whether the key-down `key` is one of `keys`.
@@ -175,6 +193,7 @@ impl<C: Connector> Frontend<C> {
             last_asked: None,
             active: false,
             disabled: false,
+            replaced: false,
         }
     }
 
@@ -216,7 +235,12 @@ impl<C: Connector> Frontend<C> {
     /// The document focus moved: away from the current document, and to a
     /// document if `focused`.
     pub fn set_focus(&mut self, focused: bool) -> Vec<DocOp> {
+        self.replaced = false;
         let mut ops = self.handle(Event::FocusChanged(None)).ops;
+        if std::mem::take(&mut self.replaced) && focused && self.state.enabled {
+            // Emacs was restarted: the new one is running.
+            self.last_probe = None;
+        }
         if focused && self.active {
             ops.extend(self.ask_launcher());
         }
@@ -253,7 +277,25 @@ impl<C: Connector> Frontend<C> {
     }
 
     /// Handle `OnKeyDown` / `OnKeyUp`.
+    ///
+    /// After a restart of Emacs (the menu, `/@restart`), the connection
+    /// still goes to the old one; the launcher answers that it did not
+    /// send the key, which then goes to the new Emacs.
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
+        self.replaced = false;
+        let mut outcome = self.key_once(key.clone());
+        if std::mem::take(&mut self.replaced) {
+            self.connect(true);
+            let again = self.key_once(key);
+            outcome.taken = again.taken;
+            outcome.ops.extend(again.ops);
+            // Once: a second restart meanwhile drops the key.
+            self.replaced = false;
+        }
+        outcome
+    }
+
+    fn key_once(&mut self, key: KeyEvent) -> Outcome {
         let class = KeyClass::of(&key);
         if key.kind == KeyKind::Up && self.local_up == Some(class) {
             self.local_up = None;
@@ -349,6 +391,7 @@ impl<C: Connector> Frontend<C> {
         };
         let Ok(opened) = link.call(RequestBody::Open {
             context: CONTEXT.into(),
+            features: FEATURES.map(String::from).to_vec(),
         }) else {
             return;
         };
@@ -372,7 +415,8 @@ impl<C: Connector> Frontend<C> {
         let result = self.link.as_mut()?.call(body);
         match result {
             Ok(response) => Some(response),
-            Err(_) => {
+            Err(e) => {
+                self.replaced |= e == LinkError::Replaced;
                 self.link = None;
                 None
             }
@@ -460,7 +504,7 @@ mod tests {
     struct FakeLink {
         log: Log,
         mode: InputMode,
-        script: VecDeque<Result<Response, String>>,
+        script: VecDeque<Result<Response, LinkError>>,
         keys: Option<TakenKeys>,
     }
 
@@ -491,7 +535,7 @@ mod tests {
     }
 
     impl Link for FakeLink {
-        fn call(&mut self, body: RequestBody) -> Result<Response, String> {
+        fn call(&mut self, body: RequestBody) -> Result<Response, LinkError> {
             let op = match &body {
                 RequestBody::Hello { .. } => "hello",
                 RequestBody::Ping => "ping",
@@ -537,7 +581,7 @@ mod tests {
         running: bool,
         /// Can one be started?
         startable: bool,
-        script: Vec<Result<Response, String>>,
+        script: Vec<Result<Response, LinkError>>,
         /// What the server sends, and what the launcher remembers.
         keys: Option<TakenKeys>,
         saved: Option<AppSettings>,
@@ -848,7 +892,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .script
-            .push_back(Err("gone".into()));
+            .push_back(Err(LinkError::Failed("gone".into())));
         let outcome = f.key(KeyEvent::text('a'));
         assert!(outcome.taken); // already taken; it cannot be given back
         assert_eq!(outcome.ops, [DocOp::EndComposition]);
@@ -857,12 +901,10 @@ mod tests {
     }
 
     /// After Emacs restarts (the menu, `/@restart`), the link still goes
-    /// to the old one: the first key fails and is dropped, as when Emacs
-    /// dies (it might have run), and the next key reaches a new Emacs.
-    /// A known limit (README); when the launcher can say that the key did
-    /// not reach Emacs, the first C-j should work.
+    /// to the old one; the launcher says it did not send the key, which
+    /// then goes to the new Emacs on a new link.
     #[test]
-    fn the_first_key_after_a_restart_is_lost() {
+    fn a_key_after_a_restart_goes_to_the_new_emacs() {
         let (mut f, log) = frontend(
             true,
             false,
@@ -873,19 +915,54 @@ mod tests {
         f.key(up(cj.clone()));
         assert_eq!(f.mode(), Some(InputMode::Hiragana));
         ops(&log);
-        // Emacs restarts: the old link fails; the new Emacs is in ASCII.
+        // Emacs restarts; the new one is in ASCII until this C-j.
         f.link
             .as_mut()
             .unwrap()
             .script
-            .push_back(Err("restarted".into()));
+            .push_back(Err(LinkError::Replaced));
+        f.connector.script = vec![Ok(reply(InputMode::Hiragana, true, false, vec![]))];
+        let outcome = f.key(cj.clone());
+        assert!(outcome.taken);
+        assert_eq!(ops(&log), ["key", "connect+start", "open", "focus", "key"]);
+        assert_eq!(f.mode(), Some(InputMode::Hiragana));
+        // Only once: a key that fails again is dropped.
+        f.key(up(cj.clone()));
+        f.link
+            .as_mut()
+            .unwrap()
+            .script
+            .push_back(Err(LinkError::Replaced));
+        f.connector.script = vec![Err(LinkError::Replaced)];
+        assert!(f.key(cj).taken);
+        assert_eq!(ops(&log), ["key", "connect+start", "open", "focus", "key"]);
+        assert_eq!(f.mode(), None);
+    }
+
+    /// When Emacs dies, the key that failed might have run: it is
+    /// dropped, and the next C-j starts a new Emacs.
+    #[test]
+    fn a_key_that_failed_is_not_sent_again() {
+        let (mut f, log) = frontend(
+            true,
+            false,
+            vec![reply(InputMode::Hiragana, true, false, vec![])],
+        );
+        let cj = KeyEvent::ctrl('j');
+        f.key(cj.clone());
+        f.key(up(cj.clone()));
+        ops(&log);
+        f.link
+            .as_mut()
+            .unwrap()
+            .script
+            .push_back(Err(LinkError::Failed("gone".into())));
         f.connector.script = vec![Ok(reply(InputMode::Hiragana, true, false, vec![]))];
         let outcome = f.key(cj.clone());
         assert!(outcome.taken);
         assert!(outcome.ops.is_empty());
         assert_eq!(ops(&log), ["key"]);
         assert_eq!(f.mode(), None);
-        // The second C-j connects and turns Japanese input on.
         f.key(up(cj.clone()));
         assert!(f.key(cj).taken);
         assert_eq!(ops(&log), ["connect+start", "open", "focus", "key"]);

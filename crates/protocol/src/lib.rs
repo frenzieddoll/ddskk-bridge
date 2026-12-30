@@ -9,6 +9,21 @@ use serde::{Deserialize, Serialize};
 /// Protocol version carried in every message as `"v"`.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// In [`RequestBody::Open`]'s `features`: send the minibuffer effects
+/// by their names `show_minibuffer` and `hide_minibuffer`. Clients
+/// without it (DLLs still loaded in applications after an update) get
+/// the first names, `show_registration` and `hide_registration`.
+pub const FEATURE_MINIBUFFER: &str = "minibuffer";
+
+/// Every feature this crate's clients understand.
+pub const FEATURES: [&str; 1] = [FEATURE_MINIBUFFER];
+
+/// The error code with which the launcher answers a request for an
+/// Emacs that it has replaced (restarted) since the connection was made:
+/// the request did not reach any Emacs, so the client may connect again
+/// and send it again.
+pub const EMACS_REPLACED: &str = "emacs_replaced";
+
 /// Maximum size of one message line, newline included.
 pub const MAX_LINE_BYTES: usize = 64 * 1024;
 
@@ -32,6 +47,11 @@ pub enum RequestBody {
     Ping,
     Open {
         context: String,
+        /// What the client understands beyond protocol 1 as first
+        /// published (see [`FEATURE_MINIBUFFER`]). An older server
+        /// ignores it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        features: Vec<String>,
     },
     Key {
         context: String,
@@ -236,10 +256,13 @@ pub enum Effect {
     ShowCandidates(CandidateList),
     /// Close the candidate list.
     HideCandidates,
-    /// Show (or update) the dictionary registration being typed.
-    ShowRegistration(Registration),
-    /// Close the dictionary registration.
-    HideRegistration,
+    /// Show (or update) what DDSKK asks for in the minibuffer: a
+    /// dictionary registration, a yes or no, a character code...
+    #[serde(alias = "show_registration")]
+    ShowMinibuffer(Minibuffer),
+    /// Close the minibuffer.
+    #[serde(alias = "hide_registration")]
+    HideMinibuffer,
     /// Show DDSKK's message until the next key. The server does not send
     /// this: it is made from [`Response::message`].
     ShowMessage {
@@ -261,11 +284,11 @@ pub struct Annotation {
     pub delay_ms: u32,
 }
 
-/// DDSKK's dictionary registration, shown in place of its minibuffer:
-/// `prompt` (`[辞書登録] かんじ: `) then `text` with the caret at
-/// `cursor` (UTF-16 code units into `text`).
+/// What DDSKK asks for in its minibuffer, such as a dictionary
+/// registration: `prompt` (`[辞書登録] かんじ: `) then `text` with the
+/// caret at `cursor` (UTF-16 code units into `text`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Registration {
+pub struct Minibuffer {
     pub prompt: String,
     pub text: String,
     pub cursor: u32,
@@ -569,7 +592,7 @@ impl std::fmt::Display for CandidateList {
 }
 
 /// `[辞書登録] かんじ: 感|じ`: the caret shown as `|`.
-impl std::fmt::Display for Registration {
+impl std::fmt::Display for Minibuffer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let text: Vec<u16> = self.text.encode_utf16().collect();
         let at = (self.cursor as usize).min(text.len());
@@ -616,9 +639,50 @@ pub fn decode_response(line: &[u8]) -> Result<Response, DecodeError> {
     Ok(response)
 }
 
+/// The launcher's answer to the request `line` when it did not send it
+/// on because the Emacs of the connection was replaced: an error reply
+/// with [`EMACS_REPLACED`] and the request's id (none if the line does
+/// not parse), newline included.
+pub fn replaced_reply(line: &[u8]) -> Vec<u8> {
+    let id = serde_json::from_slice::<serde_json::Value>(line)
+        .ok()
+        .and_then(|v| v.get("id").and_then(serde_json::Value::as_u64));
+    let reply = serde_json::json!({
+        "v": PROTOCOL_VERSION,
+        "id": id,
+        "ok": false,
+        "error": {
+            "code": EMACS_REPLACED,
+            "message": "Emacs was restarted; the request was not sent",
+        },
+    });
+    let mut line = serde_json::to_vec(&reply).expect("reply is serializable");
+    line.push(b'\n');
+    line
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_replaced_reply_answers_the_request() {
+        let line = encode_request(&Request {
+            v: PROTOCOL_VERSION,
+            id: 7,
+            body: RequestBody::Ping,
+        });
+        let reply = replaced_reply(&line);
+        assert_eq!(reply.last(), Some(&b'\n'));
+        let reply = decode_response(&reply).unwrap();
+        assert_eq!(reply.id, Some(7));
+        assert!(!reply.ok);
+        assert_eq!(reply.error.unwrap().code, EMACS_REPLACED);
+        assert_eq!(
+            decode_response(&replaced_reply(b"junk\n")).unwrap().id,
+            None
+        );
+    }
 
     #[test]
     fn paste_request_and_reply() {
@@ -897,23 +961,47 @@ mod tests {
     }
 
     #[test]
-    fn decodes_registration_effects() {
-        let r = decode_response(
-            r##"{"v":1,"id":9,"ok":true,"effects":[{"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3,"help":"#0\n#1"},{"type":"hide_registration"}]}"##
-                .as_bytes(),
-        )
-        .unwrap();
+    fn decodes_minibuffer_effects() {
+        let minibuffer = Effect::ShowMinibuffer(Minibuffer {
+            prompt: "[辞書登録] ほげ: ".into(),
+            text: "▼漢字".into(),
+            cursor: 3,
+            help: Some("#0\n#1".into()),
+        });
+        // The first names too, from a server older than the DLL.
+        for (show, hide) in [
+            ("show_minibuffer", "hide_minibuffer"),
+            ("show_registration", "hide_registration"),
+        ] {
+            let line = format!(
+                r##"{{"v":1,"id":9,"ok":true,"effects":[{{"type":"{show}","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3,"help":"#0\n#1"}},{{"type":"{hide}"}}]}}"##
+            );
+            let r = decode_response(line.as_bytes()).unwrap();
+            assert_eq!(r.effects, vec![minibuffer.clone(), Effect::HideMinibuffer]);
+        }
+    }
+
+    #[test]
+    fn open_says_what_the_client_understands() {
         assert_eq!(
-            r.effects,
-            vec![
-                Effect::ShowRegistration(Registration {
-                    prompt: "[辞書登録] ほげ: ".into(),
-                    text: "▼漢字".into(),
-                    cursor: 3,
-                    help: Some("#0\n#1".into()),
-                }),
-                Effect::HideRegistration
-            ]
+            request(
+                2,
+                RequestBody::Open {
+                    context: "c".into(),
+                    features: vec![FEATURE_MINIBUFFER.into()],
+                }
+            ),
+            "{\"v\":1,\"id\":2,\"op\":\"open\",\"context\":\"c\",\"features\":[\"minibuffer\"]}\n"
+        );
+        // Without features, as from an older client.
+        let old: Request =
+            serde_json::from_str(r#"{"v":1,"id":2,"op":"open","context":"c"}"#).unwrap();
+        assert_eq!(
+            old.body,
+            RequestBody::Open {
+                context: "c".into(),
+                features: vec![],
+            }
         );
     }
 

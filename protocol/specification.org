@@ -23,6 +23,10 @@ AppContainer のアプリ（サンドボックス）は 127.0.0.1 への接続�
   クライアントは =hello= を送らない。応答が =paste= を持てば、launcher が Windows のクリップボードを読んで =paste= を送り、
   その応答をクライアントに渡す（下の「要求」の paste。DLL は paste を送らない）。
   応答が =menu= を持てば、応答をクライアントに渡した後で、その操作を自分で行う（DLL のメニューと同じ）。
+- launcher が Emacs を再起動した（メニュー・ =/@restart= ）後、前の Emacs につないだパイプに要求が届くと、launcher はそれを
+  Emacs に送らず、エラー =emacs_replaced= （id は要求のもの）を返して切断する。要求はどの Emacs にも届いていないので、クライアントは
+  つなぎ直して同じ要求を送ってよい（DLL はキーを 1 回だけ送り直す）。再起動の間（前の Emacs の終了から新しい Emacs の起動まで）に
+  届いた要求は、終わるまで待たせる。Emacs が落ちたときは、要求が処理されたか分からないので、今までどおり切断するだけ。
 - 最初の1行が =settings <実行ファイル名>= なら、launcher は ={"disabled":false,"frontend":{…}}= を1行で返して切断する。Emacs は起動しない。
   disabled はそのアプリで IME を使わないか、frontend は open の応答と同じもの。どちらも、最後に動いた Emacs から config で受け取り、
   %LOCALAPPDATA%\ddskk-bridge\settings.json に保存した値で、まだなければ ={}= 。DLL は入力欄に入るとき（1秒に1回まで）に尋ね、
@@ -62,7 +66,7 @@ launcher は Emacs を起動するたびに %LOCALAPPDATA%\ddskk-bridge\emacs.lo
 |----+------------+------|
 | hello | token | 認証。応答に server（ =ddskk-bridge (Emacs <版>; <DDSKK の版>)= ）, mode |
 | ping | | 疎通確認 |
-| open | context | 入力コンテキストを作る（世代1） |
+| open | context, features? | 入力コンテキストを作る（世代1）。features はクライアントが分かる追加の名前の配列（下） |
 | key | context, generation?, after_app_key?, key | キーを1つ処理する |
 | focus | context, focused | フォーカスの取得・喪失。喪失は未確定を取消し世代を進める |
 | reset | context | 未確定を取消し世代を進める |
@@ -72,6 +76,8 @@ launcher は Emacs を起動するたびに %LOCALAPPDATA%\ddskk-bridge\emacs.lo
 | stats | token | サーバーが持っている接続・コンテキスト・エンジンのセッションの数（テスト用） |
 | shutdown | token | 保存待ちの個人辞書を保存し、応答を返してから Emacs を終える（launcher の再起動用） |
 | config | token | 個人設定の問題を返す（launcher が Emacs の起動後に尋ね、あれば利用者に見せる） |
+
+open の features: 今は ="minibuffer"= （ミニバッファの effect を show_minibuffer・hide_minibuffer の名前で受け取る）だけ。サーバーは知らない名前を無視し、古いサーバーは features そのものを無視する。
 
 merge_jisyo は hello とは別に token を要る（launcher のパイプ経由のクライアント、つまり AppContainer の
 アプリはトークンを知らないので、任意のファイルを個人辞書へ読み込ませることはできない）。応答は
@@ -148,8 +154,8 @@ effects:
 - ={"type":"clear_preedit"}=
 - ={"type":"show_candidates","keys":["A","S"],"items":["寛治","莞爾"],"rest":1,"more":true}= 候補一覧（1ページ分）を出す、または差し替える。items[i] は keys[i] で選ぶ。items は表示用の文字で、skk-show-annotation に従って注釈が付く（ =巻;まき= ）。rest はこのページより後に見つかっている候補の数、more はさらに探せば増えうるか
 - ={"type":"hide_candidates"}= 候補一覧を閉じる（前の応答で出ていた一覧がなくなったとき）
-- ={"type":"show_registration","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3}= DDSKK がミニバッファで入力を求めている間の入力欄を出す、または更新する（名前は辞書登録から始まった名残で、互換のために変えない）。cursor は text の中の UTF-16 code unit。help があれば、欄の下に出す案内（改行を含む。数値変換のタイプの説明）。入れ子の登録では prompt が =[[辞書登録]]= になり、一番内側だけを出す。DDSKKの yes-or-no-p による確認（▼でXの辞書から削除）も同じ effect で、prompt は =Really purge "かんじ /漢字/ "? (yes or no)= のようになり、text は英字のまま入力する。ほかのミニバッファの入力（文字コード入力、 =ddskk-bridge-on-commit= のコマンドの質問など）も同じ effect で出す
-- ={"type":"hide_registration"}= その入力欄を閉じる
+- ={"type":"show_minibuffer","prompt":"[辞書登録] ほげ: ","text":"▼漢字","cursor":3}= DDSKK がミニバッファで入力を求めている間の入力欄を出す、または更新する。open の features に ="minibuffer"= がないクライアントには、最初の名前 =show_registration= で送る（更新の後もアプリに残っている古い DLL のため。新しい DLL はどちらの名前も受け取る）。cursor は text の中の UTF-16 code unit。help があれば、欄の下に出す案内（改行を含む。数値変換のタイプの説明）。入れ子の登録では prompt が =[[辞書登録]]= になり、一番内側だけを出す。DDSKKの yes-or-no-p による確認（▼でXの辞書から削除）も同じ effect で、prompt は =Really purge "かんじ /漢字/ "? (yes or no)= のようになり、text は英字のまま入力する。ほかのミニバッファの入力（文字コード入力、 =ddskk-bridge-on-commit= のコマンドの質問など）も同じ effect で出す
+- ={"type":"hide_minibuffer"}= その入力欄を閉じる（features に ="minibuffer"= がなければ =hide_registration= ）
 
 commit は常に preedit より前に来る（1キーで確定と次の未確定が同時に起きる）。辞書登録、候補一覧の effect はその後に来る。
 
@@ -169,6 +175,7 @@ focus 喪失・reset・close・切断では、利用者の C-g とは別に、�
 
 失敗: ="ok": false, "error": {"code": ..., "message": ...}= 。
 code: bad_json（切断）, too_long（切断）, bad_request, bad_version, unauthorized（切断）, unknown_op, unknown_context, exists, limit, stale_generation, bad_key, merge_failed, internal。
+launcher が返すもの: emacs_replaced（切断。上の「Windows の IME」）。
 
 * 例
 #+begin_src json

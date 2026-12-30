@@ -27,7 +27,7 @@ use ddskk_bridge_ipc_client::discovery::ServerInfo;
 use ddskk_bridge_ipc_client::pipe;
 use ddskk_bridge_protocol::{
     ConfigStatus, MAX_LINE_BYTES, PROTOCOL_VERSION, Request, RequestBody, decode_response,
-    encode_request, paste_request,
+    encode_request, paste_request, replaced_reply,
 };
 use windows::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
 use windows::Win32::Foundation::{
@@ -96,37 +96,50 @@ impl Emacs {
             *info = None;
         }
         if info.is_none() && start {
-            match start_emacs(&self.config, reason) {
-                Ok(running) => {
-                    *info = Some(running.info.clone());
-                    let (emacs, started) = (Arc::clone(self), running.info.clone());
-                    thread::spawn(move || emacs.check_config(&started));
-                    let emacs = Arc::clone(self);
-                    thread::spawn(move || emacs.watch(running));
-                }
-                Err(e) => report(&self.config, &e),
-            }
+            self.start(&mut info, reason);
         }
         info.clone()
     }
 
+    /// Start Emacs into `info` (held locked by the caller).
+    fn start(self: &Arc<Self>, info: &mut Option<ServerInfo>, reason: &str) {
+        match start_emacs(&self.config, reason) {
+            Ok(running) => {
+                *info = Some(running.info.clone());
+                let (emacs, started) = (Arc::clone(self), running.info.clone());
+                thread::spawn(move || emacs.check_config(&started));
+                let emacs = Arc::clone(self);
+                thread::spawn(move || emacs.watch(running));
+            }
+            Err(e) => report(&self.config, &e),
+        }
+    }
+
+    /// Whether the Emacs of a relay's connection, `old`, was replaced by
+    /// another (a restart): then a request for it reaches no Emacs.
+    /// Waits for a restart under way to end.
+    fn replaced(&self, old: &ServerInfo) -> bool {
+        let info = self.info.lock().unwrap_or_else(|e| e.into_inner());
+        info.as_ref().is_some_and(|current| current != old)
+    }
+
     /// Have Emacs save the personal dictionary and exit (killing it if it
     /// does not), then start a new one: it reads the settings again.
+    ///
+    /// All under the lock: relays wait in `replaced` instead of sending
+    /// requests to an Emacs that is going away, which might or might not
+    /// run them.
     pub fn restart(self: &Arc<Self>) -> Result<ServerInfo, String> {
-        let old = self.info.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(info) = &old {
-            let asked = shutdown(info);
-            if !(asked && wait_exit(info.pid, SHUTDOWN_WAIT)) {
-                terminate(info.pid);
+        let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(old) = info.take() {
+            let asked = shutdown(&old);
+            if !(asked && wait_exit(old.pid, SHUTDOWN_WAIT)) {
+                terminate(old.pid);
             }
-            // The watcher forgets it too, unless a new one came meanwhile.
-            let mut current = self.info.lock().unwrap_or_else(|e| e.into_inner());
-            if current.as_ref() == Some(info) {
-                let _ = info.remove_if_current(&self.config.discovery);
-                *current = None;
-            }
+            let _ = old.remove_if_current(&self.config.discovery);
         }
-        self.server(true, "restart from the menu")
+        self.start(&mut info, "restart from the menu");
+        info.clone()
             .ok_or_else(|| format!("Emacs did not start; see {}", self.config.log.display()))
     }
 
@@ -433,7 +446,9 @@ fn relay(emacs: &Arc<Emacs>, pipe: File) -> Result<(), String> {
         .write_all(&encode_request(&Request {
             v: PROTOCOL_VERSION,
             id: 0,
-            body: RequestBody::Hello { token: info.token },
+            body: RequestBody::Hello {
+                token: info.token.clone(),
+            },
         }))
         .map_err(|e| e.to_string())?;
     let line = read_line(&mut tcp_in)?.ok_or("Emacs closed the connection")?;
@@ -445,6 +460,15 @@ fn relay(emacs: &Arc<Emacs>, pipe: File) -> Result<(), String> {
 
     // One request in flight: a line from the client, then Emacs's reply.
     while let Some(line) = read_line(&mut pipe_in)? {
+        if emacs.replaced(&info) {
+            // Not sent: the client may connect again and send it to the
+            // new Emacs (a request that failed on the old one could have
+            // run, so it would be dropped).
+            pipe_out
+                .write_all(&replaced_reply(&line))
+                .map_err(|e| e.to_string())?;
+            break;
+        }
         tcp_out.write_all(&line).map_err(|e| e.to_string())?;
         let Some(mut reply) = read_line(&mut tcp_in)? else {
             break;

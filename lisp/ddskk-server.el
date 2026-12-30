@@ -463,7 +463,9 @@ Only a key the IME took shows it, and not over DDSKK's own message."
     (let ((registration (plist-get result :registration)))
       (cond
        (registration
-        (push `((type . "show_registration")
+        (push `((type . ,(if (plist-get state :minibuffer)
+                             "show_minibuffer"
+                           "show_registration"))
                 (prompt . ,(plist-get registration :prompt))
                 (text . ,(plist-get registration :text))
                 (cursor . ,(plist-get registration :cursor))
@@ -471,7 +473,10 @@ Only a key the IME took shows it, and not over DDSKK's own message."
                     `((help . ,(plist-get registration :help)))))
               effects))
        ((plist-get result :hide-registration)
-        (push '((type . "hide_registration")) effects))))
+        (push `((type . ,(if (plist-get state :minibuffer)
+                             "hide_minibuffer"
+                           "hide_registration")))
+              effects))))
     (let ((list (plist-get result :candidates)))
       (cond
        (list
@@ -541,7 +546,10 @@ the engine still sees it, to commit before the application gets it."
              ddskk-server-max-contexts-per-connection)
          (ddskk-server--error-reply id "limit" "Too many contexts"))
         (t
-         (setq state (list :generation 1 :seq 0))
+         ;; features: 古い DLL（更新の後もアプリに残っている）には、最初の名前で返す。
+         (setq state (list :generation 1 :seq 0
+                           :minibuffer (and (member "minibuffer" (alist-get 'features req))
+                                            t)))
          (puthash context state (ddskk-server--conn-contexts conn))
          ;; 個人設定は最初の open（DDSKK の起動）で読まれるので、その後で。
          (let ((reply (ddskk-server--result-reply id context state
