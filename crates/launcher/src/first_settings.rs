@@ -41,11 +41,22 @@ const ORDER: [&str; 17] = [
 #[cfg(target_os = "linux")]
 const SHARED: &str = "/usr/share/skk";
 
-/// How to get to the menu with "Emacs を再起動".
+/// What differs in the comments of init.el: how to get to the menu with
+/// "Emacs を再起動", where to choose dictionaries, and which are listed.
 const MENU: &str = if cfg!(windows) {
-    "タスクバーの入力モードを右クリック"
+    "タスクバーの入力モードを右クリックして"
 } else {
-    "fcitx5 のトレイアイコンのメニューの「DDSKK Bridge」"
+    "fcitx5 のトレイアイコンのメニューの「DDSKK Bridge」から"
+};
+const CHOOSE: &str = if cfg!(windows) {
+    "インストーラーで選ぶか"
+} else {
+    "パッケージで入れるか"
+};
+const LISTED: &str = if cfg!(windows) {
+    "インストールのときに選んだ辞書"
+} else {
+    "一緒にインストールした辞書"
 };
 
 /// `~/.ddskk-bridge/user`, made if missing (HOME as Emacs sees it).
@@ -139,25 +150,25 @@ fn text(dictionaries: &[String], example: &Path) -> String {
         ";;; init.el --- DDSKK settings for ddskk-bridge  -*- lexical-binding: t; -*-
 
 ;; ddskk-bridge の個人設定。通常の DDSKK と同じ書き方で書く。
-;; 書き換えたら、{MENU}から「Emacs を再起動」を選ぶ。
+;; 書き換えたら、{MENU}「Emacs を再起動」を選ぶ。
 ;; 設定の例: {}
 
 ",
         example.display()
     );
     if dictionaries.is_empty() {
-        text.push_str(
-            ";; 基本の辞書のほかに辞書を使うときは、インストールのときに選ぶか
+        text.push_str(&format!(
+            ";; 基本の辞書のほかに辞書を使うときは、{CHOOSE}
 ;; ~/.ddskk-bridge/jisyo に置いて、次のように書く。
 ;; (ddskk-bridge-add-jisyo \"SKK-JISYO.jinmei\")
-",
-        );
+"
+        ));
     } else {
-        text.push_str(
-            ";; 一緒にインストールした辞書。書いた順に、基本の辞書の後で引く
+        text.push_str(&format!(
+            ";; {LISTED}。書いた順に、基本の辞書の後で引く
 ;; （'first を付けたものは先に引く）。使わない辞書は行を消す。
-",
-        );
+"
+        ));
         for name in dictionaries {
             text.push_str(&format!(
                 "(ddskk-bridge-add-jisyo \"SKK-JISYO.{name}\"{})\n",
