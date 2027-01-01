@@ -3,11 +3,12 @@
 # 使い方: tests/run-fcitx5-test.sh DDSKK_CHECKOUT_DIR
 # fcitx5 のテスト用フロントエンドがアプリの代わりをするので、デスクトップは要らない。
 # 動いている fcitx5 にも、普段の設定・辞書にも触れない。
-# ケースは TSF のテスト（run-tsf-test.ps1）と共通。次の4つを、別々の HOME で同時に流す:
+# ケースは TSF のテスト（run-tsf-test.ps1）と共通。次のものを、別々の HOME で同時に流す:
 #   default   e2e-cases.txt と、fcitx5 だけのもの（フォーカス・メニュー・パネルなど）
 #   stop      e2e-tsf-cases.txt（Emacs が止まる・再起動する）
 #   keys      keys-cases.txt・keys-tsf-cases.txt（IME のキーを変えた設定）
 #   password  e2e-password-cases.txt（パスワード欄）
+#   featuresN features-cases.txt（設定の要る機能）。ケースごとに Emacs を起動し直すので、分けて流す
 set -eu
 [ $# -eq 1 ] || { echo "usage: $0 DDSKK_CHECKOUT_DIR" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,6 +20,7 @@ cmake -S "$root/crates/fcitx5/addon" -B "$build" >/dev/null
 cmake --build "$build"
 . "$root/tests/test-home.sh"
 
+limit=120
 # run_type INIT ARGS...: INIT は個人設定に足すファイル。サブシェルで呼ぶ。
 run_type() {
   setup_test_home "$root" "$ddskk"
@@ -33,7 +35,7 @@ run_type() {
     -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u FCITX_CONFIG_HOME -u FCITX_DATA_HOME HOME="$home" XDG_RUNTIME_DIR="$home/run" \
     DDSKK_BRIDGE_SERVER="$build/cargo/release/ddskk-bridge-server" \
     DDSKK_BRIDGE_LISP="$root/lisp" \
-    timeout 120 "$build/ddskk-fcitx5-type" "$@" || status=$?
+    timeout "$limit" "$build/ddskk-fcitx5-type" "$@" || status=$?
   # アドオンの起動した Emacs は、fcitx5 と一緒に終わる。
   i=0
   while [ -e "$home/run/ddskk-bridge/server.json" ] && [ $i -lt 50 ]; do
@@ -57,8 +59,18 @@ trap 'rm -rf "$out"' EXIT
 (run_type "$cases/keys-init.el" --script --reset "<escape> <escape> <escape> <escape> <muhenkan>" \
   "$cases/keys-cases.txt" "$cases/keys-tsf-cases.txt") >"$out/keys" 2>&1 & keys=$!
 (run_type /dev/null --script --password "$cases/e2e-password-cases.txt") >"$out/password" 2>&1 & password=$!
+runs="default:$default stop:$stop keys:$keys password:$password"
+shards=$(($(nproc) / 4))
+[ $shards -ge 4 ] || shards=4
+[ $shards -le 8 ] || shards=8
+i=0
+while [ $i -lt $shards ]; do
+  (limit=600; run_type /dev/null --features $i $shards "$cases/features-cases.txt") >"$out/features$i" 2>&1 &
+  runs="$runs features$i:$!"
+  i=$((i + 1))
+done
 failed=0
-for run in default:$default stop:$stop keys:$keys password:$password; do
+for run in $runs; do
   result=0
   wait "${run#*:}" || result=$?
   echo "[${run%%:*}]"

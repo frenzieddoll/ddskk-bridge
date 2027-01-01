@@ -9,12 +9,14 @@
 // With --script it types the files the TSF test has besides (crates/
 // tsf-harness), the same way: <kill-emacs> and <restart-emacs> between
 // keys, other settings (--reset: the keys back to ASCII input) and
-// password fields (--password).
+// password fields (--password). --features FILE is features-cases.txt, with
+// settings and dictionaries of its own, and a new Emacs, for each case.
 
 #include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -65,6 +67,7 @@ std::vector<Key> parseKeys(const std::string &notation) {
         {"<home>", FcitxKey_Home},       {"<end>", FcitxKey_End},
         {"<delete>", FcitxKey_Delete},   {"<henkan>", FcitxKey_Henkan},
         {"<muhenkan>", FcitxKey_Muhenkan}, {"<f13>", FcitxKey_F13},
+        {"BS", FcitxKey_BackSpace},      {"<backspace>", FcitxKey_BackSpace},
     };
     std::vector<Key> keys;
     std::istringstream words(notation);
@@ -99,6 +102,8 @@ std::string quote(const std::string &text) {
     for (const char c : text) {
         if (c == '\n') {
             out += "\\n";
+        } else if (c == '\t') {
+            out += "\\t";
         } else {
             if (c == '"' || c == '\\') {
                 out += '\\';
@@ -112,6 +117,10 @@ std::string quote(const std::string &text) {
 struct Options {
     bool script = false;
     bool password = false;
+    bool features = false;
+    /// With --features, only every `shards`th case, from `shard` on.
+    size_t shard = 0;
+    size_t shards = 1;
     std::string reset = "C-j C-l"; // as in examples/user-init.el
     std::vector<std::string> files;
 };
@@ -166,7 +175,11 @@ private:
     bool script() {
         if (!started_) {
             setUp();
-            readSteps();
+            if (options_.features) {
+                readFeatures();
+            } else {
+                readSteps();
+            }
             // Starts Emacs, whatever key the settings have for it.
             started_ = Clock::now();
             press(Key(FcitxKey_j, KeyState::Ctrl));
@@ -188,6 +201,18 @@ private:
         if (Clock::now() < settled_) {
             return true;
         }
+        if (stopped_) {
+            // The launcher takes the file away: then it is done with the
+            // Emacs that is gone.
+            if (std::filesystem::exists(discovery())) {
+                if (Clock::now() - *started_ < START_LIMIT) {
+                    return true;
+                }
+                check("the launcher sees Emacs end", false);
+                return false;
+            }
+            stopped_ = false;
+        }
         if (next_ == steps_.size()) {
             leave();
             return false;
@@ -204,7 +229,15 @@ private:
             press(step.key);
             break;
         case Step::Settle:
-            settled_ = Clock::now() + std::chrono::milliseconds(300);
+            settled_ = Clock::now() + step.wait;
+            break;
+        case Step::Settings:
+            // Before it could save anything.
+            kill(emacs(), SIGKILL);
+            stopped_ = true;
+            leave();
+            configure(features_[step.feature]);
+            enter();
             break;
         case Step::Kill:
             kill(emacs(), SIGKILL);
@@ -225,6 +258,98 @@ private:
             break;
         }
         return true;
+    }
+
+    struct Feature {
+        std::string name{};
+        std::string init{";;; -*- lexical-binding: t; -*-\n"};
+        std::string jisyo{};
+        std::string extra{};
+        std::string clipboard{};
+    };
+
+    void configure(const Feature &feature) {
+        const std::filesystem::path home(std::getenv("HOME"));
+        const auto base = home / ".ddskk-bridge";
+        for (const auto &path : {base / "user", base / "jisyo"}) {
+            std::filesystem::remove_all(path);
+            std::filesystem::create_directory(path);
+        }
+        // What the addon knows of the settings before Emacs runs.
+        std::filesystem::remove(home / ".local/state/ddskk-bridge/settings.json");
+        std::ofstream(base / "user/init.el") << feature.init;
+        if (!feature.jisyo.empty()) {
+            std::ofstream(base / "user/jisyo") << feature.jisyo;
+        }
+        if (!feature.extra.empty()) {
+            std::ofstream(base / "jisyo/extra") << feature.extra;
+        }
+        instance_.addonManager()
+            .addon("clipboard", true)
+            ->call<IClipboard::setClipboard>("", feature.clipboard);
+    }
+
+    /// The format is described in features-cases.txt.
+    void readFeatures() {
+        std::ifstream file(options_.files.front());
+        size_t cases = 0;
+        bool known = true;
+        for (std::string line; std::getline(file, line);) {
+            const auto rest = [&line](const std::string &mark) {
+                return line.substr(mark.size());
+            };
+            if (line.empty() || line[0] == '#') {
+                continue;
+            }
+            if (line[0] == '[') {
+                features_.push_back({line});
+            } else if (features_.empty()) {
+                known = false;
+            } else if (line.starts_with("init: ")) {
+                features_.back().init += rest("init: ") + "\n";
+            } else if (line.starts_with("jisyo: ")) {
+                features_.back().jisyo += rest("jisyo: ") + "\n";
+            } else if (line.starts_with("extra: ")) {
+                features_.back().extra += rest("extra: ") + "\n";
+            } else if (line.starts_with("clipboard: ")) {
+                auto text = rest("clipboard: ");
+                for (const auto &[from, to] :
+                     {std::pair("\\r", "\r"), std::pair("\\n", "\n")}) {
+                    for (size_t at; (at = text.find(from)) != text.npos;) {
+                        text.replace(at, 2, to);
+                    }
+                }
+                features_.back().clipboard = text;
+            } else if (const auto tab = line.find('\t'); tab != line.npos) {
+                if (cases++ % options_.shards != options_.shard) {
+                    continue;
+                }
+                steps_.push_back({Step::Settings});
+                steps_.back().feature = features_.size() - 1;
+                const auto keys = line.substr(0, tab);
+                for (const auto &key : parseKeys(keys)) {
+                    steps_.push_back({Step::Type, key});
+                }
+                steps_.push_back({Step::Settle});
+                // An annotation comes after skk-annotation-delay, a second.
+                steps_.back().wait = std::chrono::milliseconds(
+                    features_.back().init.find("skk-show-annotation") !=
+                            std::string::npos
+                        ? 1300
+                        : 100);
+                steps_.push_back({Step::Compare, Key(),
+                                  features_.back().name + " " + keys,
+                                  line.substr(tab + 1)});
+            } else {
+                known = false;
+            }
+        }
+        check("the features can be read", known && cases > 0);
+    }
+
+    static std::string discovery() {
+        return std::string(std::getenv("XDG_RUNTIME_DIR")) +
+               "/ddskk-bridge/server.json";
     }
 
     void readSteps() {
@@ -393,8 +518,7 @@ private:
 
     /// The process of Emacs.
     static pid_t emacs() {
-        std::ifstream file(std::string(std::getenv("XDG_RUNTIME_DIR")) +
-                           "/ddskk-bridge/server.json");
+        std::ifstream file(discovery());
         std::string json(std::istreambuf_iterator<char>(file), {});
         return std::stoi(json.substr(json.find("\"pid\":") + 6));
     }
@@ -692,7 +816,7 @@ private:
             out += "  registration: " + panel.auxUp().toString() + input;
         }
         std::string message;
-        std::string rest;
+        std::string rest = " [rest 0]";
         std::istringstream lines(below());
         for (std::string line; std::getline(lines, line);) {
             const std::string mark = "[残り ";
@@ -725,15 +849,28 @@ private:
     }
 
     struct Step {
-        enum Kind { Begin, Type, Settle, Kill, Restart, Compare } kind;
+        enum Kind {
+            Begin,
+            Type,
+            Settle,
+            Kill,
+            Restart,
+            Settings,
+            Compare
+        } kind;
         Key key{};
         std::string keys{};
         std::string expected{};
+        std::chrono::milliseconds wait{300};
+        size_t feature = 0;
     };
 
     Instance &instance_;
     Options options_;
     std::vector<Step> steps_;
+    std::vector<Feature> features_;
+    /// An Emacs was killed for other settings.
+    bool stopped_ = false;
     size_t next_ = 0;
     Clock::time_point settled_{};
     /// The input method took a key of the case.
@@ -765,6 +902,10 @@ int main(int argc, char *argv[]) {
         const std::string arg = argv[i];
         if (arg == "--script") {
             options.script = true;
+        } else if (arg == "--features" && i + 2 < argc) {
+            options.script = options.features = true;
+            options.shard = std::stoul(argv[++i]);
+            options.shards = std::stoul(argv[++i]);
         } else if (arg == "--password") {
             options.password = true;
         } else if (arg == "--reset" && i + 1 < argc) {
@@ -775,7 +916,8 @@ int main(int argc, char *argv[]) {
     }
     if (options.files.empty() || (options.password && !options.script)) {
         std::cerr << "usage: " << argv[0]
-                  << " [--script [--password] [--reset KEYS]] CASES..."
+                  << " [--script [--password] [--reset KEYS]] CASES...\n"
+                  << "       " << argv[0] << " --features SHARD SHARDS FILE"
                   << std::endl;
         return 2;
     }

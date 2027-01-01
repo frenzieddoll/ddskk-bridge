@@ -7,7 +7,7 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 
 - 0.3.0 以降について書いている。前の版で違うところは「0.2.1 との違い」「0.2.0 との違い」「v0.1.0 との違い」にまとめた。
 - キーは DDSKK の既定の設定のもの。 =examples/user-init.el= （作者の設定）を使うと、 =l= や =@= などは変わる。
-- 使える機能のほとんどは自動テストで守っている（ =tests/fixtures/features-cases.txt= と =tests/ddskk-engine-test.el= ）。
+- 使える機能のほとんどは自動テストで守っている（ =tests/fixtures/features-cases.txt= と =tests/ddskk-engine-test.el= 。「一部だけ使える機能」は、使えないところも）。
 - 確かめた方法と項目ごとの結果は [[file:dev/feature-check.org][feature-check.org]] にある。
 - マニュアルの変数・関数・キーをすべて本物の DDSKK と比べた表は [[file:dev/manual-comparison.org][manual-comparison.org]] にある。
 - DDSKK にはない、DDSKK Bridge だけの機能（IME のコマンド、 =ddskk-bridge-on-commit= など）は [[file:manual.org][manual.org]] にある。

@@ -1,5 +1,6 @@
 # 使える DDSKK の機能（docs/features.org）のテスト。tests/run-cli-test.sh と
-# tests\run-cli-test.ps1 が、[機能] ごとに個人設定と個人辞書を作り直して流す。
+# tests\run-cli-test.ps1 が CLI で、tests/run-fcitx5-test.sh が fcitx5 で、
+# [機能] ごとに個人設定と個人辞書を作り直して流す。
 #   [名前]         ここから新しい機能。init.el は空、個人辞書はなし
 #   init: 式       init.el に足す行
 #   jisyo: 行      個人辞書（~/.ddskk-bridge/user/jisyo）に足す行
@@ -373,3 +374,88 @@ C-j Kanji C-a C-f C-h C-e i	document: ""  preedit: "▽んじい"
 C-j Kanji SPC C-b	document: ""  preedit: "▼漢字"
 C-j Hoge SPC labc SPC def C-a C-f C-d C-e C-b C-h	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: ac d|f
 C-j Hoge SPC a C-b C-h	document: ""  preedit: "▼ほげ"  registration: [辞書登録] ほげ: |あ  message: Text is read-only
+
+[日付の数字を全角にする]
+init: (advice-add 'skk-current-date-1 :around (lambda (f &rest _) (funcall f 1000000000)))
+init: (setq skk-number-style 1)
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: today /(skk-current-date)/
+C-j @	document: ""  preedit: "▼平成１３年９月９日(日)"
+
+[日付の数字を漢数字にする]
+init: (advice-add 'skk-current-date-1 :around (lambda (f &rest _) (funcall f 1000000000)))
+init: (setq skk-number-style 2)
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: today /(skk-current-date)/
+C-j @	document: ""  preedit: "▼平成一三年九月九日(日)"
+
+[辞書を足す関数]
+init: (ddskk-bridge-add-jisyo "extra")
+extra: ;; -*- coding: utf-8 -*-
+extra: ;; okuri-ari entries.
+extra: ;; okuri-nasi entries.
+extra: ついか /追加/
+C-j Tuika SPC	document: ""  preedit: "▼追加"
+
+# ここから、一部だけ使える機能（docs/features.org）の、使えないところ。
+# 使えるようになったら、文書と一緒に直す。
+
+[候補が1つなら確定した後の x]
+init: (setq skk-kakutei-when-unique-candidate t)
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: べんきょう /勉強/
+C-j Benkyou SPC x	document: "勉強"  preedit: ""  message: Cannot undo kakutei in this application
+C-j Benkyou SPC xa	document: "勉強あ"  preedit: ""
+
+[確定辞書で確定した後の x]
+init: (setq skk-kakutei-jisyo '("~/.ddskk-bridge/jisyo/extra" . utf-8))
+extra: ;; okuri-ari entries.
+extra: ;; okuri-nasi entries.
+extra: きしゃ /汽車/
+C-j Kisya SPC x	document: "汽車"  preedit: ""  message: Cannot undo kakutei in this application
+
+[動的補完]
+init: (setq skk-dcomp-activate t)
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: かしたんぽ /瑕疵担保/
+jisyo: かんじや /漢字屋/
+C-j Kasi	document: ""  preedit: "▽かしたんぽ"
+C-j Kasi TAB	document: ""  preedit: "▽かしたんぽ"
+C-j Kasi C-j	document: "かし"  preedit: ""
+C-j Kanji SPC	document: ""  preedit: "▼漢字"
+
+[動的補完の複数表示]
+init: (setq skk-dcomp-activate t skk-dcomp-multiple-activate t)
+jisyo: ;; okuri-ari entries.
+jisyo: ;; okuri-nasi entries.
+jisyo: かしたんぽ /瑕疵担保/
+jisyo: かしや /貸家/
+C-j Kasi	document: ""  preedit: "▽かしたんぽ"
+
+[半角カナのモードには入れない]
+init: (setq skk-use-jisx0201-input-method t)
+init: (keymap-set ddskk-bridge-j-mode-map "C-q" #'skk-toggle-katakana)
+C-j ka C-q ka	document: "かka"  preedit: ""
+
+[注釈を調べに行かない]
+init: (setq skk-show-annotation t)
+C-j Kann SPC C-i	document: "缶\t"  preedit: ""
+C-j Kann SPC C-o	document: ""  preedit: "▼缶"  message: 金属の容器
+
+[候補の装飾の face は出ない]
+init: (setq skk-treat-candidate-appearance-function (lambda (c listing) (propertize (concat c "!") 'face 'bold)))
+C-j Kisya SPC	document: ""  preedit: "▼記者!"
+
+[直前の文字を見る入力は矢印キーの後は働かない]
+init: (setq skk-use-auto-kutouten t)
+C-j 1 <right> .	document: "1。"  preedit: ""
+C-j o <right> hta	document: "おた"  preedit: ""
+
+[1つ目のキーが文字になる同時打鍵]
+init: (setq skk-sticky-key '(?u ?j) skk-sticky-double-interval 5)
+C-j ujkanji SPC	document: "うかんじ "  preedit: ""
+C-j jukanji SPC	document: ""  preedit: "▼漢字"
