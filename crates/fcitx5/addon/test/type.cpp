@@ -180,6 +180,13 @@ private:
                   below().find("個人設定に問題があります") !=
                           std::string::npos &&
                       below().find("no-such-function") != std::string::npos);
+            // fcitx5 cuts all but the first line of the other places.
+            check("each of its lines is one of the list's",
+                  ic_->inputPanel().auxDown().empty() &&
+                      ic_->inputPanel().candidateList() &&
+                      ic_->inputPanel().candidateList()->size() > 2 &&
+                      ic_->inputPanel().candidateList()->layoutHint() ==
+                          CandidateLayoutHint::Vertical);
             leave();
             enter("/usr/bin/remote-desktop");
             type("C-j ka");
@@ -480,7 +487,19 @@ private:
     std::string preedit() {
         return ic_->inputPanel().clientPreedit().toString();
     }
-    std::string below() { return ic_->inputPanel().auxDown().toString(); }
+    /// The lines below: one, or several without a label in the list.
+    std::string below() {
+        auto text = ic_->inputPanel().auxDown().toString();
+        if (const auto list = ic_->inputPanel().candidateList()) {
+            for (int i = 0; i < list->size(); i++) {
+                if (list->label(i).toString().empty()) {
+                    text += (text.empty() ? "" : "\n") +
+                            list->candidate(i).text().toString();
+                }
+            }
+        }
+        return text;
+    }
 
     /// The last line of ddskk-cli, from what the panel shows.
     std::string describe() {
@@ -503,9 +522,11 @@ private:
                 message += (message.empty() ? "" : "\n") + line;
             }
         }
-        if (const auto list = panel.candidateList()) {
+        if (const auto list = panel.candidateList();
+            list && !list->label(0).toString().empty()) {
             out += "  list:";
-            for (int i = 0; i < list->size(); i++) {
+            for (int i = 0;
+                 i < list->size() && !list->label(i).toString().empty(); i++) {
                 auto label = list->label(i).toString();
                 label.erase(label.find_last_not_of(' ') + 1);
                 out += " " + label + ":" + list->candidate(i).text().toString();

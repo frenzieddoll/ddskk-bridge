@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <ctime>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -243,9 +244,12 @@ void DdskkEngine::render() {
         panel.setAuxUp(above);
     }
 
-    std::string below;
+    std::vector<std::string> below;
     const auto add = [&below](const std::string &text) {
-        below += (below.empty() ? "" : "\n") + text;
+        std::istringstream lines(text);
+        for (std::string line; std::getline(lines, line);) {
+            below.push_back(line);
+        }
     };
     if (view.help) {
         add(view.help);
@@ -253,23 +257,34 @@ void DdskkEngine::render() {
     if (view.message) {
         add(view.message);
     }
-    if (view.candidates > 0) {
+    if (view.candidates > 0 && (view.rest > 0 || view.more)) {
+        add("[残り " + std::to_string(view.rest) + (view.more ? "+" : "") +
+            "]");
+    }
+    // fcitx5 gives the text below the height of one line. More lines go
+    // into the list, where each has its own.
+    const bool in_list = below.size() > 1;
+    if (view.candidates > 0 || in_list) {
         auto list = std::make_unique<CommonCandidateList>();
-        list->setPageSize(static_cast<int>(view.candidates));
+        list->setPageSize(static_cast<int>(
+            view.candidates + (in_list ? below.size() : 0)));
         std::vector<std::string> labels;
         for (size_t i = 0; i < view.candidates; i++) {
             labels.push_back(std::string(view.candidate_keys[i]) + " ");
             list->append<Candidate>(this, i, view.candidate_items[i]);
         }
+        if (in_list) {
+            for (const auto &text : below) {
+                labels.emplace_back();
+                list->append<DisplayOnlyCandidateWord>(Text(text));
+            }
+            list->setLayoutHint(CandidateLayoutHint::Vertical);
+        }
         list->setLabels(labels);
         panel.setCandidateList(std::move(list));
-        if (view.rest > 0 || view.more) {
-            add("[残り " + std::to_string(view.rest) + (view.more ? "+" : "") +
-                "]");
-        }
     }
-    if (!below.empty()) {
-        panel.setAuxDown(Text(below));
+    if (below.size() == 1) {
+        panel.setAuxDown(Text(below.front()));
     }
 
     const bool mode_changed = mode_ != view.mode;

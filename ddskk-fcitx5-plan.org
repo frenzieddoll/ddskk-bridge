@@ -77,7 +77,7 @@ KWin は、その前に preedit の確定用の文字（DontCommit でない部�
 | 未確定文字列 | アプリの中（client preedit）。対応しないアプリではパネル |
 | 辞書登録などの質問 | 問いは aux up、答えはパネルの preedit（fcitx5 がカーソルを描くのは preedit だけ） |
 | 候補一覧 | 候補一覧。クリックでも選べる |
-| メッセージ・注釈・残りの候補の数 | aux down |
+| メッセージ・注釈・残りの候補の数 | aux down。2 行以上なら候補一覧の、選べない行（fcitx5 は aux down の高さを 1 行分しか取らない） |
 | 入力モード | サブモードの表示（あ・ア・A など。 =ddskk-bridge-mode-labels= ） |
 
 ** テストの順番
@@ -113,12 +113,12 @@ CLOSED: [2027-01-01]
     応答しない Emacs には SIGTERM、10 秒たっても終わらなければ SIGKILL を送る
   - ほかは =ddskk-bridge-server --command= に任せ、その出力をパネルに出す。ファイルは xdg-open で開き、取り込む辞書は kdialog か zenity で選ぶ
   - =/@restart= などを使うには、init.el に =(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")= が要る（新しく作られる init.el には入る）
-- [X] =ddskk-bridge-disabled-applications= 。デスクトップでの確認はまだ
+- [X] =ddskk-bridge-disabled-applications= 。Plasma で確認した（2027-01-01）
   - launcher が Emacs の起動のたびに設定を =~/.local/state/ddskk-bridge/settings.json= に書き、アドオンがフォーカスの移動のたびに読む。
     Emacs が動いていない間も効き、 =ddskk-bridge-latin-mode-map= なども前回のものを使う
   - 名前は fcitx5 の言うもの（Wayland の app id など。 =org.kde.kate= ）。メニューのバージョン情報か =/@version= で分かる。
     名前の分からないアプリは外せない
-- [X] 個人設定の誤りの通知。Emacs が起動したときにパネルに出し、次のキーまで消さない。emacs.log にも残る。デスクトップでの確認はまだ
+- [X] 個人設定の誤りの通知。Emacs が起動したときにパネルに出し、次のキーまで消さない。emacs.log にも残る。Plasma で確認した（2027-01-01）
 - [ ] =ddskk-bridge-panel-font= と色。fcitx5 のテーマに任せるのがよいかもしれない
 - [ ] pdmp での速い起動
 - [ ] =--merge-jisyo= は動いている Emacs があるときだけ使える。なければ起動する

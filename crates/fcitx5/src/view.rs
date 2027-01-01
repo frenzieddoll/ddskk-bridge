@@ -33,6 +33,38 @@ fn prefix(text: &str, units: u32) -> &str {
     text
 }
 
+/// How wide a line of a message may be, in columns.
+const MESSAGE_WIDTH: usize = 76;
+
+/// `text` with lines of at most `width` columns, if possible broken at a
+/// space: fcitx5 makes its window as wide as the longest line.
+fn wrap(text: &str, width: usize) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let mut current = String::new();
+        let mut columns = 0;
+        for c in line.chars() {
+            // Near enough: what is not ASCII is mostly Japanese.
+            let wide = if c.is_ascii() { 1 } else { 2 };
+            if columns + wide > width {
+                let rest = match current.rfind(' ') {
+                    Some(at) if at >= current.len() / 2 => current.split_off(at + 1),
+                    _ => String::new(),
+                };
+                out.push(std::mem::replace(&mut current, rest));
+                columns = current
+                    .chars()
+                    .map(|c| if c.is_ascii() { 1 } else { 2 })
+                    .sum();
+            }
+            current.push(c);
+            columns += wide;
+        }
+        out.push(current);
+    }
+    out.join("\n")
+}
+
 /// Text for the application.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commit {
@@ -81,16 +113,17 @@ impl View {
             DocOp::HideMinibuffer => self.minibuffer = None,
             DocOp::ShowMessage(text) => {
                 self.hide_message();
-                self.message = Some(text);
+                self.message = Some(wrap(&text, MESSAGE_WIDTH));
                 self.expires = message_timeout.map(|t| now + t);
             }
             DocOp::ShowAnnotation(a) => {
                 self.hide_message();
+                let text = wrap(&a.text, MESSAGE_WIDTH);
                 if a.delay_ms == 0 {
-                    self.message = Some(a.text);
+                    self.message = Some(text);
                 } else {
                     let due = now + Duration::from_millis(a.delay_ms.into());
-                    self.annotation = Some((a.text, due));
+                    self.annotation = Some((text, due));
                 }
             }
             DocOp::HideMessage => {
@@ -161,6 +194,17 @@ mod tests {
         apply(&mut view, DocOp::Commit { text, cursor }, now);
         assert_eq!(view.preedit, None);
         assert_eq!(view.commits[0].cursor, Some(2));
+    }
+
+    #[test]
+    fn long_lines_are_broken() {
+        assert_eq!(wrap("短い\nline", 10), "短い\nline");
+        assert_eq!(
+            wrap("init.el:4: wrong thing", 14),
+            "init.el:4: \nwrong thing"
+        );
+        assert_eq!(wrap("あいうえおか", 10), "あいうえお\nか");
+        assert_eq!(wrap("a bcdefghijkl", 10), "a bcdefghi\njkl");
     }
 
     #[test]

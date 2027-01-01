@@ -25,6 +25,8 @@ use crate::view::View;
 const START_POLL: Duration = Duration::from_millis(50);
 /// How often to look whether the launcher is done with a menu item.
 const JOB_POLL: Duration = Duration::from_millis(200);
+/// How many problems with the settings to show at once.
+const MAX_ERRORS: usize = 5;
 const DEFAULT_MESSAGE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// What became of a key or a timer.
@@ -309,7 +311,12 @@ impl Session {
                     self.release(key);
                 }
                 let restarted = std::mem::take(&mut self.restarting);
-                let errors = self.saved().map(|s| s.errors).unwrap_or_default();
+                let mut errors = self.saved().map(|s| s.errors).unwrap_or_default();
+                if errors.len() > MAX_ERRORS {
+                    let more = errors.len() - MAX_ERRORS;
+                    errors.truncate(MAX_ERRORS);
+                    errors.push(format!("ほか {more} 件（「ログを開く」か /@log）"));
+                }
                 let mut text = String::new();
                 if restarted {
                     text.push_str("Emacs を再起動しました");
