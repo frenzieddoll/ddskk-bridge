@@ -104,7 +104,8 @@ CLOSED: [2027-01-01]
 - [ ] Plasma のほかのアプリ: GTK・Firefox・Chromium 系・端末・XWayland
 - [ ] 見ること: 確定とアプリに返すキーの順番（▼で ↑↓ など）、パネルの位置と見た目、アプリからの reset、
   キーの繰り返し、JIS 配列の変換・無変換
-- [ ] ewm で同じことを確かめる
+- [X] ewm で同じことを確かめる: alacritty・Firefox・Brave・xterm（X11、Xwayland の XIM）、候補の位置、窓の移動、登録と貼り付け（2027-01-01、作者の PC。キーの読み替え ewm-surface-emulate-keys は外して）
+- [ ] ewm のキーの読み替え（C-h → Backspace など）と一緒に使う
 
 ** NEXT 段階 3: Windows 版にあって、まだないもの
 - [X] 貼り付け（登録欄での Ctrl+V）。応答の =paste= 。文字は fcitx5 の clipboard アドオンから取る。Plasma で確認した（2027-01-01）
