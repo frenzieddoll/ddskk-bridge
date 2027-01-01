@@ -138,7 +138,10 @@ CLOSED: [2027-01-01]
 - [ ] 時間のかかる要求。キーごとの答えは最大 3 秒待ち、その間は全アプリの入力が止まる（普段は 1 ms 未満）。時間のかかる Lisp の候補などで
   問題になるなら、答えを後から受け取る形にする
 - [ ] CI で tests/run-fcitx5-test.sh と tests/run-merge-test.sh を流す（fcitx5 の開発用ファイルと Emacs 31 が要る）
-- [ ] 利用者向けの説明（README.org・ddskk-bridge-manual.org は Windows だけを想定している）。段階 3 の「分かっている制約」も載せる
+- [X] 利用者向けの説明: [[file:ddskk-bridge-linux.org][ddskk-bridge-linux.org]] 。README とマニュアルから案内する
+  - 追加の辞書は、初めてのときにできる init.el に =/usr/share/skk= のものをコメントで並べ、選べるようにした（Windows のインストーラーの代わり）
+- [ ] 利用者向けの PKGBUILD: packaging/aur（ =fcitx5-ddskk-bridge-git= 。GitHub の develop から作る）。取得先を手元の複製に替えたビルドは通った。
+  develop に取り込んで push した後に、GitHub から作れるかを確かめる。AUR に出すなら .SRCINFO も要る（ =makepkg --printsrcinfo= ）
 
 * 測った値
 2027-01-01、開発用の PC（Arch Linux、fcitx5 5.1.25、Emacs 31.1）、テスト用フロントエンド、テスト用の小さな辞書。参考値。

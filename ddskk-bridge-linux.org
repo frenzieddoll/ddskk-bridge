@@ -1,0 +1,128 @@
+#+TITLE: DDSKK Bridge を Linux（fcitx5）で使う
+#+LANGUAGE: ja
+
+fcitx5 のアドオンとして、Windows 版と同じ DDSKK を Linux のアプリで使う。 *開発版* で、リリースにはまだ入っていない。
+パッケージは Arch Linux のものだけがある。
+
+設定の書き方は [[file:ddskk-bridge-manual.org][設定マニュアル]] と共通で、Linux で違うところは下の「マニュアルと違うところ」にまとめた。
+
+* インストール（Arch Linux）
+#+begin_src sh
+git clone -b develop https://github.com/frenzieddoll/ddskk-bridge.git
+cd ddskk-bridge/packaging/aur
+makepkg -si
+#+end_src
+- ビルドには Rust 1.95 以上が要る。rustup を使っていて古いときは、先に =rustup update stable= を実行する。
+- =/usr/lib/ddskk-bridge= と =/usr/lib/fcitx5= などに入る。アンインストールは =sudo pacman -R fcitx5-ddskk-bridge-git= 。
+  個人の設定と辞書（ =~/.ddskk-bridge= ）は残る。
+
+** 何が入るか
+| もの | どこから |
+|------+----------|
+| Emacs | *同梱しない* 。Arch の emacs パッケージ（emacs-wayland・emacs-nox などでもよい）を使う。確かめたのは Emacs 31.1 |
+| DDSKK | 固定した版を、パッケージの中に入れる。普段の Emacs に入れた ddskk（ELPA など）とは別 |
+| 基本の辞書 | skk-jisyo パッケージの =/usr/share/skk/SKK-JISYO.L= |
+| 追加の辞書 | 同じく skk-jisyo パッケージのもの。使うものを init.el で選ぶ（下の「辞書を選ぶ」） |
+
+Emacs は実行ファイルを借りるだけで、 *普段の Emacs とは別のプロセス* を、画面なし（ =-Q --batch= ）で動かす。
+普段の init.el は読まず、普段の Emacs や =emacs --daemon= を起動しておく必要も、終わらせる必要もない。
+最初の C-j で起動し、fcitx5 と一緒に終わる。
+
+* fcitx5 の準備
+fcitx5 をまだ使っていなければ、先に [[https://wiki.archlinux.org/title/Fcitx5][ArchWiki の Fcitx5]] のとおりに使えるようにする。
+
+1. fcitx5 を起動し直す（確実なのは、一度ログアウトすること）。
+2. fcitx5-configtool で「DDSKK Bridge」を入力メソッドに足す。
+3. fcitx5 の切り替えのキー（既定は Ctrl+Space）で DDSKK Bridge にする。
+
+KDE Plasma（Wayland）では、「システム設定 → キーボード → 仮想キーボード」で Fcitx 5 を選び、一度ログアウトする。
+選ぶ前から動いていた fcitx5 が残っていると、Wayland のアプリでキーが届かない。
+
+X11 のアプリ（xterm など）には、環境変数 =XMODIFIERS=@im=fcitx= が要る。
+
+* 使い方
+英数の入力から始まる。C-j で日本語入力、 =l= で英数に戻る。あとは DDSKK と同じ。
+最初の C-j では Emacs が起動するまで 1〜2 秒かかる。その間に打った文字は、そのままアプリに入る。
+
+fcitx5 のトレイアイコンのメニューに「DDSKK Bridge」があり、Emacs の再起動、設定ファイルやログを開く、
+個人辞書の取り込み、バージョン情報を選べる。トレイのない環境では、日本語入力で =/@restart SPC RET= のように打っても
+同じことができる（マニュアルの「コマンド」。初めてのときにできる init.el なら、そのまま使える）。
+
+* 設定
+=~/.ddskk-bridge/user/init.el= に書き、Emacs を再起動すると効く。初めて使うときに自動でできる。
+書き間違いがあっても、その手前までの設定で動き、何行目かを知らせる。
+
+** 辞書を選ぶ
+Windows 版ではインストーラーで選ぶが、Linux 版では init.el で選ぶ。何も書かなければ、基本の辞書は L になる。
+
+追加の辞書は、自動でできた init.el に、入っているものがコメントで並んでいる。使うものの =;;= を消す。
+前からある init.el には、自分で書き足す。
+#+begin_src emacs-lisp
+(ddskk-bridge-add-jisyo "/usr/share/skk/SKK-JISYO.lisp" 'first) ; 日付など。'first は基本の辞書より先に引く
+(ddskk-bridge-add-jisyo "/usr/share/skk/SKK-JISYO.jinmei")      ; 人名
+(ddskk-bridge-add-jisyo "/usr/share/skk/SKK-JISYO.geo")         ; 地名
+#+end_src
+- =/usr/share/skk= の辞書は、フォルダーも付けて書く。名前だけで書けるのは、 =~/.ddskk-bridge/jisyo= に置いたものと
+  =SKK-JISYO.bridge= （IME のコマンド）。
+- skk-jisyo パッケージには、Windows 版で選べる郵便番号（zipcode・office.zipcode）と英和（edict）の辞書がない。
+  [[https://github.com/skk-dev/dict][skk-dev/dict]] から取って =~/.ddskk-bridge/jisyo= に置けば使える。
+
+基本の辞書を小さいもの（ML・M・S）に変えるには:
+#+begin_src emacs-lisp
+(setq skk-large-jisyo '("/usr/share/skk/SKK-JISYO.M" . euc-jp))
+#+end_src
+
+** Emacs のキーを使う
+Windows 版のインストーラーの「変換中に Emacs のキーを使う」は、init.el に次のように書くのと同じ。
+#+begin_src emacs-lisp
+(ddskk-bridge-emacs-keys)
+#+end_src
+
+** 普段の DDSKK の個人辞書を取り込む
+メニューの「個人辞書を取り込む…」（ファイルを選ぶ画面に kdialog か zenity が要る）か、端末で:
+#+begin_src sh
+/usr/lib/ddskk-bridge/ddskk-bridge-server --merge-jisyo ~/.skk-jisyo
+#+end_src
+普段の Emacs の DDSKK と *同じ個人辞書のファイルを使う設定にはしないこと* 。互いに上書きする。
+
+* マニュアルと違うところ
+| マニュアルの書き方 | Linux では |
+|--------------------+------------|
+| =C:\Program Files\ddskk-bridge\= | =/usr/lib/ddskk-bridge/= |
+| =%LOCALAPPDATA%\ddskk-bridge\emacs.log= | =$XDG_RUNTIME_DIR/ddskk-bridge/emacs.log= （ふつうは =/run/user/1000/…= 。ログアウトすると消える） |
+| タスクバーの入力モードの右クリックメニュー | fcitx5 のトレイアイコンのメニューの「DDSKK Bridge」 |
+| インストーラーで選ぶ辞書・Emacs のキー | init.el に書く（上の「設定」） |
+| 日本語入力を速く始める（pdmp） | ない |
+| =ddskk-bridge-panel-font= など、画面のフォントと色 | 書いたものだけが効く。書かなければ fcitx5 の設定のまま。下の「画面」を参照 |
+| =ddskk-bridge-disabled-applications= | 実行ファイル名ではなく、fcitx5 の言うアプリの名前（ =org.kde.kate= など）と比べる。「バージョン情報」に、今のアプリの名前が出る |
+| フォーカスを失うと未確定の文字を取り消す | ▽・▼ を除いた文字がアプリに残る |
+| ddskk-bridge-server | 常駐しない。fcitx5 が必要なときに起動する。引数は =--merge-jisyo= と =--command= だけを使う |
+
+** 画面
+- fcitx5 の見た目は全体で 1 つなので、 *ほかの入力メソッドのパネルも一緒に変わる* 。
+- =ddskk-bridge-panel-font-percent= は、9 pt に対する百分率（175 なら約 16 pt）。
+- 色を書くと、今のテーマを =ddskk-bridge= という名前で写し、そこに色を入れて使う。元のテーマは変えない。その間、明るい・暗いテーマの自動の切り替えは止まる。
+- init.el から消して Emacs を再起動すると、元のフォントとテーマに戻る。
+- =ddskk-bridge-panel-key= の背景色は、辞書登録の見出しだけに付く（fcitx5 の候補の番号には背景色がない）。
+
+* 確かめた環境と制約
+| 環境 | 確かめたこと |
+|------+--------------|
+| KDE Plasma 6.8（Wayland） | Kate と Brave での入力、フォーカスの移動、貼り付け、メニュー |
+| ewm（Wayland） | alacritty、Firefox、Brave、xterm（X11）、フォントと色 |
+GNOME、Sway、Hyprland、X11 のセッション、JIS 配列のキーボードでは、まだ確かめていない。
+
+- ▽・▼ だけで中身がないとき（候補一覧が出ている間も）に別のウィンドウへ移ると、アプリによっては見えている記号がそのまま残る。
+- ewm では、バージョン情報の表示が画面の下のほうに出る。
+- Emacs の答えが遅いとき（時間のかかる Lisp の候補など）は、最大 3 秒、すべてのアプリの入力が止まる。普段の答えは 1 ms 未満。
+
+* 困ったとき
+- 入力メソッドの一覧に DDSKK Bridge がない: fcitx5 を起動し直す。それでも出なければ =fcitx5-diagnose= の出力に =ddskkbridge= があるかを見る。
+- C-j を押しても日本語にならない: fcitx5 が DDSKK Bridge になっているか（Ctrl+Space）を確かめる。
+  ウィンドウマネージャーが C-j や Ctrl+Space を先に使っていることもある。
+- 「Emacs を起動できません」のような知らせが出る: =$XDG_RUNTIME_DIR/ddskk-bridge/emacs.log= に理由がある。
+- Emacs が答えない: メニューの「Emacs を再起動」を選ぶ。答えない Emacs も終わらせて、起動し直す。
+
+* 開発者向け
+作業中のツリーからパッケージを作るには =packaging/arch= を使う（ =cd packaging/arch && makepkg -si= ）。
+構成・決めたこと・テストのしかたは [[file:ddskk-fcitx5-plan.org][ddskk-fcitx5-plan.org]] にある。

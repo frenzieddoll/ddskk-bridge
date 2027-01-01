@@ -1,0 +1,71 @@
+# Maintainer: frenzieddoll
+#
+# The fcitx5 addon from GitHub, in the form the AUR wants. (../arch builds
+# this working tree instead, for development.)
+#   cd packaging/aur && makepkg -si
+pkgname=fcitx5-ddskk-bridge-git
+pkgver=0.3.1.r259.gf72c6fb
+pkgrel=1
+pkgdesc='Japanese input with the real DDSKK in a resident GNU Emacs, for fcitx5'
+arch=(x86_64)
+url='https://github.com/frenzieddoll/ddskk-bridge'
+license=(GPL-3.0-or-later)
+# Any of Arch's Emacs packages will do. It is tested with Emacs 31.
+depends=(emacs fcitx5 glibc hicolor-icon-theme libgcc libstdc++ skk-jisyo)
+makedepends=(cargo cmake git)
+optdepends=('fcitx5-configtool: add DDSKK Bridge to the input methods'
+            'fcitx5-gtk: GTK applications on X11'
+            'fcitx5-qt: Qt applications on X11'
+            'xdg-utils: open the settings and the log from the menu'
+            'kdialog: choose a dictionary to merge from the menu'
+            'zenity: the same, used if there is no kdialog')
+provides=(fcitx5-ddskk-bridge)
+conflicts=(fcitx5-ddskk-bridge)
+# lto: the addon links a static library made by cargo.
+options=(!lto !debug)
+# The commit of DDSKK it is tested with ($DdskkCommit in
+# installer/build-package.ps1).
+_ddskk=e8bf68b27021c29781dbfa6a8ef7b770565bdb5b
+source=("ddskk-bridge::git+$url.git#branch=develop"
+        "ddskk::git+https://github.com/skk-dev/ddskk.git#commit=$_ddskk")
+sha256sums=(SKIP SKIP) # git
+
+# If cargo comes from rustup: not the toolchain pinned for developers, which
+# it would download along with the Windows targets. Rust 1.95 or later is
+# needed: `rustup update stable` if yours is older.
+export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-stable}
+
+pkgver() {
+  cd ddskk-bridge
+  printf '%s.r%s.g%s' \
+    "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)" \
+    "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd ddskk-bridge
+  cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
+}
+
+build() {
+  # cmake runs cargo.
+  export CARGO_NET_OFFLINE=true
+  cmake -S ddskk-bridge/crates/fcitx5/addon -B build \
+    -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=None -DBUILD_TESTING=OFF
+  cmake --build build
+
+  # Only the Lisp, compiled: DDSKK starts much faster.
+  rm -rf ddskk-lisp && mkdir ddskk-lisp
+  cp ddskk/*.el ddskk-lisp/
+  emacs -Q --batch -l ddskk-bridge/installer/compile-ddskk.el "$srcdir/ddskk-lisp"
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  local dir=$pkgdir/usr/lib/ddskk-bridge
+  install -d "$dir/ddskk" "$dir/dict"
+  # -p: Emacs must not find the .el newer than the .elc.
+  cp -p ddskk-lisp/* "$dir/ddskk/"
+  ln -s /usr/share/skk/SKK-JISYO.L "$dir/dict/SKK-JISYO.L"
+  install -Dm644 ddskk/LICENSE "$pkgdir/usr/share/licenses/$pkgname/DDSKK-LICENSE"
+}

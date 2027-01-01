@@ -10,6 +10,9 @@ DDSKK は Emacs のコマンドループの中で動くので、辞書登録や 
 IME 専用の Emacs を同梱して使うので、普段使う Emacs を起動しておく必要はない。
 Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DDSKK を外から動かす部分と常駐サーバーは Emacs Lisp で書いている。
 
+*Linux* では fcitx5 のアドオンとして使える（開発版。Arch Linux のパッケージがある）。この README は Windows 版の説明で、
+Linux での入れ方・使い方・違いは [[file:ddskk-bridge-linux.org][ddskk-bridge-linux.org]] にある。
+
 開発計画と経緯は [[file:ddskk-windows-ime-plan.org][ddskk-windows-ime-plan.org]]、Emacs との通信仕様は
 [[file:protocol/specification.org][protocol/specification.org]] にある。
 
@@ -95,6 +98,8 @@ DDSKK の普段の入力（漢字変換・送り仮名・カタカナ・英数�
 | 作者の環境での併用 | AutoHotkey による Emacs 風キー（C-g→ESC など）。なくても使える |
 
 * 利用者向け
+Windows 版の説明。Linux は [[file:ddskk-bridge-linux.org][ddskk-bridge-linux.org]] 。
+
 ** インストール
 [[https://github.com/frenzieddoll/ddskk-bridge/releases][GitHub の Releases]] から ddskk-bridge-VERSION-setup.exe を
 ダウンロードして実行する（管理者権限が要る。自分でビルドするときは下の「開発者向け → setup.exe を作る」）。Emacs、DDSKK、SKK の辞書を同梱しているので、
@@ -221,7 +226,7 @@ Emacs と、その DLL（libgmp・libwinpthread）のソースは、0.2.0 から
 | assets/ | アイコン。原本は icon.svg（24 px 以下は icon-small.svg）で、ほかは tools/generate-icons.py で作る |
 | tools/ | アイコンの生成と、EXE・DLL への埋め込み（windows-resource.rs） |
 | installer/ | setup.exe の作成（build-package.ps1、ddskk-bridge.iss）と開発用の登録スクリプト（install.ps1） |
-| packaging/arch/ | fcitx5 のアドオンの Arch Linux のパッケージ（PKGBUILD。開発版） |
+| packaging/aur/、packaging/arch/ | fcitx5 のアドオンの Arch Linux のパッケージ（PKGBUILD）。aur は利用者向けで GitHub から、arch は開発用で作業中のツリーから作る |
 | tests/ | ERT、結合テストのスクリプトと fixtures |
 | release-notes/ | リリースの説明。タグと同じ名前のファイルを CI が使う |
 
