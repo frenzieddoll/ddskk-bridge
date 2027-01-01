@@ -137,10 +137,12 @@ CLOSED: [2027-01-01]
 ** NEXT 段階 4: 仕上げ
 - [ ] 時間のかかる要求。キーごとの答えは最大 3 秒待ち、その間は全アプリの入力が止まる（普段は 1 ms 未満）。時間のかかる Lisp の候補などで
   問題になるなら、答えを後から受け取る形にする
-- [ ] CI で tests/run-fcitx5-test.sh と tests/run-merge-test.sh を流す（fcitx5 の開発用ファイルと Emacs 31 が要る）
+- [X] CI の =arch= ジョブ: Arch Linux のコンテナで、ERT・CLI・取り込み・fcitx5 のテストと、packaging/aur のビルドとインストールを流す。
+  Ubuntu には Emacs 31 がない。手元の podman では通った（約 2 分）。GitHub では、push してから確かめる
+  - 固定しない最新のパッケージを使うので、Emacs・fcitx5・Rust の更新で、こちらを変えていなくても失敗することがある
 - [X] 利用者向けの説明: [[file:ddskk-bridge-linux.org][ddskk-bridge-linux.org]] 。README とマニュアルから案内する
   - 追加の辞書は、初めてのときにできる init.el に =/usr/share/skk= のものをコメントで並べ、選べるようにした（Windows のインストーラーの代わり）
-- [ ] 利用者向けの PKGBUILD: packaging/aur（ =fcitx5-ddskk-bridge-git= 。GitHub の develop から作る）。取得先を手元の複製に替えたビルドは通った。
+- [ ] 利用者向けの PKGBUILD: packaging/aur（ =fcitx5-ddskk-bridge-git= 。GitHub の develop から作る）。取得先を手元の複製に替えれば、何も入っていない Arch のコンテナでもビルドとインストールが通る。
   develop に取り込んで push した後に、GitHub から作れるかを確かめる。AUR に出すなら .SRCINFO も要る（ =makepkg --printsrcinfo= ）
 
 * 測った値

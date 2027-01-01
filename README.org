@@ -279,7 +279,8 @@ cargo run -p ddskk-bridge-cli -- "C-j Kanji SPC RET"
 cargo run -p ddskk-bridge-cli                            # 1 行ずつ対話的に入力
 #+end_src
 
-CI（.github/workflows/ci.yml）は、Linux で fmt・clippy・テスト、Windows で clippy（x64・x86）・テスト・
+CI（.github/workflows/ci.yml）は、Linux で fmt・clippy・テスト、Arch Linux のコンテナで ERT・CLI・辞書取り込み・fcitx5 のテストと
+利用者向けパッケージ（packaging/aur）のビルドとインストール、Windows で clippy（x64・x86）・テスト・
 パッケージの組み立てと、同梱 Emacs での ERT・CLI・辞書取り込みのテストを回す。TSF の結合テストは実機で流す。
 
 ** setup.exe を作る

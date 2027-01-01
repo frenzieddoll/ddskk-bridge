@@ -26,6 +26,63 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+  # The fcitx5 addon with the real DDSKK, as Arch users get it: Ubuntu has
+  # no Emacs 31. The rolling packages also show early what an update of
+  # Emacs, fcitx5 or Rust breaks.
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      LANG: C.UTF-8
+      DDSKK: /tmp/ddskk
+    steps:
+      - name: Install the packages
+        run: pacman -Syu --noconfirm --needed base-devel cmake emacs-nox fcitx5 git rust skk-jisyo
+      - uses: actions/checkout@v7
+      # The commit the PKGBUILD uses ($DdskkCommit in build-package.ps1).
+      - name: Fetch DDSKK
+        run: |
+          commit=$(sed -n "s/^_ddskk=//p" packaging/aur/PKGBUILD)
+          grep -q "DdskkCommit = '$commit'" installer/build-package.ps1
+          git init -q "$DDSKK"
+          git -C "$DDSKK" fetch -q --depth 1 https://github.com/skk-dev/ddskk.git "$commit"
+          git -C "$DDSKK" checkout -q FETCH_HEAD
+      - name: Elisp tests (ERT)
+        run: sh tests/run-tests.sh "$DDSKK"
+      - name: CLI end-to-end tests
+        run: sh tests/run-cli-test.sh "$DDSKK"
+      - name: CLI end-to-end tests from a pdmp
+        run: sh tests/run-cli-test.sh "$DDSKK" --dump
+      - name: Dictionary merge end-to-end test
+        run: sh tests/run-merge-test.sh "$DDSKK"
+      - name: fcitx5 end-to-end tests
+        run: sh tests/run-fcitx5-test.sh "$DDSKK"
+      # makepkg does not run as root. The PKGBUILD takes GitHub's develop:
+      # give it this commit instead.
+      - name: Build and install the package
+        run: |
+          useradd -m builder
+          git config --global --add safe.directory '*'
+          git clone -q --bare "file://$PWD" /tmp/remote.git
+          git -C /tmp/remote.git update-ref refs/heads/develop "$(git rev-parse HEAD)"
+          chown -R builder /tmp/remote.git
+          install -d -o builder /tmp/package
+          install -o builder packaging/aur/PKGBUILD /tmp/package/
+          cd /tmp/package
+          # makepkg reads no configuration of git's but this.
+          runuser -u builder -- env GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0=url.file:///tmp/remote.git.insteadOf \
+            GIT_CONFIG_VALUE_0=https://github.com/frenzieddoll/ddskk-bridge.git \
+            makepkg
+          grep -q "^pkgver=.*\.g$(git -C /tmp/remote.git rev-parse --short develop)" PKGBUILD
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          printf '%s\n' ';; okuri-ari entries.' ';; okuri-nasi entries.' 'てすと /試/' > theirs
+          runuser -u builder -- env HOME=/home/builder /usr/lib/ddskk-bridge/ddskk-bridge-server --merge-jisyo /tmp/package/theirs
+          grep '^てすと /試/' /home/builder/.ddskk-bridge/user/jisyo
+
   windows:
     runs-on: windows-latest
     steps:
