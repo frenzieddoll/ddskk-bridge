@@ -64,7 +64,7 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 | 送り仮名の最初の子音で変換を始める | =(setq skk-process-okuri-early t)= |
 | 候補の順を変えない | =(setq skk-jisyo-fix-order t)= |
 | Lisp のシンボル名の補完（ =/defi~ SPC= ） | =(setq skk-search-prog-list (append skk-search-prog-list '((skk-search-lisp-symbol))))= |
-| 閉じ括弧を自動で入れる | =(setq skk-auto-insert-paren t)= 。カーソルは括弧の間に置く |
+| 閉じ括弧を自動で入れる | =(setq skk-auto-insert-paren t)= 。カーソルは括弧の間に置く（Linux で、 =GTK_IM_MODULE=fcitx= の GTK 4 アプリだけは括弧の後ろになる） |
 | AZIK | =(setq skk-use-azik t)= |
 | ACT | =(setq skk-use-act t)= |
 

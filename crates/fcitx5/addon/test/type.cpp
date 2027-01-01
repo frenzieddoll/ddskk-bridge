@@ -142,6 +142,17 @@ public:
                 after_ += e.text().size() -
                           utf8::ncharByteLength(e.text().begin(), e.cursor());
             });
+        forward_ = instance_.watchEvent(
+            EventType::InputContextForwardKey, EventWatcherPhase::PostInputMethod,
+            [this](Event &event) {
+                auto &e = static_cast<ForwardKeyEvent &>(event);
+                if (!e.isRelease() && e.rawKey().check(FcitxKey_Left)) {
+                    size_t at = text_.size() - after_;
+                    while (at > 0 && (text_[--at] & 0xc0) == 0x80) {
+                    }
+                    after_ = text_.size() - at;
+                }
+            });
         step_ = instance_.eventLoop().addTimeEvent(
             // An accuracy of 0 would be sd-event's default, 250 ms.
             CLOCK_MONOTONIC, now(CLOCK_MONOTONIC), 1,
@@ -725,8 +736,11 @@ private:
     void enter(const std::string &program = "testapp") {
         uuid_ = frontend_->call<ITestFrontend::createInputContext>(program);
         ic_ = instance_.inputContextManager().findByUUID(uuid_);
-        CapabilityFlags flags{CapabilityFlag::Preedit,
-                              CapabilityFlag::CommitStringWithCursor};
+        CapabilityFlags flags{CapabilityFlag::Preedit};
+        // Few applications have it; the others get a key instead.
+        if (options_.features) {
+            flags |= CapabilityFlag::CommitStringWithCursor;
+        }
         // Not the field that starts Emacs: it has to be there to see that
         // it gets nothing.
         if (options_.password && started_) {
@@ -878,6 +892,7 @@ private:
     AddonInstance *frontend_ = nullptr;
     std::unique_ptr<HandlerTableEntry<EventHandler>> commit_;
     std::unique_ptr<HandlerTableEntry<EventHandler>> commitWithCursor_;
+    std::unique_ptr<HandlerTableEntry<EventHandler>> forward_;
     std::unique_ptr<EventSourceTime> step_;
     std::optional<Clock::time_point> started_;
     bool crashed_ = false;
