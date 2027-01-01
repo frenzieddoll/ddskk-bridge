@@ -16,6 +16,10 @@
 //! (such as Notepad on Windows 11) would stay in that app's package, with
 //! its own view of AppData.
 //!
+//! On Linux the fcitx5 addon (crates/fcitx5) starts it with
+//! `--foreground` when it is needed and talks to Emacs directly, as found
+//! in the discovery file.
+//!
 //! ```text
 //! ddskk-bridge-server               # Windows: wait for requests (default)
 //! ddskk-bridge-server --foreground  # start Emacs now (tests; elsewhere: exit when it exits)
@@ -238,12 +242,54 @@ fn spawn_emacs(config: &Config, dump: Option<&std::path::Path>) -> Result<Runnin
         token,
         pid: child.id(),
     };
+    #[cfg(target_os = "linux")]
+    warm_up(config, &info);
     if let Err(e) = info.write(&config.discovery) {
         let _ = child.kill();
         let _ = child.wait();
         return Err(format!("cannot write {}: {e}", config.discovery.display()));
     }
     Ok(Running { child, info })
+}
+
+/// Have Emacs start DDSKK before anyone finds the server. The fcitx5
+/// addon serves every application from one thread, so its first request
+/// must not wait for that. What is wrong with the settings goes to the log.
+#[cfg(target_os = "linux")]
+fn warm_up(config: &Config, info: &ServerInfo) {
+    use ddskk_bridge_ipc_client::Client;
+    use ddskk_bridge_protocol::RequestBody;
+    let status = Client::connect(info.addr(), &info.token, STARTUP_TIMEOUT).and_then(|mut c| {
+        c.call(RequestBody::Config {
+            token: info.token.clone(),
+        })
+    });
+    match status {
+        Ok(reply) => {
+            for error in reply.config.into_iter().flat_map(|c| c.errors) {
+                report(config, &error);
+            }
+        }
+        // The server is there; the first key tries again.
+        Err(e) => report(config, &format!("cannot start DDSKK: {e}")),
+    }
+}
+
+/// The lock that keeps a second launcher from starting another Emacs,
+/// held until this process ends. `None`: another launcher has it.
+#[cfg(target_os = "linux")]
+fn lock(config: &Config) -> Result<Option<File>, String> {
+    let path = config.discovery.with_file_name("launcher.lock");
+    let describe = |e: std::io::Error| format!("cannot lock {}: {e}", path.display());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(describe)?;
+    }
+    let file = File::create(&path).map_err(describe)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(describe(e)),
+    }
 }
 
 /// Wait for Emacs to exit, then remove its discovery file. (On Windows
@@ -373,6 +419,22 @@ fn main() -> ExitCode {
             eprintln!("ddskk-bridge-server: without --foreground this runs on Windows only");
             return ExitCode::FAILURE;
         }
+        #[cfg(target_os = "linux")]
+        let _lock = match lock(&config) {
+            Ok(Some(_)) if ServerInfo::read_live(&config.discovery).is_some() => {
+                eprintln!("ddskk-bridge-server: Emacs is already running");
+                return ExitCode::SUCCESS;
+            }
+            Ok(Some(lock)) => lock,
+            Ok(None) => {
+                eprintln!("ddskk-bridge-server: another one is already running");
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                report(&config, &e);
+                return ExitCode::FAILURE;
+            }
+        };
         match start_emacs(&config, "--foreground") {
             Ok(running) => {
                 eprintln!(
