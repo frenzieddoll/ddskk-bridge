@@ -15,17 +15,21 @@ use crate::host::{self, Control, Step};
 const RESET_KEYS: &str = "<escape> <escape> <escape> <escape> C-l";
 /// Time for the last key of a case to be handled before looking.
 const SETTLE: Duration = Duration::from_millis(300);
+/// The same where an annotation comes (`skk-annotation-delay`, a second).
+const SETTLE_ANNOTATION: Duration = Duration::from_millis(1400);
 
 pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     let mut files = Vec::new();
     let mut control = Control::Edit;
     let mut gap = Duration::from_millis(30);
     let mut reset_keys = RESET_KEYS.to_string();
+    let mut with_features = false;
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
         match arg.as_str() {
             "--control" => control = Control::parse(&value("--control")?)?,
             "--gap" => gap = parse_gap(&value("--gap")?)?,
+            "--features" => with_features = true,
             "--reset" => reset_keys = value("--reset")?,
             _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
             _ => files.push(arg),
@@ -40,14 +44,31 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
         Ok(text) => text,
         Err(_) => read_cases(&files)?,
     };
-    let cases = cases::parse(&text)?;
+    let (features, cases): (Vec<_>, Vec<_>) = if with_features {
+        let all = cases::parse_features(&text)?;
+        // Those would need the user's clipboard.
+        let (skipped, all): (Vec<_>, Vec<_>) = all.into_iter().partition(|(f, _)| f.clipboard);
+        for (feature, case) in &skipped {
+            println!("skip  {} {}  (the clipboard)", feature.name, case.keys);
+        }
+        all.into_iter().map(|(f, case)| (Some(f), case)).unzip()
+    } else {
+        cases::parse(&text)?.into_iter().map(|c| (None, c)).unzip()
+    };
 
     let mut steps = Vec::new();
-    for (i, case) in cases.iter().enumerate() {
+    for (i, (case, feature)) in cases.iter().zip(&features).enumerate() {
         for stroke in host::parse_keys(&reset_keys)? {
             steps.push(Step::Key(stroke, gap));
         }
         steps.push(Step::Pause(SETTLE));
+        let mut settle = SETTLE;
+        if let Some(feature) = feature {
+            steps.push(Step::Configure(Box::new(feature.clone())));
+            if feature.init.contains("skk-show-annotation") {
+                settle = SETTLE_ANNOTATION;
+            }
+        }
         steps.push(Step::Clear);
         steps.push(Step::Snapshot(2 * i));
         // `<kill-emacs>` stops the server between keys; `<restart-emacs>`
@@ -67,7 +88,7 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
                 }
             }
         }
-        steps.push(Step::Pause(SETTLE));
+        steps.push(Step::Pause(settle));
         steps.push(Step::Snapshot(2 * i + 1));
     }
     let run = host::run(control, steps)?;
@@ -85,7 +106,12 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
 
     println!("control: {}", control.name());
     let mut failures = 0;
-    for (i, case) in cases.iter().enumerate() {
+    for (i, (case, feature)) in cases.iter().zip(&features).enumerate() {
+        if let Some(feature) = feature
+            && (i == 0 || features[i - 1].as_ref() != Some(feature))
+        {
+            println!("{}", feature.name);
+        }
         let (Some(before), Some(after)) = (snapshot(2 * i), snapshot(2 * i + 1)) else {
             println!("FAIL  {}\n  (not run)", case.keys);
             failures += 1;
