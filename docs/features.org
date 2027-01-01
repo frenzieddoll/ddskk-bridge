@@ -2,10 +2,10 @@
 #+LANGUAGE: ja
 
 DDSKK のマニュアルにある機能のうち、IME で使えるもの・使えないものと、使うための設定。
-設定は =~/.ddskk-bridge/user/init.el= に書き、タスクバーのメニューの「Emacs を再起動」で反映する。
+設定は =~/.ddskk-bridge/user/init.el= に書き、メニューの「Emacs を再起動」で反映する。Windows でも Linux でも同じ。
 =skk-= で始まる変数の詳しい意味は [[https://ddskk.readthedocs.io/ja/latest/][DDSKK のマニュアル]] を、 =ddskk-bridge-= で始まるものは [[file:manual.org][manual.org]] を参照。
 
-- 0.3.0 について書いている。前の版で違うところは「0.2.1 との違い」「0.2.0 との違い」「v0.1.0 との違い」にまとめた。
+- 0.3.0 以降について書いている。前の版で違うところは「0.2.1 との違い」「0.2.0 との違い」「v0.1.0 との違い」にまとめた。
 - キーは DDSKK の既定の設定のもの。 =examples/user-init.el= （作者の設定）を使うと、 =l= や =@= などは変わる。
 - 使える機能のほとんどは自動テストで守っている（ =tests/fixtures/features-cases.txt= と =tests/ddskk-engine-test.el= ）。
 - 確かめた方法と項目ごとの結果は [[file:dev/feature-check.org][feature-check.org]] にある。
@@ -53,7 +53,7 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 | 大文字の代わりに =;= で変換を始める | =(setq skk-sticky-key ";")= |
 | 候補が1つだけなら確定する | =(setq skk-kakutei-when-unique-candidate t)= |
 | 確定辞書（必ずこの候補で確定する語） | =(setq skk-kakutei-jisyo '("~/.ddskk-bridge/jisyo/kakutei" . utf-8))= |
-| 辞書を足す | =(ddskk-bridge-add-jisyo "SKK-JISYO.jinmei")= 。インストーラーで選んだ辞書か、 =~/.ddskk-bridge/jisyo= に置いた辞書。[[file:manual.org][manual.org]] の「辞書」を参照 |
+| 辞書を足す | =(ddskk-bridge-add-jisyo "SKK-JISYO.jinmei")= 。入っている辞書か、 =~/.ddskk-bridge/jisyo= に置いた辞書（Linux では =/usr/share/skk/SKK-JISYO.jinmei= のように書く）。[[file:manual.org][manual.org]] の「辞書」を参照 |
 | CDB 形式の辞書 | =(setq skk-cdb-large-jisyo "~/.ddskk-bridge/jisyo/SKK-JISYO.L.cdb")= |
 | Emacs 付属の辞書（ja-dic） | =(setq skk-large-jisyo nil skk-inhibit-ja-dic-search nil)= |
 | 辞書サーバー（skkserv） | =(setq skk-server-host "127.0.0.1" skk-server-portnum 1178)= 。この PC の中のサーバーだけ（安全のため、ほかの PC にはつながらない）。サーバーが止まっていると、候補がなくなるたびに数秒待つ |
@@ -93,11 +93,11 @@ DDSKK のマニュアルにある機能のうち、IME で使えるもの・使�
 ** 使えるようにしない
 | 機能 | 理由 |
 |------+------|
-| 通信を使うもの（skk-get、skk-search-web、Google・Wikipedia など） | 安全のため、標準の構成では入力した読みを外に送らない（Web 用の Lisp を同梱せず、常駐 Emacs からの接続を PC の中に限っている）。init.el で何でも書ける Lisp を閉じ込める仕組みではない（README の「通信と安全」）。追加の辞書はファイルで置く |
+| 通信を使うもの（skk-get、skk-search-web、Google・Wikipedia など） | 安全のため、標準の構成では入力した読みを外に送らない（Web 用の Lisp を同梱せず、常駐 Emacs からの接続を PC の中に限っている）。init.el で何でも書ける Lisp を閉じ込める仕組みではない（[[file:manual.org][manual.org]] の「通信と安全」）。追加の辞書はファイルで置く |
 | isearch、VIP、picture-mode、オートフィル、領域の操作、文脈による自動のモード切り替え | Emacs のバッファの文字を扱う機能で、IME からはアプリの文書が見えない |
-| モードライン、カーソルの色、候補一覧の出し方（tooltip など） | Emacs の画面の機能。モードはタスクバーに、候補一覧は IME のウィンドウに出る |
+| モードライン、カーソルの色、候補一覧の出し方（tooltip など） | Emacs の画面の機能。モードはタスクバー（Linux では fcitx5 のトレイアイコンなど）に、候補一覧は IME のウィンドウに出る |
 | 個人辞書の編集（skk-edit-jisyo）、統計の表示 | Emacs の画面がない |
-| ベイズ統計の学習、skk-look、skk-lookup | Windows にない外部のプログラムが要る |
+| ベイズ統計の学習、skk-look、skk-lookup | Windows にない外部のプログラムが要る。Linux では試していない |
 | TUT-code、交ぜ書き変換 | 同梱している DDSKK に含まれていない |
 
 * 0.2.1 との違い

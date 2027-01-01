@@ -16,8 +16,8 @@
 - エンジンの側には、アプリの文書の写し（shadow buffer）を先に作った。IME につないで確定の取り消し・再変換を使えるようにするのは、別の段階とする。
 - 0.3.1（2026-12-19）で、インストールのときに作る pdmp での速い起動（「コールドスタートの高速化」）と、変換中に受け取るキーを keymap だけで決める変更（「次の改善の候補」）を入れた。
 - Phase 9 の残りは、その節の TODO。0.3.1 の次の版で、キーの変換規則（「キーの変換規則」の節）を入れる。
-今の利用者向けの仕様は [[file:../../README.org][README.org]] と [[file:../features.org][features.org]] にある。以下の Phase ごとの記録には、当時の仕様や採らなかった案も残している。
-残る未確定事項は末尾の「現時点で未確定の事項」。利用者向けの説明・制約・作成環境は README.org にまとめた。
+今の利用者向けの仕様は [[file:../windows.org][windows.org]] ・ [[file:../manual.org][manual.org]] ・ [[file:../features.org][features.org]] にある。以下の Phase ごとの記録には、当時の仕様や採らなかった案も残している。
+残る未確定事項は末尾の「現時点で未確定の事項」。利用者向けの説明と制約は windows.org に、作成環境は [[file:development.org][development.org]] にまとめた。
 
 仮称: ddskk-bridge（Windows側の表示名は DDSKK Bridge）。
 
@@ -118,7 +118,7 @@ TSF DLLは対応アプリのプロセスにロードされ得る。DLLを薄く�
 
 変換状態の正本はEmacsに置く。Rustが保持するのはOS側の状態と、最新の応答から導いた配送判断用キャッシュである。Windowsの文書本文の正本はアプリケーション側であり、Emacsの内部バッファに文書全文を同期しない。
 
-* リポジトリ構成（当初の案。実際の構成は README.org の「構成」）
+* リポジトリ構成（当初の案。実際の構成は development.org の「構成」）
 #+begin_example
  ddskk-bridge/
  |-- README.org
@@ -562,7 +562,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
     → 2026-12-18: Emacs のキーは受け取らず、Windows のキー（矢印・Home・End・Delete）だけを C-b などとして扱う。例外は C-g だけ。今回の規則を優先する（利用者の決定）。
 - [X] 個人辞書を UTF-8・改行 LF に揃え、ほかで育てた辞書を取り込めるようにする（2026-12-13。「個人辞書の文字コードと取り込み」。ERT、tests\run-merge-test.ps1（CI でも実行）、実機で確認）。
 持ち越し: 再変換は Phase 9、何も入力していないときの Emacs 風のキー（koyubi 方式）は Phase 8 の「保留」へ移した。
-終了条件: 実用的なDDSKK操作が可能で、未対応機能が明記されている（README.org の「制約・未対応」）。
+終了条件: 実用的なDDSKK操作が可能で、未対応機能が明記されている（今は windows.org の「制約・未対応」）。
 
 ** DONE Phase 7: 性能・配布・セキュリティ
 - [X] ベンチマークを作成し、p50/p95/p99、メモリ、CPUを記録する（ddskk-cli --bench と tests\run-bench.ps1。結果は「性能目標」。TSF反映を含む時間とDLLのメモリは未計測）。

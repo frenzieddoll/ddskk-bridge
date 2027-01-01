@@ -1,0 +1,144 @@
+#+TITLE: DDSKK Bridge を Windows で使う
+#+LANGUAGE: ja
+
+Windows の IME（Text Services Framework）として使うときの、入れ方・使い方・制約。
+公開中の版は 0.3.1（[[file:../release-notes/v0.3.1.md][変更点]]）。
+設定できるものの一覧は [[file:manual.org][設定マニュアル]] に、Linux での使い方は [[file:linux.org][linux.org]] にある。
+
+* インストール
+[[https://github.com/frenzieddoll/ddskk-bridge/releases][GitHub の Releases]] から ddskk-bridge-VERSION-setup.exe を
+ダウンロードして実行する（管理者権限が要る。自分でビルドするときは [[file:dev/development.org][development.org]] の「setup.exe を作る」）。Emacs、DDSKK、SKK の辞書を同梱しているので、
+ほかに入れるものはない。 =C:\Program Files\ddskk-bridge= に入り、ログオン時に常駐ランチャー
+（ddskk-bridge-server.exe）が起動する。アンインストールは「設定 → アプリ」から。
+上書きもアンインストールも、PC の再起動は要らない。使用中だった DLL は次の再起動で消える。
+上書きの前から開いていたアプリは、起動し直すまで前の版の IME を使う。
+
+辞書を選ぶ画面の次の「オプション」で、「日本語入力を速く始める」を選べる（既定で選ぶ）。インストールのときに DDSKK と
+選んだ辞書を読み込んだ Emacs を作っておき（ =emacs\ddskk-bridge.pdmp= ）、常駐 Emacs をそこから起動する。
+インストールが約 20 秒延び、ディスクを 25〜45 MB 使う。個人設定と個人辞書は、今までどおり起動のときに読む。
+
+同じ画面の「変換中に Emacs のキーを使う」（既定では選ばない）を選ぶと、変換中（▽ と登録の欄）に C-f C-b C-a C-e C-d C-h が
+Emacs と同じに動く（そのあいだ、アプリの Ctrl+F などは効かない）。詳しくはマニュアルの =ddskk-bridge-emacs-keys= 。
+
+* 使い方
+インストール後、設定の「時刻と言語 → 言語と地域 → 日本語 → 言語のオプション → キーボード」に
+DDSKK Bridge が加わる（現れなければ「キーボードの追加」から選ぶ）。Win+Space で切り替える。
+ASCII 入力から始まり、C-j で日本語入力、 =l= で ASCII 入力に戻る。あとは DDSKK と同じ
+（大文字で変換開始、SPC で次の候補、x で前の候補、候補がなくなれば辞書登録）。
+入力モードは全体で1つで、アプリや入力欄を移っても変わらない。未確定の文字はフォーカスを失うと取り消す。
+
+タスクバーの入力モード表示（あ / ア / A）を右クリックすると、次のメニューが出る。
+| 項目 | すること |
+|------+----------|
+| Emacs を再起動（設定を読み直す） | 保存待ちの個人辞書を保存してから常駐 Emacs を終わらせ、起動し直す（1 秒ほど） |
+| 設定ファイルを開く（init.el） | =~/.ddskk-bridge/user/init.el= を開く。なければ、入っている追加の辞書を使う設定だけのものを作る |
+| 設定フォルダを開く | =~/.ddskk-bridge/user= をエクスプローラーで開く |
+| 個人辞書を取り込む… | 辞書ファイルを選んで個人辞書に取り込む |
+| ログを開く | =%LOCALAPPDATA%\ddskk-bridge\emacs.log= を開く |
+| バージョン情報 | ddskk-bridge・Emacs・DDSKK の版を出す |
+メニューの仕事は常駐ランチャー（ddskk-bridge-server.exe）がする。そのため、スタートメニューの検索欄のような
+サンドボックスの中のアプリで開いても使える。
+
+インストーラーで「bridge: IME のコマンド」を選ぶと（既定では選ばない）、同じ操作を文字で打ってもできる。
+日本語入力で =/@restart SPC RET= と打つと yes か no かを尋ねるので、 =yes RET= で Emacs を再起動する
+（ =no RET= か C-g なら何もしない）。説明の文字は文書に入らず、個人辞書にも覚えない。
+上書きインストールで使い始めるときは、init.el に =(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")= を足して再起動する。
+くわしくは [[file:manual.org][マニュアル]] の「コマンド」。
+
+* 設定
+設定しなくても使える。変えたいときは、タスクバーの入力モード表示を右クリックし、「設定ファイルを開く（init.el）」で
+=~/.ddskk-bridge/user/init.el= を開く（ =~= は =%USERPROFILE%= ）。書き換えたら「Emacs を再起動」で反映する。
+
+書き方は通常の DDSKK と同じで、 =skk-= で始まる変数はほとんどそのまま使える。まずは次のうち、要る行だけを書けばよい。
+#+begin_src emacs-lisp
+;; DDSKK の設定
+(setq skk-egg-like-newline t)            ; 変換中の RET は確定だけ（改行しない）
+(setq skk-japanese-message-and-error t)  ; メッセージを日本語にする
+(setq skk-show-annotation t)             ; 候補の注釈を出す
+(setq skk-auto-insert-paren t)           ; 「 を打つと 」 も入れる
+
+;; DDSKK Bridge だけの設定
+(ddskk-bridge-add-jisyo "SKK-JISYO.lisp" 'first) ; 日付など。インストーラーで選んだ追加の辞書を使う
+(ddskk-bridge-add-jisyo "SKK-JISYO.jinmei")      ; 人名
+(setq ddskk-bridge-panel-font-percent 175)       ; 候補一覧の文字の大きさ（既定は 150）
+(add-to-list 'ddskk-bridge-disabled-applications "mstsc") ; IME を使わないアプリ
+#+end_src
+書き間違いがあっても日本語入力は使える。エラーの手前までの設定で動き、ファイルと行番号を知らせる。
+
+もっと変えたいとき:
+| 知りたいこと | 読むもの |
+|--------------+----------|
+| 受け取るキーとその動き（どの keymap に書くか、目的別の書き方） | [[file:keys.org][keys.org]] |
+| 色、フォント、タスクバーの文字、辞書の足し方など、DDSKK Bridge だけの設定 | [[file:manual.org][manual.org]] |
+| DDSKK の機能のうち、使えるもの・使えないもの | [[file:features.org][features.org]] |
+| DDSKK の設定（ローマ字の規則、送り仮名、補完、AZIK など） | DDSKK のマニュアルの [[https://ddskk.readthedocs.io/ja/latest/06_apps.html][便利な応用機能]]・[[https://ddskk.readthedocs.io/ja/latest/07_other-IM.html][ローマ字入力以外の入力方式]] |
+| SKK の使い方 | DDSKK のマニュアルの [[https://ddskk.readthedocs.io/ja/latest/05_basic.html][基本的な使い方]] |
+| 設定の実例（作者の設定） | [[file:../examples/user-init.el][examples/user-init.el]]（ =C:\Program Files\ddskk-bridge\doc\user-init-example.el= と同じ） |
+
+* 辞書
+基本の辞書（SKK-JISYO の L・ML・M・S のどれか。既定は L）と、追加の辞書（人名・地名・駅名・郵便番号・日付など、SKK の辞書 17 個と、IME のコマンドの辞書。既定はなし）を
+インストーラーで選ぶ。後から変えるときは setup.exe をもう一度実行する（外した辞書は消える）。追加の辞書を使うには、
+上の例のように =ddskk-bridge-add-jisyo= を書く。初めてインストールしたときは、選んだ辞書を使う init.el が自動でできる。
+自分で用意した辞書は =~/.ddskk-bridge/jisyo= に置く。
+
+個人辞書は =~/.ddskk-bridge/user/jisyo= 。通常の Emacs の DDSKK とは分けている。両方から同じ個人辞書のファイルを
+使う設定にはしないこと（互いに上書きする）。Linux の DDSKK などで育てた個人辞書は、
+メニューの「個人辞書を取り込む…」で足せる（今の個人辞書の内容と順番は変わらない）。
+*使っている間に個人辞書のファイルを直接置き換えないこと* （メモリ上の辞書で上書きされる）。
+
+* 制約・未対応
+- *確かめたアプリ*: メモ帳、Brave、Excel と、スタートメニューの検索欄（サンドボックス＝AppContainer の中のアプリ）。
+  64 ビットと 32 ビットのアプリの両方で動く。パスワード欄では IME はキーを受け取らない。
+- *対象*: x64 版 Windows 11（作者の環境は Windows 11 Home）。ARM64 版 Windows には対応しない。
+  Windows 10 や管理者として実行したアプリでは確かめていない。
+- *キーボード*: US 配列で確認している。JIS 配列は未確認（問題が出たら対応する）。
+- *IME が受け取るキー*: 入力の状態で変わる。
+  - ASCII 入力: 既定では C-j だけ。ほかはすべてアプリに渡す。
+  - 日本語入力で、未確定がないとき: 文字・SPC と、既定では C-j。Emacs 風のキー（C-f 等）はアプリに渡す。
+  - 変換中（▽・▼）と、入力欄で答えている間: 修飾キーだけのもの以外、すべてのキーを受け取る。C-g と ESC で取り消せる。
+    Windows の編集のキーは Emacs のキーに読み替える（←→ は C-b・C-f、Home・End は C-a・C-e、Delete は C-d、Ctrl+Z は C-/ など）。
+    矢印キー・Home・End・Delete は ▽ の読みの中で DDSKK と同じに動き、▼ の ↑↓ は確定してアプリに渡す。
+    Emacs のキー（C-f など）そのものと Ctrl+M は、DDSKK の keymap になければ何もしない。
+  init.el の keymap で変えられる（[[file:keys.org][キーの割り当て]]）。C-l は既定では受け取らない（ASCII 入力へは =l= ）。
+- *DDSKK の機能*: 使える機能・使えない機能と設定の例は [[file:features.org][features.org]]。再変換と確定の取り消しはない。
+  ミニバッファで答える質問（辞書登録、yes / no、文字コード入力 =\= など）は、候補一覧の場所の入力欄で答える。
+  Emacs のウィンドウに一覧を出す機能（文字コードの一覧、部首検索）は見えない。入力欄での編集は上のキーと、Ctrl+←→・Ctrl+BS・Ctrl+Delete（単語単位）、Ctrl+V（貼り付け）。
+  S式の候補（プログラム実行変換）・数値変換・abbrev・接頭辞/接尾辞は使える。
+- *設定*: 設定画面はない。 =~/.ddskk-bridge/user/init.el= を編集し、メニューの「Emacs を再起動」で反映する。
+- *再起動の直後*: Emacs を再起動する（メニューか =/@restart= ）と、変換中のものは消え、入力モードは英数に戻る。
+  タスクバーのモード表示は、次のキーまで前のまま。
+  Emacs が落ちたときは、それに気付いたキーが 1 つ効かない（C-j なら 2 回押す。そのキーを Emacs が処理したか分からないため）。
+- *Emacs の中*: 既定では Windows 版 Emacs（名前が emacs で始まる .exe）で IME を無効にする（Emacs 自身の DDSKK を使う）。
+  =ddskk-bridge-disabled-applications= で変えられる。
+- *初回*: 最初の C-j で常駐 Emacs を起動するので、少し待つ（基本の辞書 L だけなら、最初の変換まで約 0.3 秒。インストールのときに
+  「日本語入力を速く始める」を外したときは約 0.6 秒。追加の辞書が多いほど延びる）。
+- *setup.exe にはコード署名がない* 。実行時に SmartScreen の警告が出る。
+- 不具合が出たら Win+Space で Microsoft IME に戻し、アンインストールすれば元に戻る。
+  試す前に復元ポイントを作り、別の IME が使えることを確かめておくとよい。
+
+* 困ったとき
+** C-g や ESC を押しても取り消せない
+辞書登録や変換から戻れず、どのアプリでも同じなら、ほかの常駐プログラムが ESC を全体のホットキーとして
+登録しているかもしれない。そのあいだ、ESC はどのアプリにも IME にも届かない（AutoHotkey で C-g を ESC に
+変えているなら C-g も効かない）。画面の録画ソフトなど、最近起動したものを終了して確かめ、原因だったら
+そのソフトのショートカットを変える。実例: Screen To Gif（ストア版）を起動しているあいだ、
+ESC が届かなかった。
+
+ほかのキーが効かないときも同じことを疑う。開発者向け: 環境変数 =DDSKK_BRIDGE_TRACE= で DLL の記録を取り、
+キーを「離した」（Up）だけがあって「押した」（Down）がなければ、この状態である。
+
+* 通信と安全
+変換する読みを PC の外に送らない。辞書の候補に書いた Lisp は実行されるので、出所の分からない辞書や設定ファイルは使わないこと。
+くわしくは [[file:manual.org][マニュアル]] の「通信と安全」。
+
+* 性能
+Windows の実機で計った値（SKK-JISYO.L・ =tests\run-tsf-bench.ps1= で 20 周、キーの間隔 30 ms。2026-12-19、0.3.1 の開発版）:
+IME がキーを受けてから DDSKK が答えるまで中央値約 0.9 ms・p99 約 7 ms、アプリで入力して画面に出るまでは
+中央値約 3 ms・p99 約 11 ms（メモ帳と同じ EDIT。RichEdit では中央値約 5 ms・p99 約 14 ms）。
+常駐 Emacs のメモリは working set 約 44 MB・private 約 48 MB、待機中の CPU はほぼ 0
+（2026-12-18、pdmp で起動した同梱の Emacs を普段どおり使っている状態で計測）。どれも [[file:dev/windows-plan.org][計画書]] の「性能目標」に条件と一緒にある。
+
+* ライセンスと同梱物
+GPL-3.0-or-later（[[file:../LICENSE][LICENSE]]）。同梱物（Emacs、DDSKK、SKK の辞書、Rust のクレート）のライセンスと
+ソースの入手先は、インストール先の =licenses\= にある。
+Emacs と、その DLL（libgmp・libwinpthread）のソースは、0.2.0 から setup.exe と同じ場所に置く。

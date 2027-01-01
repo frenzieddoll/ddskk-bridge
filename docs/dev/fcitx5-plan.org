@@ -7,9 +7,8 @@
 #+TODO: TODO NEXT DOING BLOCKED | DONE CANCELLED
 
 * 今の状態
-最小構成ができた（2027-01-01、 =feat/fcitx5= 。develop 6dbad2c から）。fcitx5 のアドオンから常駐 Emacs の DDSKK を動かし、
-C-j → かな → 漢字変換 → 確定と、候補一覧・辞書登録・DDSKK のメッセージまで通る。
-自動テストのほか、Plasma（Wayland）の Kate で基本の入力ができた。ほかのアプリはまだ確かめていない（段階 2）。
+Windows 版にある機能をひととおり移し、develop にマージした（2027-01-01、PR #1）。Plasma（Wayland）と ewm で、作者が確かめた。
+リリースにはまだ入っていない。使う人向けの説明は [[file:../linux.org][linux.org]] 。
 
 Windows 版の計画と経緯は [[file:windows-plan.org][windows-plan.org]]。
 
