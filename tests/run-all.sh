@@ -1,0 +1,91 @@
+#!/bin/sh
+# Linux のテストをまとめて流す（Windows は tests\run-all.ps1）。
+# 使い方: tests/run-all.sh [--e2e] [DDSKK_CHECKOUT_DIR]
+#   --e2e   fmt・clippy・cargo test を省く
+# DDSKK を渡さなければ、固定のコミットを target/ddskk に取ってくる。
+# 互いに関係のないテストは同時に流し、終わりに一覧を出す。失敗したものの
+# 出力は画面に、全部の出力は target/test-logs に残る。
+# 普段の設定・辞書・動いている fcitx5 には触れない。
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+quick=
+if [ "${1:-}" = --e2e ]; then quick=1; shift; fi
+[ $# -le 1 ] || { echo "usage: $0 [--e2e] [DDSKK_CHECKOUT_DIR]" >&2; exit 2; }
+case "${1:-}" in -*) echo "$0: unknown option $1" >&2; exit 2 ;; esac
+command -v emacs >/dev/null || { echo "$0: emacs is not on PATH" >&2; exit 2; }
+
+# build-package.ps1 のコミットが元。
+commit=$(sed -n "s/^\$DdskkCommit = '\([0-9a-f]*\)'.*/\1/p" "$root/installer/build-package.ps1")
+if [ $# -eq 1 ]; then
+  ddskk=$(cd "$1" && pwd)
+else
+  ddskk=$root/target/ddskk
+  if [ "$(git -C "$ddskk" rev-parse --show-toplevel 2>/dev/null)" != "$ddskk" ]; then
+    git init -q "$ddskk"
+  fi
+  if [ "$(git -C "$ddskk" rev-parse -q --verify HEAD 2>/dev/null)" != "$commit" ]; then
+    git -C "$ddskk" fetch -q --depth 1 https://github.com/skk-dev/ddskk.git "$commit"
+    git -C "$ddskk" checkout -q "$commit"
+  fi
+fi
+[ -f "$ddskk/skk.el" ] || { echo "$0: no DDSKK in $ddskk" >&2; exit 2; }
+cd "$root"
+logs=$root/target/test-logs
+mkdir -p "$logs"
+rm -f "$logs"/*.log "$logs"/*.result
+
+# start NAME COMMAND...: 裏で流し、終了コードと秒数を残す。
+names=
+start() {
+  name=$1; shift
+  names="$names $name"
+  (
+    begin=$(date +%s); result=0
+    "$@" >"$logs/$name.log" 2>&1 || result=$?
+    echo "$result $(($(date +%s) - begin))" >"$logs/$name.result"
+  ) &
+}
+
+# 同時に流すものがビルドを待ち合わないように、先に作る。
+echo "building..."
+cargo build -q -p ddskk-bridge-cli
+cargo build -q --release -p ddskk-bridge-launcher
+skipped=
+start ert sh tests/run-tests.sh "$ddskk"
+start cli sh tests/run-cli-test.sh "$ddskk"
+start cli-dump sh tests/run-cli-test.sh "$ddskk" --dump
+start merge sh tests/run-merge-test.sh "$ddskk"
+if command -v cmake >/dev/null && command -v fcitx5 >/dev/null; then
+  start fcitx5 sh tests/run-fcitx5-test.sh "$ddskk"
+else
+  skipped="$skipped fcitx5"
+fi
+if [ -z "$quick" ]; then
+  start fmt cargo fmt --all --check
+  # cargo はビルドのロックを取り合うので、続けて流す。
+  start rust sh -c 'cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
+fi
+echo "running:$names"
+wait
+
+failed=
+echo
+for name in $names; do
+  result=1 seconds=?
+  [ -f "$logs/$name.result" ] && read -r result seconds <"$logs/$name.result"
+  if [ "$result" = 0 ]; then
+    word=ok
+  else
+    word=FAIL failed="$failed $name"
+  fi
+  printf '%-5s %-10s %4ss\n' "$word" "$name" "$seconds"
+done
+for name in $skipped; do
+  printf '%-5s %-10s (cmake and fcitx5 are needed)\n' SKIP "$name"
+done
+for name in $failed; do
+  echo; echo "=== $name (target/test-logs/$name.log)"
+  # 結合テストは失敗したケースだけ、ほかは終わりの方。
+  grep -A 2 -E '^ *FAIL' "$logs/$name.log" || tail -n 40 "$logs/$name.log"
+done
+[ -z "$failed" ]

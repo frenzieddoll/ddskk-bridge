@@ -50,16 +50,14 @@ jobs:
           git init -q "$DDSKK"
           git -C "$DDSKK" fetch -q --depth 1 https://github.com/skk-dev/ddskk.git "$commit"
           git -C "$DDSKK" checkout -q FETCH_HEAD
-      - name: Elisp tests (ERT)
-        run: sh tests/run-tests.sh "$DDSKK"
-      - name: CLI end-to-end tests
-        run: sh tests/run-cli-test.sh "$DDSKK"
-      - name: CLI end-to-end tests from a pdmp
-        run: sh tests/run-cli-test.sh "$DDSKK" --dump
-      - name: Dictionary merge end-to-end test
-        run: sh tests/run-merge-test.sh "$DDSKK"
-      - name: fcitx5 end-to-end tests
-        run: sh tests/run-fcitx5-test.sh "$DDSKK"
+      - name: Tests (ERT, CLI, dictionary merge, fcitx5)
+        run: sh tests/run-all.sh --e2e "$DDSKK"
+      - name: Keep the output of the tests
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs-arch
+          path: target/test-logs
       # makepkg does not run as root. The PKGBUILD takes GitHub's develop:
       # give it this commit instead.
       - name: Build and install the package
@@ -102,14 +100,14 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File installer\build-package.ps1 -NoSetup
       # The tests run on the staged (trimmed) Emacs and compiled DDSKK, so
       # they also check that nothing ddskk-bridge needs was left out.
-      - name: Elisp tests (ERT)
-        run: powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1 target\package\stage\ddskk -Emacs target\package\stage\emacs\bin\emacs.exe
-      - name: CLI end-to-end tests
-        run: powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 target\package\stage\ddskk -Emacs target\package\stage\emacs\bin\emacs.exe
-      - name: CLI end-to-end tests from a pdmp
-        run: powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 target\package\stage\ddskk -Emacs target\package\stage\emacs\bin\emacs.exe -Dump
-      - name: Dictionary merge end-to-end test
-        run: powershell -ExecutionPolicy Bypass -File tests\run-merge-test.ps1 target\package\stage\ddskk -Emacs target\package\stage\emacs\bin\emacs.exe
+      - name: Tests (ERT, CLI, dictionary merge)
+        run: powershell -ExecutionPolicy Bypass -File tests\run-all.ps1 target\package\stage\ddskk -E2e -Emacs target\package\stage\emacs\bin\emacs.exe
+      - name: Keep the output of the tests
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs-windows
+          path: target/test-logs
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

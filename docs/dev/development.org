@@ -46,7 +46,34 @@ Linux では、アプリ → fcitx5 → アドオン（同じ routing）→ TCP 
 [[file:engine.org][engine.org]]。
 
 * テスト
-DDSKK を固定コミット（e8bf68b2）でチェックアウトし、そのディレクトリを渡す。
+まとめて流すには、どちらの OS でも =run-all= を使う。DDSKK の固定コミットは自動で =target/= に取ってくる。
+関係のないテストは同時に流れ、終わりに一覧が出る。全部の出力は =target/test-logs= に残る。
+#+begin_src sh
+tests/run-all.sh            # Linux（--e2e で fmt・clippy・cargo test を省く）
+#+end_src
+#+begin_src powershell
+powershell -ExecutionPolicy Bypass -File tests\run-all.ps1         # Windows（-E2e で同じく省く。-Emacs PATH）
+powershell -ExecutionPolicy Bypass -File tests\run-all.ps1 -Tsf    # TSF の結合テストも（下の注意を読むこと）
+#+end_src
+
+** 何をどこで確かめるか
+ケースは =tests/fixtures= にあり、両方の OS で同じものを使う。
+| 確かめること | ケース | Linux | Windows |
+|-
+| 変換の中身（ERT） | tests/*-test.el | 自動 | 自動 |
+| CLI → Emacs → DDSKK（pdmp からも） | e2e-・keys-・features-cases、routing | 自動 | 自動 |
+| 個人辞書の取り込み | merge-* （Windows） | 自動 | 自動 |
+| IME を通した入力 | e2e-cases | 自動（fcitx5） | 実機（TSF） |
+| Emacs が止まる・再起動する | e2e-tsf-cases | 自動（fcitx5） | 実機（TSF） |
+| IME のキーを変えた設定 | keys-cases、keys-tsf-cases | 自動（fcitx5） | 実機（TSF） |
+| パスワード欄 | e2e-password-cases | 自動（fcitx5） | 実機（TSF） |
+| 実際のアプリ・デスクトップでの表示 | － | 手で | 手で |
+「自動」は CI でも流れる。「実機」はインストール済みの IME とデスクトップが要る。
+TSF にしかないもの（COM の寿命、AppContainer、32 ビット）と、fcitx5 にしかないもの
+（フォーカスの移動、メニュー、パネルの見た目）は、それぞれの側だけにある。
+
+** 1つずつ流す
+DDSKK を固定コミット（e8bf68b2）でチェックアウトし、そのディレクトリを渡す（ =run-all= の後なら =target/ddskk= でよい）。
 #+begin_src sh
 git clone https://github.com/skk-dev/ddskk.git ~/.ddskk-bridge/ddskk
 git -C ~/.ddskk-bridge/ddskk checkout e8bf68b2
