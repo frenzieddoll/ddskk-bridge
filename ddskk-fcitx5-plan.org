@@ -120,7 +120,7 @@ CLOSED: [2027-01-01]
   - 名前は fcitx5 の言うもの（Wayland の app id など。 =org.kde.kate= ）。メニューのバージョン情報か =/@version= で分かる。
     名前の分からないアプリは外せない
 - [X] 個人設定の誤りの通知。Emacs が起動したときにパネルに出し、次のキーまで消さない。emacs.log にも残る。Plasma で確認した（2027-01-01）
-- [X] =ddskk-bridge-panel-font= ・ =-font-percent= と、face の =ddskk-bridge-panel= ・ =ddskk-bridge-panel-key= の色。自動テストだけで、画面ではまだ見ていない
+- [X] =ddskk-bridge-panel-font= ・ =-font-percent= と、face の =ddskk-bridge-panel= ・ =ddskk-bridge-panel-key= の色。ewm で確認した（2027-01-01、作者の PC）
   - fcitx5 の見た目は全体で 1 つなので、ほかの入力方式のパネルも変わる。init.el に書いたものだけを変え、何も書かなければ fcitx5 の設定のまま
   - フォントは classicui の =Font= に書く。大きさの百分率は 9 pt に対するもの
   - 色は、使っているテーマを =ddskk-bridge= という名前で写し、そこに入れて切り替える。元のテーマは変えない。指定した色はデスクトップのアクセントカラーより優先する。元のテーマに戻るまで、明るい・暗いの自動切り替えは止める
@@ -129,11 +129,14 @@ CLOSED: [2027-01-01]
 - pdmp での速い起動は、しない（2027-01-01 に決めた。今のままで十分に速い）
 - [ ] =--merge-jisyo= は動いている Emacs があるときだけ使える。なければ起動する
 
+*** 分かっている制約
+- ewm では、バージョン情報（ =/@version= やメニュー）の表示が下のほうに出る。原因は調べていない。読むのには困らないので、このままにする（2027-01-01 に決めた）
+
 ** TODO 段階 4: 仕上げ
 - [ ] 時間のかかる要求。キーごとの答えは最大 3 秒待ち、その間は全アプリの入力が止まる（普段は 1 ms 未満）。時間のかかる Lisp の候補などで
   問題になるなら、答えを後から受け取る形にする
 - [ ] CI で tests/run-fcitx5-test.sh を流す（fcitx5 の開発用ファイルと Emacs 31 が要る）
-- [ ] 利用者向けの説明（README.org・ddskk-bridge-manual.org は Windows だけを想定している）
+- [ ] 利用者向けの説明（README.org・ddskk-bridge-manual.org は Windows だけを想定している）。段階 3 の「分かっている制約」も載せる
 
 * 測った値
 2027-01-01、開発用の PC（Arch Linux、fcitx5 5.1.25、Emacs 31.1）、テスト用フロントエンド、テスト用の小さな辞書。参考値。
