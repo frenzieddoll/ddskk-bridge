@@ -82,6 +82,14 @@ fcitx5 のテストには2つある。 =run-fcitx5-test.sh= は fcitx5 のテス
 =run-desktop-test.sh= は本物の GTK・Qt の入力欄にキーを打つ。 =--show= を付けると、今のデスクトップのウィンドウの中で、
 打ち込まれる様子が見える。別の X サーバー（Wayland の分は sway）の中なので、その間もキーボードを使える。
 
+=run-all.sh --show= でも見えるように流せる。今いる Wayland の画面の中で流すには、そこの fcitx5 を止めてから
+=run-desktop-test.sh target/ddskk current-gtk4= （gtk3・qt6 も）。実際のコンポジターとの組み合わせを確かめるとき。
+
+パッケージを入れ直さずに、作業中のアドオンを手で試すには =fcitx5-dev.sh= を使う。
+#+begin_src sh
+tests/fcitx5-dev.sh fcitx5 -rd   # 今のデスクトップの fcitx5 を、作業中のアドオンで起動し直す
+#+end_src
+
 ** 1つずつ流す
 DDSKK を固定コミット（e8bf68b2）でチェックアウトし、そのディレクトリを渡す（ =run-all= の後なら =target/ddskk= でよい）。
 #+begin_src sh

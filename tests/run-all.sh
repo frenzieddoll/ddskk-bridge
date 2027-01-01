@@ -1,16 +1,24 @@
 #!/bin/sh
 # Linux のテストをまとめて流す（Windows は tests\run-all.ps1）。
-# 使い方: tests/run-all.sh [--e2e] [DDSKK_CHECKOUT_DIR]
+# 使い方: tests/run-all.sh [--e2e] [--show] [DDSKK_CHECKOUT_DIR]
 #   --e2e   fmt・clippy・cargo test を省く
+#   --show  本物の入力欄のテストを、最後に、見えるウィンドウの中で1つずつ流す
 # DDSKK を渡さなければ、固定のコミットを target/ddskk に取ってくる。
 # 互いに関係のないテストは同時に流し、終わりに一覧を出す。失敗したものの
 # 出力は画面に、全部の出力は target/test-logs に残る。
 # 普段の設定・辞書・動いている fcitx5 には触れない。
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-quick=
-if [ "${1:-}" = --e2e ]; then quick=1; shift; fi
-[ $# -le 1 ] || { echo "usage: $0 [--e2e] [DDSKK_CHECKOUT_DIR]" >&2; exit 2; }
+quick= show=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --e2e) quick=1 ;;
+    --show) show=1 ;;
+    *) break ;;
+  esac
+  shift
+done
+[ $# -le 1 ] || { echo "usage: $0 [--e2e] [--show] [DDSKK_CHECKOUT_DIR]" >&2; exit 2; }
 case "${1:-}" in -*) echo "$0: unknown option $1" >&2; exit 2 ;; esac
 command -v emacs >/dev/null || { echo "$0: emacs is not on PATH" >&2; exit 2; }
 
@@ -66,9 +74,9 @@ else
 fi
 if command -v Xvfb >/dev/null && command -v fcitx5 >/dev/null &&
    python3 -c 'import gi, PyQt6' 2>/dev/null; then
-  start desktop sh tests/run-desktop-test.sh "$ddskk"
+  [ -n "$show" ] || start desktop sh tests/run-desktop-test.sh "$ddskk"
 else
-  skipped="$skipped desktop"
+  skipped="$skipped desktop" show=
 fi
 if [ -z "$quick" ]; then
   start fmt cargo fmt --all --check
@@ -77,6 +85,11 @@ if [ -z "$quick" ]; then
 fi
 echo "running:$names"
 wait
+if [ -n "$show" ]; then
+  echo "running: desktop (in windows)"
+  start desktop sh tests/run-desktop-test.sh --show "$ddskk"
+  wait
+fi
 
 failed=
 echo

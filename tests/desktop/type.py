@@ -23,6 +23,7 @@ import time
 TOOLKIT, GAP, RESET = sys.argv[1], int(sys.argv[2]) / 1000, sys.argv[3]
 FILES = sys.argv[4:]
 SETTLE = 0.3
+CHECK_FOCUS = bool(os.environ.get("CHECK_FOCUS"))
 START_LIMIT = 60
 
 KEYS = {
@@ -154,6 +155,9 @@ class Gtk3:
     def xid(self):
         return self.window.get_window().get_xid()
 
+    def focused(self):
+        return self.window.is_active()
+
     def text(self):
         b = self.field.get_buffer()
         return b.get_text(b.get_start_iter(), b.get_end_iter(), True)
@@ -237,6 +241,9 @@ class Qt6:
     def xid(self):
         return int(self.window.winId())
 
+    def focused(self):
+        return self.window.isActiveWindow()
+
     def text(self):
         return self.field.toPlainText()
 
@@ -292,6 +299,9 @@ class Test:
 
     def type(self, notation):
         for names in parse_keys(notation):
+            # On the user's own screen the keys must not go elsewhere.
+            if CHECK_FOCUS and not self.ui.focused():
+                raise RuntimeError("the test window lost the focus; stopped")
             self.keyboard.press(names)
             yield GAP
 
@@ -301,6 +311,11 @@ class Test:
         if isinstance(self.keyboard, Keyboard):
             self.keyboard.focus(self.ui.xid())
         yield 0.5
+        limit = time.monotonic() + 20
+        while CHECK_FOCUS and not self.ui.focused():
+            if time.monotonic() > limit:
+                raise RuntimeError("the test window did not get the focus")
+            yield 0.1
         # Starts Emacs; what is typed meanwhile goes to the application.
         server = os.environ["XDG_RUNTIME_DIR"] + "/ddskk-bridge/server.json"
         yield from self.type("C-j")

@@ -5,6 +5,8 @@
 #   VIA: x11-gtk3 x11-gtk4 x11-qt6（X11 と、fcitx5 の GTK・Qt のモジュール）、
 #        wayland-gtk3 wayland-gtk4 wayland-qt6（sway と、Wayland の入力の仕組み）。
 #        既定は全部。sway がなければ、Wayland の分は飛ばす
+#        current-gtk3 current-gtk4 current-qt6: 今いる Wayland の画面の中で（テスト用の
+#        ewm など）。入力メソッドは1つしか動けないので、そこの fcitx5 は先に止める
 #   --show  見えないところではなく、今のデスクトップのウィンドウの中で、1つずつ流す。打ち込まれる様子と候補一覧が見える
 # 別の X サーバー・D-Bus・fcitx5・Emacs・HOME を使うので、普段のものには触れず、
 # 実行中もキーボードを使える。要るもの: fcitx5-gtk fcitx5-qt python-gobject
@@ -36,7 +38,7 @@ cases=$root/tests/fixtures
 cmake -S "$root/crates/fcitx5/addon" -B "$build" >/dev/null
 cmake --build "$build" >/dev/null
 case " $*" in
-  *" wayland-"*)
+  *" wayland-"* | *" current-"*)
     # Wayland の仮想キーボード。
     protocol=$root/tests/desktop/virtual-keyboard-unstable-v1.xml
     wayland-scanner client-header "$protocol" "$build/virtual-keyboard-client.h"
@@ -94,13 +96,23 @@ C
   backend=headless parent=
   if [ -n "$show" ]; then
     backend=wayland
-    case $WAYLAND_DISPLAY in /*) parent=$WAYLAND_DISPLAY ;; *) parent=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ;; esac
+    parent=$(display_path)
   fi
   in_session -u DISPLAY -u SWAYSOCK WAYLAND_DISPLAY="$parent" WLR_BACKENDS=$backend \
     WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
     sway --config "$home/sway.conf" >"$home/sway.log" 2>&1 || :
   cat "$home/type.log" 2>/dev/null || tail -n 20 "$home/sway.log"
   return "$(cat "$home/result" 2>/dev/null || echo 1)"
+}
+
+run_current() {
+  in_session -u DISPLAY WAYLAND_DISPLAY="$(display_path)" CHECK_FOCUS=1 XDG_SESSION_TYPE=wayland \
+    GTK_IM_MODULE=wayland GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland sh "$home/type.sh" "$1"
+}
+
+# 今の Wayland の画面。XDG_RUNTIME_DIR を変えても見つかるように、絶対パスで。
+display_path() {
+  case $WAYLAND_DISPLAY in /*) echo "$WAYLAND_DISPLAY" ;; *) echo "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ;; esac
 }
 
 # キーの間隔。Wayland（wlroots）は、アプリの状態が変わった直後に届いた確定を
@@ -179,7 +191,8 @@ P
   status=0
   case $via in
     x11-*) run_x11 "${via#x11-}" || status=$? ;;
-    *) run_wayland "${via#wayland-}" || status=$? ;;
+    wayland-*) run_wayland "${via#wayland-}" || status=$? ;;
+    current-*) run_current "${via#current-}" || status=$? ;;
   esac
   [ "$status" -eq 0 ] || { tail -n 20 "$home/fcitx5.log"; cat "$home/run/ddskk-bridge/emacs.log" 2>/dev/null | tail -n 5; }
   exit "$status"
@@ -189,7 +202,11 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 failed=0 runs=
 for via in "$@"; do
-  case $via in x11-gtk3|x11-gtk4|x11-qt6|wayland-gtk3|wayland-gtk4|wayland-qt6) ;; *) echo "$0: unknown: $via" >&2; exit 2 ;; esac
+  case $via in x11-gtk3|x11-gtk4|x11-qt6|wayland-gtk3|wayland-gtk4|wayland-qt6) ;;
+    current-gtk3|current-gtk4|current-qt6)
+      [ -n "${WAYLAND_DISPLAY:-}" ] || { echo "$0: $via: no WAYLAND_DISPLAY" >&2; exit 2; }
+      # キーはフォーカスのあるウィンドウに届くので、1つずつ。
+      show=1 ;; *) echo "$0: unknown: $via" >&2; exit 2 ;; esac
   for settings in default keys; do
     if [ -n "$show" ]; then
       echo "[$via $settings]"
