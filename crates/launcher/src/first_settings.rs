@@ -36,6 +36,29 @@ const ORDER: [&str; 17] = [
     "itaiji",
 ];
 
+/// Where distributions put the SKK dictionaries (Arch Linux's skk-jisyo).
+/// Nobody chose these at installation, so init.el only offers them.
+#[cfg(target_os = "linux")]
+const SHARED: &str = "/usr/share/skk";
+
+/// What differs in the comments of init.el: how to get to the menu with
+/// "Emacs を再起動", where to choose dictionaries, and which are listed.
+const MENU: &str = if cfg!(windows) {
+    "タスクバーの入力モードを右クリックして"
+} else {
+    "fcitx5 のトレイアイコンのメニューの「DDSKK Bridge」から"
+};
+const CHOOSE: &str = if cfg!(windows) {
+    "インストーラーで選ぶか"
+} else {
+    "パッケージで入れるか"
+};
+const LISTED: &str = if cfg!(windows) {
+    "インストールのときに選んだ辞書"
+} else {
+    "一緒にインストールした辞書"
+};
+
 /// `~/.ddskk-bridge/user`, made if missing (HOME as Emacs sees it).
 pub fn user_dir() -> Result<PathBuf, String> {
     let home = std::env::var_os("HOME")
@@ -62,16 +85,47 @@ pub fn make_for_new_user(user: &Path, lisp_dir: &Path) -> Result<(), String> {
 /// Make the first `init_el`; never overwrite one.
 pub fn make(init_el: &Path, lisp_dir: &Path) -> Result<(), String> {
     let root = lisp_dir.parent().unwrap_or(lisp_dir);
-    let text = text(
+    #[allow(unused_mut)]
+    let mut text = text(
         &installed(&root.join("dict")),
         &root.join("doc").join("user-init-example.el"),
     );
+    #[cfg(target_os = "linux")]
+    text.push_str(&offer(Path::new(SHARED)));
     match File::create_new(init_el).and_then(|mut f| f.write_all(text.as_bytes())) {
         Err(e) if e.kind() != ErrorKind::AlreadyExists => {
             Err(format!("cannot create {}: {e}", init_el.display()))
         }
         _ => Ok(()),
     }
+}
+
+/// Commented-out lines for the dictionaries in `shared` that the Windows
+/// installer would offer.
+#[cfg(target_os = "linux")]
+fn offer(shared: &Path) -> String {
+    let names = installed(shared);
+    let lines: String = names
+        .iter()
+        .filter(|name| ORDER.contains(&name.as_str()))
+        .map(|name| {
+            let file = shared.join(format!("SKK-JISYO.{name}"));
+            format!(
+                ";; (ddskk-bridge-add-jisyo \"{}\"{})\n",
+                file.display(),
+                first(name)
+            )
+        })
+        .collect();
+    if lines.is_empty() {
+        return lines;
+    }
+    format!("\n;; ほかにも次の辞書が入っている。使うものは、行の先頭の ;; を消す。\n{lines}")
+}
+
+/// The argument of `ddskk-bridge-add-jisyo` for those in `FIRST`.
+fn first(name: &str) -> &'static str {
+    if FIRST.contains(&name) { " 'first" } else { "" }
 }
 
 /// The installed dictionaries besides the main one, without `SKK-JISYO.`.
@@ -96,33 +150,29 @@ fn text(dictionaries: &[String], example: &Path) -> String {
         ";;; init.el --- DDSKK settings for ddskk-bridge  -*- lexical-binding: t; -*-
 
 ;; ddskk-bridge の個人設定。通常の DDSKK と同じ書き方で書く。
-;; 書き換えたら、タスクバーの入力モードを右クリックして「Emacs を再起動」を選ぶ。
+;; 書き換えたら、{MENU}「Emacs を再起動」を選ぶ。
 ;; 設定の例: {}
 
 ",
         example.display()
     );
     if dictionaries.is_empty() {
-        text.push_str(
-            ";; 基本の辞書のほかに辞書を使うときは、インストーラーで選ぶか
+        text.push_str(&format!(
+            ";; 基本の辞書のほかに辞書を使うときは、{CHOOSE}
 ;; ~/.ddskk-bridge/jisyo に置いて、次のように書く。
 ;; (ddskk-bridge-add-jisyo \"SKK-JISYO.jinmei\")
-",
-        );
+"
+        ));
     } else {
-        text.push_str(
-            ";; インストールのときに選んだ辞書。書いた順に、基本の辞書の後で引く
+        text.push_str(&format!(
+            ";; {LISTED}。書いた順に、基本の辞書の後で引く
 ;; （'first を付けたものは先に引く）。使わない辞書は行を消す。
-",
-        );
+"
+        ));
         for name in dictionaries {
-            let first = if FIRST.contains(&name.as_str()) {
-                " 'first"
-            } else {
-                ""
-            };
             text.push_str(&format!(
-                "(ddskk-bridge-add-jisyo \"SKK-JISYO.{name}\"{first})\n"
+                "(ddskk-bridge-add-jisyo \"SKK-JISYO.{name}\"{})\n",
+                first(name)
             ));
         }
     }
@@ -186,6 +236,33 @@ mod tests {
         let (user, lisp) = place("none", &["SKK-JISYO.M"]);
         make_for_new_user(&user, &lisp).unwrap();
         assert!(settings(&user).is_empty());
+        std::fs::remove_dir_all(user.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn offers_the_dictionaries_of_the_distribution() {
+        let (user, _) = place(
+            "shared",
+            &[
+                "SKK-JISYO.L",
+                "SKK-JISYO.geo",
+                "SKK-JISYO.wrong",
+                "SKK-JISYO.lisp",
+            ],
+        );
+        let dict = user.with_file_name("dict");
+        let text = offer(&dict);
+        let lines: Vec<&str> = text.lines().skip(2).collect();
+        let dir = dict.display();
+        assert_eq!(
+            lines,
+            [
+                format!(";; (ddskk-bridge-add-jisyo \"{dir}/SKK-JISYO.lisp\" 'first)"),
+                format!(";; (ddskk-bridge-add-jisyo \"{dir}/SKK-JISYO.geo\")"),
+            ]
+        );
+        assert_eq!(offer(&dict.join("none")), "");
         std::fs::remove_dir_all(user.parent().unwrap()).unwrap();
     }
 

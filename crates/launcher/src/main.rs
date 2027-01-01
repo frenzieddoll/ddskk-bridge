@@ -16,11 +16,15 @@
 //! (such as Notepad on Windows 11) would stay in that app's package, with
 //! its own view of AppData.
 //!
+//! On Linux the fcitx5 addon (crates/fcitx5) starts it with
+//! `--foreground` when it is needed and talks to Emacs directly, as found
+//! in the discovery file.
+//!
 //! ```text
 //! ddskk-bridge-server               # Windows: wait for requests (default)
 //! ddskk-bridge-server --foreground  # start Emacs now (tests; elsewhere: exit when it exits)
 //! ddskk-bridge-server --merge-jisyo FILE  # merge FILE into the personal dictionary
-//! ddskk-bridge-server --command COMMAND   # do an item of the IME's menu (Windows)
+//! ddskk-bridge-server --command COMMAND   # do an item of the IME's menu
 //! ```
 //!
 //! `--merge-jisyo` (see `merge`) prints its result when its standard
@@ -29,6 +33,7 @@
 //! COMMAND (one of `pipe::COMMANDS`) to the running launcher, as the
 //! menu does, and returns once it is taken. Emacs runs it for the
 //! commands typed as dictionary words (lisp/ddskk-bridge-commands.el).
+//! On Linux the addon runs it and shows what it prints (see `desktop`).
 //!
 //! Settings (environment variables):
 //! - `DDSKK_BRIDGE_EMACS`: Emacs executable. Default: the Emacs installed
@@ -66,12 +71,12 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[cfg(windows)]
 mod clipboard;
+#[cfg(not(windows))]
+mod desktop;
 mod first_settings;
 #[cfg(windows)]
 mod menu;
 mod merge;
-#[cfg_attr(not(windows), allow(dead_code))]
-mod settings;
 #[cfg(windows)]
 mod windows_main;
 
@@ -132,9 +137,20 @@ struct Running {
     info: ServerInfo,
 }
 
-/// Start Emacs, wait for its port and write the discovery file.
-/// `reason` (why it starts) goes into the log's heading.
+/// Start Emacs for everyone: wait for its port and write the discovery
+/// file. `reason` (why it starts) goes into the log's heading.
 fn start_emacs(config: &Config, reason: &str) -> Result<Running, String> {
+    let mut running = launch_emacs(config, reason)?;
+    if let Err(e) = running.info.write(&config.discovery) {
+        let _ = running.child.kill();
+        let _ = running.child.wait();
+        return Err(format!("cannot write {}: {e}", config.discovery.display()));
+    }
+    Ok(running)
+}
+
+/// Start Emacs and wait for its port. Nobody else finds it yet.
+fn launch_emacs(config: &Config, reason: &str) -> Result<Running, String> {
     if let Some(dir) = config.log.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {dir:?}: {e}"))?;
     }
@@ -174,8 +190,7 @@ fn start_emacs(config: &Config, reason: &str) -> Result<Running, String> {
     spawn_emacs(config, None)
 }
 
-/// Start Emacs (from `dump` if given), wait for its port and write the
-/// discovery file.
+/// Start Emacs (from `dump` if given) and wait for its port.
 fn spawn_emacs(config: &Config, dump: Option<&std::path::Path>) -> Result<Running, String> {
     let token = random_token()?;
     let mut command = Command::new(&config.emacs);
@@ -238,12 +253,57 @@ fn spawn_emacs(config: &Config, dump: Option<&std::path::Path>) -> Result<Runnin
         token,
         pid: child.id(),
     };
-    if let Err(e) = info.write(&config.discovery) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(format!("cannot write {}: {e}", config.discovery.display()));
-    }
+    #[cfg(target_os = "linux")]
+    warm_up(config, &info);
     Ok(Running { child, info })
+}
+
+/// Have Emacs start DDSKK before anyone finds the server. The fcitx5
+/// addon serves every application from one thread, so its first request
+/// must not wait for that. What is wrong with the settings goes to the
+/// log, and with the settings themselves to the file the addon reads.
+#[cfg(target_os = "linux")]
+fn warm_up(config: &Config, info: &ServerInfo) {
+    use ddskk_bridge_ipc_client::{Client, settings::Saved};
+    use ddskk_bridge_protocol::RequestBody;
+    let status = Client::connect(info.addr(), &info.token, STARTUP_TIMEOUT).and_then(|mut c| {
+        c.call(RequestBody::Config {
+            token: info.token.clone(),
+        })
+    });
+    match status {
+        Ok(reply) => {
+            let status = reply.config.unwrap_or_default();
+            if let Some(saved) = Saved::from_config(&status)
+                && let Some(file) = Saved::default_file()
+                && let Err(e) = saved.save(&file)
+            {
+                report(config, &format!("cannot save the settings: {e}"));
+            }
+            for error in status.errors {
+                report(config, &error);
+            }
+        }
+        // The server is there; the first key tries again.
+        Err(e) => report(config, &format!("cannot start DDSKK: {e}")),
+    }
+}
+
+/// The lock that keeps a second launcher from starting another Emacs,
+/// held until this process ends. `None`: another launcher has it.
+#[cfg(target_os = "linux")]
+fn lock(config: &Config) -> Result<Option<File>, String> {
+    let path = config.discovery.with_file_name("launcher.lock");
+    let describe = |e: std::io::Error| format!("cannot lock {}: {e}", path.display());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(describe)?;
+    }
+    let file = File::create(&path).map_err(describe)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(describe(e)),
+    }
 }
 
 /// Wait for Emacs to exit, then remove its discovery file. (On Windows
@@ -298,7 +358,9 @@ fn tell_user(text: &str, error: bool) {
 }
 
 /// Hand `command`, an item of the IME's menu, to the running launcher.
-fn run_command(command: &str) -> ExitCode {
+/// On Linux, where the fcitx5 addon runs this, do it here.
+#[cfg_attr(windows, allow(unused_variables))]
+fn run_command(config: &Config, command: &str) -> ExitCode {
     #[cfg(windows)]
     {
         use ddskk_bridge_ipc_client::pipe;
@@ -324,8 +386,18 @@ fn run_command(command: &str) -> ExitCode {
     }
     #[cfg(not(windows))]
     {
-        tell_user(&format!("--command {command}: Windows only"), true);
-        ExitCode::FAILURE
+        match desktop::run(config, command) {
+            Ok(text) => {
+                if !text.is_empty() {
+                    tell_user(&text, false);
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                tell_user(&e, true);
+                ExitCode::FAILURE
+            }
+        }
     }
 }
 
@@ -351,7 +423,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             };
         }
-        ["--command", command] => return run_command(command),
+        ["--command", command] => return run_command(&config, command),
         _ => {
             tell_user(
                 &format!(
@@ -373,6 +445,22 @@ fn main() -> ExitCode {
             eprintln!("ddskk-bridge-server: without --foreground this runs on Windows only");
             return ExitCode::FAILURE;
         }
+        #[cfg(target_os = "linux")]
+        let _lock = match lock(&config) {
+            Ok(Some(_)) if ServerInfo::read_live(&config.discovery).is_some() => {
+                eprintln!("ddskk-bridge-server: Emacs is already running");
+                return ExitCode::SUCCESS;
+            }
+            Ok(Some(lock)) => lock,
+            Ok(None) => {
+                eprintln!("ddskk-bridge-server: another one is already running");
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                report(&config, &e);
+                return ExitCode::FAILURE;
+            }
+        };
         match start_emacs(&config, "--foreground") {
             Ok(running) => {
                 eprintln!(

@@ -9,6 +9,8 @@
 pub mod discovery;
 #[cfg(windows)]
 pub mod pipe;
+#[cfg(feature = "settings")]
+pub mod settings;
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};

@@ -25,6 +25,7 @@ use std::time::Duration;
 
 use ddskk_bridge_ipc_client::discovery::ServerInfo;
 use ddskk_bridge_ipc_client::pipe;
+use ddskk_bridge_ipc_client::settings::Saved;
 use ddskk_bridge_protocol::{
     ConfigStatus, MAX_LINE_BYTES, PROTOCOL_VERSION, Request, RequestBody, decode_response,
     encode_request, paste_request, replaced_reply,
@@ -55,7 +56,6 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::HSTRING;
 
-use crate::settings::Saved;
 use crate::{Config, Running, report, start_emacs};
 
 /// How long the relay waits for Emacs to answer a request. The client

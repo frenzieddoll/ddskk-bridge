@@ -1,0 +1,193 @@
+#+TITLE: DDSKK Bridge — fcitx5 への移植
+#+SUBTITLE: Linux のアプリで、Emacs 上の本物の DDSKK を使う
+#+DATE: 2027-01-01
+#+LANGUAGE: ja
+#+OPTIONS: toc:2 num:t ^:nil
+#+STARTUP: overview
+#+TODO: TODO NEXT DOING BLOCKED | DONE CANCELLED
+
+* 今の状態
+最小構成ができた（2027-01-01、 =feat/fcitx5= 。develop 6dbad2c から）。fcitx5 のアドオンから常駐 Emacs の DDSKK を動かし、
+C-j → かな → 漢字変換 → 確定と、候補一覧・辞書登録・DDSKK のメッセージまで通る。
+自動テストのほか、Plasma（Wayland）の Kate で基本の入力ができた。ほかのアプリはまだ確かめていない（段階 2）。
+
+Windows 版の計画と経緯は [[file:ddskk-windows-ime-plan.org][ddskk-windows-ime-plan.org]]。
+
+* 目的と原則
+- Linux のアプリ（Wayland・X11）で、Windows 版と同じ DDSKK を使えるようにする。
+- 変換の意味論は DDSKK が決める。キーの振り分けと通信は Windows 版と同じ crate（frontend・routing・protocol・ipc-client）と Lisp を使い、
+  fcitx5 のために分けて書き直さない。
+- OS に固有のものだけを新しく作る。C++ は fcitx5 の API を呼ぶだけの薄い層にし、判断とテストは Rust に置く。
+- Windows 版の動きを変えない。
+
+* 構成
+#+begin_example
+ アプリ ── fcitx5 ─┬─ crates/fcitx5/addon （C++。libddskkbridge.so）
+                   │       │ C の関数（ddskk_bridge.h）
+                   └─ crates/fcitx5/src （Rust。静的ライブラリとして .so に入る）
+                           │ frontend → routing
+                           │ TCP（プロトコル v1、変更なし）
+                       常駐 Emacs（lisp/、変更なし）
+                           ↑ 起動
+                       ddskk-bridge-server --foreground
+#+end_example
+
+| 場所 | 役割 |
+|------+------|
+| addon/engine.cpp | fcitx5 のイベントを Rust に渡し、確定・未確定文字列・パネル・モード表示に反映する |
+| src/keys.rs | X の keysym をプロトコルのキーにする（規則は windows-tsf の keys.rs と同じ） |
+| src/connector.rs | Emacs を見つける・起動する |
+| src/view.rs | エンジンの「変化」を、fcitx5 が求める「今のパネル全体」にまとめる |
+| src/session.rs | 上のものをつなぐ。起動待ち、メッセージの時間切れ、注釈の遅れのタイマー |
+| src/ffi.rs | C の関数。panic を fcitx5 に伝えない |
+
+* 決めたこと
+** 起動を待たない
+Windows では、最初の C-j が Emacs の起動を最大 20 秒待つ。止まるのはそのアプリだけなので許した。
+fcitx5 は 1 つのプロセスがすべてのアプリの入力を扱うので、同じことをすると全アプリの入力が止まる。
+- C-j は launcher を起動するだけで、すぐに返る。「Emacs を起動しています…」と出し、その間の文字はアプリに渡す。
+- 50 ms ごとに server.json を見て、できたら C-j を改めて送る。その前にフォーカスが移ったら送らない。
+- launcher は、DDSKK の初期化（ =config= の要求）まで済ませてから server.json を書く。最初の要求が初期化を待たないようにするため。Linux だけ。
+- 失敗したらログの場所と一緒に知らせる。次の C-j でやり直す。
+- スレッドは使わない（アドオンが外された後に残ると危ないため）。
+
+** Emacs に直接つなぐ
+Windows が名前付きパイプを使うのは、サンドボックス（AppContainer）の中で動く DLL がつなげないため。fcitx5 はアプリの外で動くので要らない。
+server.json（ポートとトークン）を読んで TCP で直接つなぐ。
+- server.json は =$XDG_RUNTIME_DIR/ddskk-bridge/= 。本人だけが読める（0600）。
+- 強制終了の後に残った server.json は、pid のプロセスがなければ無視する。
+- launcher は =launcher.lock= で二重に起動しない。
+
+** Emacs の寿命
+アドオンが起動した Emacs は、fcitx5 が終わるときに =shutdown= で終える（個人辞書を保存する）。前から動いていたものはそのまま使い、終えない。
+fcitx5 が落ちたときは Emacs が残り、次の fcitx5 がそれを使う。
+
+** 接続は 1 つ
+入力モードは Emacs で共通で、フォーカスは 1 つなので、アプリごとには分けない。入力欄の移動はフォーカスの移動として送り、Emacs の側の未確定は取り消す（Windows と同じ）。
+
+アプリには、▽・▼ を除いた文字を確定して残す。Windows と同じ取り消しにはできない（ソースで確認、2027-01-01）:
+- KWin の input-method-v1 では、フォーカスが外れた後の取り消しがアプリに届かない。Qt のアプリでは見た目だけが残る。
+- Chromium は、フォーカスを失うと見えている未確定をそのまま確定する。▽・▼ も残る。
+KWin は、その前に preedit の確定用の文字（DontCommit でない部分）を確定する。
+▽・▼ だけのとき（候補一覧の間も）は確定する文字がないので、上の 2 つがそのまま起こる見込み。
+
+** 画面
+| 出すもの | fcitx5 での場所 |
+|----------+-----------------|
+| 未確定文字列 | アプリの中（client preedit）。対応しないアプリではパネル |
+| 辞書登録などの質問 | 問いは aux up、答えはパネルの preedit（fcitx5 がカーソルを描くのは preedit だけ） |
+| 候補一覧 | 候補一覧。クリックでも選べる |
+| メッセージ・注釈・残りの候補の数 | aux down。2 行以上なら候補一覧の、選べない行（fcitx5 は aux down の高さを 1 行分しか取らない） |
+| 入力モード | サブモードの表示（あ・ア・A など。 =ddskk-bridge-mode-labels= ） |
+
+** テストの順番
+1. 自動テスト（デスクトップは要らない）: fcitx5 のテスト用フロントエンドで、CLI・TSF と同じ tests/fixtures/e2e-cases.txt を流す。
+2. KDE Plasma（Wayland）で手動テスト。主な確認の環境とする。
+3. 最後に ewm（ =ewm-im-provider= を =external= ）。
+
+通常の DE を主にするのは、ewm で =external= にすると ewm 側の SKK 連携が止まって普段の環境に響くことと、
+不具合が ewm と移植のどちらのものか分けにくいため。ewm は input-method-v2、KWin は別の方式で fcitx5 とつながるので、両方で確かめる意味がある。
+
+* 作業
+** DONE 段階 1: 最小構成
+CLOSED: [2027-01-01]
+- [X] Rust 側（crates/fcitx5）と C++ のアドオン
+- [X] launcher の Linux 対応（DDSKK の初期化、二重起動の防止、server.json の権限）
+- [X] 結合テスト（tests/run-fcitx5-test.sh）。Emacs を強制終了しても入力が続くことも確かめる
+
+** NEXT 段階 2: 実際のデスクトップ
+- [X] 入れ方: Arch は packaging/arch の PKGBUILD（作業ツリーから作る）。fcitx5 は自分と同じ prefix のアドオンを読むので =/usr= に入る
+- [X] DDSKK と辞書: パッケージに固定コミットの DDSKK（バイトコンパイル済み）を入れ、辞書 L は skk-jisyo パッケージのものを指す。
+  ELPA の ddskk は =ccc= と =cdb= が別のパッケージなので、ddskk のディレクトリだけを指しても動かない
+- [X] Plasma 6.8.4（Wayland）の Kate で、C-j の日本語入力と l の ASCII への切り替え（2027-01-01、作者の PC）
+- [X] フォーカスの移動: 変換中に別のウィンドウへ移ると、▽・▼ を除いた文字だけが残る（2027-01-01、作者の PC）
+- [ ] Plasma のほかのアプリ: GTK・Firefox・Chromium 系・端末・XWayland
+- [ ] 見ること: 確定とアプリに返すキーの順番（▼で ↑↓ など）、パネルの位置と見た目、アプリからの reset、
+  キーの繰り返し、JIS 配列の変換・無変換
+- [X] ewm で同じことを確かめる: alacritty・Firefox・Brave・xterm（X11、Xwayland の XIM）、候補の位置、窓の移動、登録と貼り付け（2027-01-01、作者の PC。キーの読み替え ewm-surface-emulate-keys は外して）
+- ewm のキーの読み替え（C-h → Backspace など）と一緒に使うことは、しない（2027-01-01 に決めた。普段の ewm では ewm-skk を使う）
+
+** DONE 段階 3: Windows 版にあって、まだないもの
+CLOSED: [2027-01-01]
+- [X] 貼り付け（登録欄での Ctrl+V）。応答の =paste= 。文字は fcitx5 の clipboard アドオンから取る。Plasma で確認した（2027-01-01）
+- [X] メニュー（fcitx5 のトレイのメニュー）と =/@restart= など（応答の =menu= ）。Plasma で貼り付けと同じ日に、再起動と版の表示を確認した
+  - 再起動はアドオンがする。Emacs に =shutdown= を送り、終わるのをタイマーで見て、launcher をもう一度起動する。
+    応答しない Emacs には SIGTERM、10 秒たっても終わらなければ SIGKILL を送る
+  - ほかは =ddskk-bridge-server --command= に任せ、その出力をパネルに出す。ファイルは xdg-open で開き、取り込む辞書は kdialog か zenity で選ぶ
+  - =/@restart= などを使うには、init.el に =(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")= が要る（新しく作られる init.el には入る）
+- [X] =ddskk-bridge-disabled-applications= 。Plasma で確認した（2027-01-01）
+  - launcher が Emacs の起動のたびに設定を =~/.local/state/ddskk-bridge/settings.json= に書き、アドオンがフォーカスの移動のたびに読む。
+    Emacs が動いていない間も効き、 =ddskk-bridge-latin-mode-map= なども前回のものを使う
+  - 名前は fcitx5 の言うもの（Wayland の app id など。 =org.kde.kate= ）。メニューのバージョン情報か =/@version= で分かる。
+    名前の分からないアプリは外せない
+- [X] 個人設定の誤りの通知。Emacs が起動したときにパネルに出し、次のキーまで消さない。emacs.log にも残る。Plasma で確認した（2027-01-01）
+- [X] =ddskk-bridge-panel-font= ・ =-font-percent= と、face の =ddskk-bridge-panel= ・ =ddskk-bridge-panel-key= の色。ewm で確認した（2027-01-01、作者の PC）
+  - fcitx5 の見た目は全体で 1 つなので、ほかの入力方式のパネルも変わる。init.el に書いたものだけを変え、何も書かなければ fcitx5 の設定のまま
+  - フォントは classicui の =Font= に書く。大きさの百分率は 9 pt に対するもの
+  - 色は、使っているテーマを =ddskk-bridge= という名前で写し、そこに入れて切り替える。元のテーマは変えない。指定した色はデスクトップのアクセントカラーより優先する。元のテーマに戻るまで、明るい・暗いの自動切り替えは止める
+  - 元のフォントとテーマは =conf/ddskkbridge-panel.conf= に残し、init.el から設定を消すと戻す。fcitx5 の設定で変えたフォントは、戻すときに上書きしない
+  - キーの背景色は登録欄の見出しにだけ付く（fcitx5 の候補の番号には背景色がない）
+- pdmp での速い起動は、しない（2027-01-01 に決めた。今のままで十分に速い）
+- [X] =--merge-jisyo= （メニューの取り込みも）は、動いている Emacs がなければ、取り込みのためだけに起動して終わらせる。自動テストは tests/run-merge-test.sh
+  - この Emacs のことは server.json に書かないので、入力には使われない。その間に C-j を押すと、launcher のロックのためにアドオンは待ち、取り込みが終わってから普段の Emacs を起動する
+
+*** 分かっている制約
+- ewm では、バージョン情報（ =/@version= やメニュー）の表示が下のほうに出る。原因は調べていない。読むのには困らないので、このままにする（2027-01-01 に決めた）
+
+** NEXT 段階 4: 仕上げ
+- [ ] 時間のかかる要求。キーごとの答えは最大 3 秒待ち、その間は全アプリの入力が止まる（普段は 1 ms 未満）。時間のかかる Lisp の候補などで
+  問題になるなら、答えを後から受け取る形にする
+- [X] CI の =arch= ジョブ: Arch Linux のコンテナで、ERT・CLI・取り込み・fcitx5 のテストと、packaging/aur のビルドとインストールを流す。
+  Ubuntu には Emacs 31 がない。手元の podman では通った（約 2 分）。GitHub では、push してから確かめる
+  - 固定しない最新のパッケージを使うので、Emacs・fcitx5・Rust の更新で、こちらを変えていなくても失敗することがある
+- [X] 利用者向けの説明: [[file:ddskk-bridge-linux.org][ddskk-bridge-linux.org]] 。README とマニュアルから案内する
+  - 追加の辞書は、初めてのときにできる init.el に =/usr/share/skk= のものをコメントで並べ、選べるようにした（Windows のインストーラーの代わり）
+- [ ] 利用者向けの PKGBUILD: packaging/aur（ =fcitx5-ddskk-bridge-git= 。GitHub の develop から作る）。取得先を手元の複製に替えれば、何も入っていない Arch のコンテナでもビルドとインストールが通る。
+  develop に取り込んで push した後に、GitHub から作れるかを確かめる。AUR に出すなら .SRCINFO も要る（ =makepkg --printsrcinfo= ）
+
+* 測った値
+2027-01-01、開発用の PC（Arch Linux、fcitx5 5.1.25、Emacs 31.1）、テスト用フロントエンド、テスト用の小さな辞書。参考値。
+| 項目 | 値 |
+|------+----|
+| Emacs を起動する C-j が返るまで | 1 ms 未満 |
+| C-j から日本語入力になるまで | 約 1.6 秒（DDSKK はバイトコンパイルしていない。pdmp もなし） |
+| キー 1 つ（ =Kanji SPC RET= を 100 回） | 中央値約 0.07 ms、p99 約 0.2 ms、最大約 10 ms |
+
+Emacs の起動は、その HOME で最初の 1 回だけ遅い。Lisp のネイティブコンパイルのできる Emacs が、組み込み関数の advice に要る trampoline を作って
+=~/.emacs.d/eln-cache= に置くため。テストは毎回新しい HOME なので、いつもこの遅い方になる。
+
+* 手動テストのしかた（Plasma）
+普段のユーザーと別のテスト用ユーザーで、別の tty から起動する。同じユーザーだと systemd --user と D-Bus を普段のセッションと共有し、
+環境変数（WAYLAND_DISPLAY など）と graphical-session.target がぶつかる。普段の個人辞書と fcitx5 の設定にも触れずに済む。
+#+begin_src sh
+cd packaging/arch && makepkg -si     # 普段のユーザーで
+sudo useradd -m imtest && sudo passwd imtest
+# Ctrl+Alt+F3 で tty3 に移り、imtest でログインして
+XMODIFIERS=@im=fcitx startplasma-wayland
+#+end_src
+- システム設定 → キーボード → 仮想キーボードで Fcitx 5 を選ぶ（KWin が fcitx5 を起動する）。
+  *選んだら一度ログアウトする* 。ログインのときに自動で起動した fcitx5 が残っていて、KWin の起動する方が「ほかの fcitx がある」と終わってしまい、
+  Wayland のアプリのキーが届かない（2027-01-01 に起きた）。つながっていれば、fcitx5 の親プロセスが kwin_wayland になる。
+- fcitx5-configtool で「DDSKK Bridge」を足す。
+- アドオンを入れ直したら、fcitx5 を起動し直す（ログアウトするのが確実）。
+
+* 開発
+要るもの: fcitx5（Arch ではヘッダーも入る）、CMake 3.21 以上、C++20 のコンパイラ、rustup、Emacs 31。
+#+begin_src sh
+cmake -S crates/fcitx5/addon -B target/fcitx5 && cmake --build target/fcitx5   # cargo も呼ぶ
+tests/run-fcitx5-test.sh DDSKK_CHECKOUT_DIR   # ビルドと結合テスト。動いている fcitx5・普段の辞書には触れない
+#+end_src
+| 環境変数 | 意味 |
+|----------+------|
+| DDSKK_BRIDGE_SERVER | launcher のパス（既定: インストール先の lib/ddskk-bridge/ddskk-bridge-server） |
+| DDSKK_BRIDGE_LISP | lisp/ の場所（既定: launcher の隣） |
+| DDSKK_BRIDGE_EMACS | Emacs（既定: PATH の emacs） |
+ログは =$XDG_RUNTIME_DIR/ddskk-bridge/emacs.log= 。
+
+* 手動テストのしかた（ewm）
+作者の環境では =startw-test --fcitx5= を空いている tty で実行する（スクリプトは dotfiles にある）。普段のセッションを続けたまま、同じユーザーで 2 つ目を動かす。
+- ewm は WAYLAND_DISPLAY などを systemd --user と D-Bus に書き込む。どちらもユーザーに 1 つなので、D-Bus は別のものを使い、 =systemctl --user import-environment= は止める。
+- 入力方式は =ewm-im-provider= を =external= にする（前の名前は =ewm-text-input-provider= ）。
+- ewm のキー割り当て（ =ewm-mode-map= の C-j など）は fcitx5 より先に効くので、外しておく。
+- Emacs のフレームは =pgtk-use-im-context-on-new-connection= を nil にして、fcitx5 に渡さない。
+- fcitx5 の設定は =FCITX_CONFIG_HOME= で分ける。 =waylandim= アドオンを無効にしていると、つながらない。

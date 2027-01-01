@@ -12,15 +12,15 @@ name = "ddskk-bridge-server"
 path = "src/main.rs"
 
 [dependencies]
-regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl"] }
-serde.workspace = true
-serde_json.workspace = true
-ddskk-bridge-ipc-client.workspace = true
+ddskk-bridge-ipc-client = { workspace = true, features = ["settings"] }
 ddskk-bridge-protocol.workspace = true
 getrandom.workspace = true
 
 [build-dependencies]
 winresource = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.101"

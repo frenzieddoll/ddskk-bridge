@@ -1,0 +1,50 @@
+# The fcitx5 addon, from this working tree (not for the AUR):
+#   cd packaging/arch && makepkg -si
+pkgname=fcitx5-ddskk-bridge
+pkgver=0.3.1.r246.g1a96902
+pkgrel=1
+pkgdesc='DDSKK in a resident GNU Emacs as an input method for fcitx5 (development version)'
+arch=(x86_64)
+url='https://github.com/frenzieddoll/ddskk-bridge'
+license=(GPL-3.0-or-later)
+depends=(fcitx5 emacs skk-jisyo hicolor-icon-theme)
+optdepends=('xdg-utils: open the settings and the log from the menu'
+            'zenity: choose a dictionary to merge from the menu'
+            'kdialog: the same, used first if it is there')
+makedepends=(cargo cmake git)
+options=(!lto !debug)
+# The commit the tests and the Windows package use ($DdskkCommit in
+# installer/build-package.ps1).
+_ddskk=e8bf68b27021c29781dbfa6a8ef7b770565bdb5b
+source=("ddskk::git+https://github.com/skk-dev/ddskk.git#commit=$_ddskk")
+sha256sums=(SKIP) # pinned by the commit
+_root=$(realpath "${startdir:-.}/../..")
+
+pkgver() {
+  cd "$_root"
+  printf '%s.r%s.g%s' \
+    "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)" \
+    "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cmake -S "$_root/crates/fcitx5/addon" -B build \
+    -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=None -DBUILD_TESTING=OFF
+  cmake --build build
+
+  # Only the Lisp, compiled: DDSKK starts much faster.
+  rm -rf ddskk-lisp && mkdir ddskk-lisp
+  cp ddskk/*.el ddskk-lisp/
+  emacs -Q --batch -l "$_root/installer/compile-ddskk.el" "$srcdir/ddskk-lisp" \
+    2>&1 | grep '^Not compiled'
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  local dir=$pkgdir/usr/lib/ddskk-bridge
+  install -d "$dir/ddskk" "$dir/dict"
+  # -p: Emacs must not find the .el newer than the .elc.
+  cp -p ddskk-lisp/* "$dir/ddskk/"
+  ln -s /usr/share/skk/SKK-JISYO.L "$dir/dict/SKK-JISYO.L"
+  install -Dm644 ddskk/LICENSE "$pkgdir/usr/share/licenses/$pkgname/DDSKK-LICENSE"
+}

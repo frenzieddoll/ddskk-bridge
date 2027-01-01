@@ -9,11 +9,15 @@
 //! in an AppContainer cannot read: they may not have Emacs read files
 //! into the dictionary.
 //!
-//! On Windows the launcher's pipe is asked first to start Emacs if it is
-//! not running yet.
+//! If Emacs is not running yet, on Windows the launcher is asked through
+//! its pipe to start it. On Linux one is started here just for the merge.
+//! The discovery file does not tell of it, so nobody is typing in it when
+//! it ends; whoever wants an Emacs meanwhile waits for the launcher's lock.
 
 use std::path::Path;
 use std::time::Duration;
+#[cfg(target_os = "linux")]
+use std::time::Instant;
 
 use ddskk_bridge_ipc_client::Client;
 use ddskk_bridge_ipc_client::discovery::ServerInfo;
@@ -23,6 +27,9 @@ use crate::{Config, STARTUP_TIMEOUT};
 
 /// How long Emacs may take to merge (a whole SKK-JISYO.L takes seconds).
 const MERGE_TIMEOUT: Duration = Duration::from_secs(300);
+/// How long an Emacs started for the merge may take to end.
+#[cfg(target_os = "linux")]
+const END_LIMIT: Duration = Duration::from_secs(10);
 
 /// Merge `file` into the personal dictionary.
 pub fn merge_jisyo(config: &Config, file: &Path) -> Result<MergeResult, String> {
@@ -35,11 +42,23 @@ pub fn merge_jisyo(config: &Config, file: &Path) -> Result<MergeResult, String> 
         .ok_or_else(|| format!("{} is not valid Unicode", path.display()))?
         .to_owned();
 
-    #[cfg(windows)]
-    ensure_emacs()?;
+    #[cfg(target_os = "linux")]
+    {
+        let emacs = Borrowed::get(config)?;
+        merge_with(emacs.info(), path)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        #[cfg(windows)]
+        ensure_emacs()?;
+        let info = ServerInfo::read(&config.discovery)
+            .ok_or("ddskk-bridge is not running (no Emacs server)")?;
+        merge_with(&info, path)
+    }
+}
 
-    let info = ServerInfo::read(&config.discovery)
-        .ok_or("ddskk-bridge is not running (no Emacs server)")?;
+/// Have the Emacs of `info` merge the file at `path`.
+fn merge_with(info: &ServerInfo, path: String) -> Result<MergeResult, String> {
     let mut client = Client::connect(info.addr(), &info.token, STARTUP_TIMEOUT)
         .map_err(|e| format!("cannot connect to Emacs: {e}"))?;
     client
@@ -54,6 +73,72 @@ pub fn merge_jisyo(config: &Config, file: &Path) -> Result<MergeResult, String> 
     response
         .merge
         .ok_or_else(|| "Emacs did not say what it merged".into())
+}
+
+/// An Emacs for the merge.
+#[cfg(target_os = "linux")]
+enum Borrowed {
+    /// The one that was there.
+    Theirs(ServerInfo),
+    /// Ours, with the launcher's lock: until it has ended, no other may
+    /// start, since each writes the personal dictionary from its memory.
+    Ours(crate::Running, #[allow(dead_code)] std::fs::File),
+}
+
+#[cfg(target_os = "linux")]
+impl Borrowed {
+    fn get(config: &Config) -> Result<Borrowed, String> {
+        let asked = Instant::now();
+        loop {
+            // The lock first: with it, no Emacs can appear after the look.
+            let lock = crate::lock(config)?;
+            if let Some(info) = ServerInfo::read_live(&config.discovery) {
+                return Ok(Borrowed::Theirs(info));
+            }
+            if let Some(lock) = lock {
+                let running = crate::launch_emacs(config, "--merge-jisyo")?;
+                return Ok(Borrowed::Ours(running, lock));
+            }
+            // Another launcher is starting one, or waits for its end.
+            if asked.elapsed() >= STARTUP_TIMEOUT {
+                return Err("another ddskk-bridge-server is still starting Emacs".into());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn info(&self) -> &ServerInfo {
+        match self {
+            Borrowed::Theirs(info) => info,
+            Borrowed::Ours(running, _) => &running.info,
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Borrowed {
+    /// End an Emacs of ours.
+    fn drop(&mut self) {
+        let Borrowed::Ours(running, _) = self else {
+            return;
+        };
+        let info = &running.info;
+        let asked = Client::connect(info.addr(), &info.token, END_LIMIT).and_then(|mut client| {
+            client.set_deadline(END_LIMIT)?;
+            client.call(RequestBody::Shutdown {
+                token: info.token.clone(),
+            })
+        });
+        let since = Instant::now();
+        while asked.is_ok() && since.elapsed() < END_LIMIT {
+            if !matches!(running.child.try_wait(), Ok(None)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = running.child.kill();
+        let _ = running.child.wait();
+    }
 }
 
 /// Have the launcher start Emacs if it is not running.

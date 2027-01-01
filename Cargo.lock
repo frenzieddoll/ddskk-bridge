@@ -28,6 +28,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ddskk-bridge-fcitx5"
+version = "0.3.1"
+dependencies = [
+ "ddskk-bridge-frontend",
+ "ddskk-bridge-ipc-client",
+ "ddskk-bridge-protocol",
+ "ddskk-bridge-routing",
+]
+
+[[package]]
 name = "ddskk-bridge-frontend"
 version = "0.3.1"
 dependencies = [
@@ -41,6 +51,7 @@ name = "ddskk-bridge-ipc-client"
 version = "0.3.1"
 dependencies = [
  "ddskk-bridge-protocol",
+ "regex",
  "serde",
  "serde_json",
  "windows",
@@ -53,8 +64,6 @@ dependencies = [
  "ddskk-bridge-ipc-client",
  "ddskk-bridge-protocol",
  "getrandom",
- "regex",
- "serde",
  "serde_json",
  "windows",
  "winresource",

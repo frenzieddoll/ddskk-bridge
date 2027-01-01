@@ -5,6 +5,9 @@ DDSKK Bridge にだけある変数・関数・face・keymap・コマンドの説
 [[file:README.org][README]] を、DDSKK の変数（ =skk-= で始まるもの）は [[https://ddskk.readthedocs.io/ja/latest/][DDSKK のマニュアル]] を参照。
 DDSKK の機能のうち IME で使えるもの・使えないものは [[file:ddskk-features.org][ddskk-features.org]] にある。
 
+ファイルの場所やメニューは Windows 版で書いてある。Linux（fcitx5）での違いは
+[[file:ddskk-bridge-linux.org][ddskk-bridge-linux.org]] の「マニュアルと違うところ」を参照。
+
 * 一覧
 init.el で使うもの。くわしくは、下の同じ名前の見出しか、「受け取るキー」「そのほかの変数」にある。
 | 名前 | 種類 | 既定値 | 何をするか |

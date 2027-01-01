@@ -94,8 +94,11 @@ before it."
     (cond
      ((not file)
       (ddskk-bridge--config-error
-       "辞書 %s が見つかりません。この辞書は使わずに動いています。\nインストーラーで選ぶか、~/.ddskk-bridge/jisyo に置いてください。"
-       name))
+       "辞書 %s が見つかりません。この辞書は使わずに動いています。\n%s、~/.ddskk-bridge/jisyo に置いてください。"
+       name
+       (if (eq system-type 'windows-nt)
+           "インストーラーで選ぶか"
+         "/usr/share/skk/SKK-JISYO.geo のようにフォルダーも付けて書くか")))
      ((not coding)
       (ddskk-bridge--config-error
        "%s は SKK の辞書ではないようです（「;; okuri-ari entries.」と「;; okuri-nasi entries.」の行がありません）。この辞書は使わずに動いています。"

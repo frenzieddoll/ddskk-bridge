@@ -8,7 +8,7 @@
 //! without trying to connect, which on Windows takes seconds to fail.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
@@ -44,8 +44,15 @@ impl ServerInfo {
         }
         let tmp = path.with_extension("json.tmp");
         let json = serde_json::to_vec(self).map_err(io::Error::other)?;
-        fs::write(&tmp, json)?;
+        write_private(&tmp, &json)?;
         fs::rename(&tmp, path)
+    }
+
+    /// Read the file at `path` if the Emacs it describes still runs: a
+    /// launcher that was killed leaves the file behind.
+    #[cfg(target_os = "linux")]
+    pub fn read_live(path: &Path) -> Option<ServerInfo> {
+        ServerInfo::read(path).filter(|info| Path::new("/proc").join(info.pid.to_string()).exists())
     }
 
     /// Delete the file at `path` if it still describes this server.
@@ -55,6 +62,24 @@ impl ServerInfo {
         }
         Ok(())
     }
+}
+
+/// Write a file only the user can read: it holds the token. (On Windows
+/// %LOCALAPPDATA% is already private.)
+fn write_private(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let mut options = fs::File::options();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // The mode only applies to a new file.
+        match fs::remove_file(path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(contents)
 }
 
 /// Directory for the discovery file and the Emacs log.
@@ -206,6 +231,28 @@ mod tests {
         let path = dir.join("server.json");
         fs::write(&path, b"{not json").unwrap();
         assert_eq!(ServerInfo::read(&path), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn private_and_only_while_emacs_runs() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ddskk-live-{}", std::process::id()));
+        let path = dir.join("server.json");
+        let mut info = ServerInfo {
+            port: 1,
+            token: "t".into(),
+            pid: std::process::id(),
+        };
+        info.write(&path).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(ServerInfo::read_live(&path).as_ref(), Some(&info));
+        // Above the largest pid Linux gives out.
+        info.pid = u32::MAX;
+        info.write(&path).unwrap();
+        assert_eq!(ServerInfo::read_live(&path), None);
         fs::remove_dir_all(&dir).unwrap();
     }
 }
