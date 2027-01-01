@@ -252,6 +252,11 @@ private:
     void focusMoves() {
         fresh();
         type("C-j Kanji");
+        check("an application losing the focus has nothing to commit",
+              preedit() == "▽かんじ" && ic_->inputPanel()
+                                            .clientPreedit()
+                                            .toStringForCommit()
+                                            .empty());
         auto *first = ic_;
         const auto firstId = uuid_;
         enter();

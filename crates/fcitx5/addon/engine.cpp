@@ -149,8 +149,12 @@ void DdskkEngine::render() {
     Text above;
     if (view.preedit) {
         if (inline_preedit) {
-            panel.setClientPreedit(line(view.preedit, view.preedit_cursor,
-                                        TextFormatFlag::Underline));
+            // DontCommit: an application that loses the focus would commit
+            // the text by itself, ▽ and all.
+            panel.setClientPreedit(
+                line(view.preedit, view.preedit_cursor,
+                     TextFormatFlags({TextFormatFlag::Underline,
+                                      TextFormatFlag::DontCommit})));
         } else if (view.prompt) {
             above.append(std::string(view.preedit) + "  ");
         } else {
