@@ -25,6 +25,7 @@
 #include <fcitx-utils/log.h>
 #include <fcitx-utils/testing.h>
 #include <fcitx-utils/utf8.h>
+#include <fcitx/action.h>
 #include <fcitx/addonmanager.h>
 #include <fcitx/candidatelist.h>
 #include <fcitx/inputcontextmanager.h>
@@ -32,6 +33,8 @@
 #include <fcitx/inputmethodmanager.h>
 #include <fcitx/inputpanel.h>
 #include <fcitx/instance.h>
+#include <fcitx/userinterfacemanager.h>
+#include <clipboard_public.h>
 #include <testfrontend_public.h>
 
 using namespace fcitx;
@@ -153,6 +156,46 @@ private:
             check("typing goes on meanwhile", text_ == "x");
             return true;
         }
+        if (restarting_) {
+            if (below().find("再起動しました") == std::string::npos) {
+                if (Clock::now() - *started_ < START_LIMIT) {
+                    return true;
+                }
+                check("Emacs restarts: " + below(), false);
+                return false;
+            }
+            restarting_ = false;
+            if (hung_) {
+                check("the menu restarts an Emacs that hangs, in " +
+                          std::to_string(ms(Clock::now() - *started_)) + " ms",
+                      emacs() != old_);
+                leave();
+                crash();
+                return true;
+            }
+            check("/@restart starts another Emacs in " +
+                      std::to_string(ms(Clock::now() - *started_)) + " ms",
+                  emacs() != old_);
+            type("C-j ka");
+            check("which works", text_ == "か" && mode() == "あ");
+            instance_.userInterfaceManager()
+                .lookupAction("ddskk-bridge-version")
+                ->activate(ic_);
+            versions_ = true;
+            started_ = Clock::now();
+            return true;
+        }
+        if (versions_) {
+            if (below().find("Daredevil SKK") == std::string::npos &&
+                Clock::now() - *started_ < std::chrono::seconds(10)) {
+                return true;
+            }
+            versions_ = false;
+            check("the menu shows the versions",
+                  below().find("Daredevil SKK") != std::string::npos);
+            hang();
+            return true;
+        }
         if (mode() != "あ") {
             if (Clock::now() - *started_ < START_LIMIT) {
                 return true;
@@ -177,19 +220,76 @@ private:
         mouse();
         focusMoves();
         latency();
-        crash();
+        paste();
+        restart();
         return true;
+    }
+
+    /// The process of Emacs.
+    static pid_t emacs() {
+        std::ifstream file(std::string(std::getenv("XDG_RUNTIME_DIR")) +
+                           "/ddskk-bridge/server.json");
+        std::string json(std::istreambuf_iterator<char>(file), {});
+        return std::stoi(json.substr(json.find("\"pid\":") + 6));
+    }
+
+    void paste() {
+        fresh();
+        auto *clipboard = instance_.addonManager().addon("clipboard", true);
+        check("there is a clipboard", clipboard != nullptr);
+        if (clipboard) {
+            clipboard->call<IClipboard::setClipboard>("", "怪綺談\nほか");
+        }
+        type("C-j Nurupo SPC SPC C-v");
+        check("the clipboard's first line goes into a registration",
+              ic_->inputPanel().preedit().toString() == "怪綺談");
+        type("RET");
+        check("and is registered", text_ == "怪綺談");
+        leave();
+    }
+
+    /// `run` sees Emacs come back.
+    void restart() {
+        fresh();
+        type("C-j /@restart SPC RET");
+        check("/@restart asks first",
+              ic_->inputPanel().auxUp().toString().find("再起動しますか") !=
+                  std::string::npos);
+        old_ = emacs();
+        started_ = Clock::now();
+        type("yes RET");
+        const double blocked = ms(Clock::now() - *started_);
+        check("a restart does not block (" + std::to_string(blocked) + " ms)",
+              blocked < 500);
+        check("and it says so",
+              below().find("再起動しています") != std::string::npos);
+        press(Key(FcitxKey_x));
+        check("typing goes on meanwhile", text_ == "x");
+        text_.clear();
+        restarting_ = true;
+    }
+
+    /// `run` sees Emacs come back.
+    void hang() {
+        old_ = emacs();
+        kill(old_, SIGSTOP);
+        started_ = Clock::now();
+        instance_.userInterfaceManager()
+            .lookupAction("ddskk-bridge-restart")
+            ->activate(ic_);
+        const double blocked = ms(Clock::now() - *started_);
+        check("that blocks for a moment at most (" + std::to_string(blocked) +
+                  " ms)",
+              blocked < 3500);
+        restarting_ = true;
+        hung_ = true;
     }
 
     /// Emacs dies in the middle of a word; `run` sees it start again.
     void crash() {
         fresh();
         type("C-j Kanji");
-        std::ifstream file(std::string(std::getenv("XDG_RUNTIME_DIR")) +
-                           "/ddskk-bridge/server.json");
-        std::string json(std::istreambuf_iterator<char>(file), {});
-        const pid_t pid = std::stoi(json.substr(json.find("\"pid\":") + 6));
-        kill(pid, SIGKILL);
+        kill(emacs(), SIGKILL);
         press(Key(FcitxKey_a));
         check("Emacs dying ends the composition",
               preedit().empty() && text_.empty());
@@ -413,6 +513,10 @@ private:
     std::unique_ptr<EventSourceTime> step_;
     std::optional<Clock::time_point> started_;
     bool crashed_ = false;
+    bool restarting_ = false;
+    bool versions_ = false;
+    bool hung_ = false;
+    pid_t old_ = 0;
     ICUUID uuid_{};
     InputContext *ic_ = nullptr;
     std::string text_;
@@ -429,10 +533,11 @@ int main(int argc, char *argv[]) {
         return 2;
     }
     setupTestingEnvironmentPath(BINARY_DIR, {BINARY_DIR, FCITX_ADDON_DIR},
-                                {BINARY_DIR, FCITX_DATA_DIR "/testing"});
+                                {BINARY_DIR, FCITX_DATA_DIR "/testing",
+                                 FCITX_DATA_DIR});
     char name[] = "ddskk-fcitx5-type";
     char disable[] = "--disable=all";
-    char enable[] = "--enable=testfrontend,ddskkbridge";
+    char enable[] = "--enable=testfrontend,clipboard,ddskkbridge";
     char *args[] = {name, disable, enable};
     Log::setLogRule("default=3");
     int failures = 0;

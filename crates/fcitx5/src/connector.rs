@@ -15,10 +15,10 @@ use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use ddskk_bridge_frontend::Connector;
+use ddskk_bridge_frontend::{Connector, Link, LinkError};
 use ddskk_bridge_ipc_client::Client;
 use ddskk_bridge_ipc_client::discovery::ServerInfo;
-use ddskk_bridge_protocol::{AppSettings, RequestBody};
+use ddskk_bridge_protocol::{AppSettings, RequestBody, Response, paste_request};
 
 /// Deadline for each request.
 const CALL_DEADLINE: Duration = Duration::from_secs(3);
@@ -32,6 +32,8 @@ const LAUNCHER_RETRY: Duration = Duration::from_millis(500);
 /// After a server that did not answer, leave it alone for this long
 /// instead of having every application wait again.
 const RETRY_AFTER: Duration = Duration::from_secs(30);
+/// How long an Emacs asked to end may take, saving the dictionary.
+const END_LIMIT: Duration = Duration::from_secs(10);
 
 /// How a start of Emacs is going.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +56,34 @@ pub struct Starter {
     no_launcher: bool,
     /// When to run the launcher again; see `poll`.
     again: Option<Instant>,
+    /// The process of the Emacs that is to end before a new one starts.
+    replacing: Option<u32>,
+}
+
+/// Send `signal` to `pid`.
+fn signal(pid: u32, signal: i32) {
+    unsafe extern "C" {
+        fn kill(pid: i32, signal: i32) -> i32;
+    }
+    if let Ok(pid @ 1..) = i32::try_from(pid) {
+        // SAFETY: no memory is involved.
+        unsafe { kill(pid, signal) };
+    }
+}
+
+const SIGKILL: i32 = 9;
+const SIGTERM: i32 = 15;
+
+/// Ask the Emacs of `info` to save the dictionary and end.
+fn shut_down(info: &ServerInfo) -> bool {
+    Client::connect(info.addr(), &info.token, CONNECT_DEADLINE)
+        .and_then(|mut client| {
+            client.set_deadline(CALL_DEADLINE)?;
+            client.call(RequestBody::Shutdown {
+                token: info.token.clone(),
+            })
+        })
+        .is_ok()
 }
 
 impl Starter {
@@ -65,11 +95,18 @@ impl Starter {
             since: None,
             no_launcher: false,
             again: None,
+            replacing: None,
         }
     }
 
-    fn server(&self) -> Option<ServerInfo> {
+    fn any_server(&self) -> Option<ServerInfo> {
         ServerInfo::read_live(self.discovery.as_deref()?)
+    }
+
+    /// The Emacs to talk to: not one that is about to end.
+    fn server(&self) -> Option<ServerInfo> {
+        self.any_server()
+            .filter(|info| Some(info.pid) != self.replacing)
     }
 
     pub fn starting(&self) -> bool {
@@ -84,6 +121,35 @@ impl Starter {
         self.reap();
         self.since = Some(Instant::now());
         self.run_launcher();
+    }
+
+    /// Have Emacs end and start a new one; `poll` tells how it goes, as
+    /// after `start`. Without an Emacs, only start one.
+    pub fn restart(&mut self) {
+        if self.starting() {
+            return;
+        }
+        let Some(info) = self.server() else {
+            self.start();
+            return;
+        };
+        if !shut_down(&info) {
+            // It hangs, perhaps the reason for the restart.
+            signal(info.pid, SIGTERM);
+        }
+        self.replacing = Some(info.pid);
+        self.since = Some(Instant::now());
+    }
+
+    /// Whether the Emacs to be replaced is still there. Its launcher must
+    /// end too: it holds the lock that keeps others from starting.
+    fn old_remains(&mut self, pid: u32, since: Instant) -> bool {
+        self.reap();
+        let emacs = self.any_server().is_some_and(|info| info.pid == pid);
+        if emacs && since.elapsed() >= END_LIMIT {
+            signal(pid, SIGKILL);
+        }
+        emacs || self.child.is_some()
     }
 
     fn run_launcher(&mut self) {
@@ -106,6 +172,19 @@ impl Starter {
         let Some(since) = self.since else {
             return Progress::Idle;
         };
+        if let Some(pid) = self.replacing {
+            if since.elapsed() >= STARTUP_LIMIT {
+                self.replacing = None;
+                self.since = None;
+                return Progress::Failed;
+            }
+            if !self.old_remains(pid, since) {
+                self.replacing = None;
+                self.since = Some(Instant::now());
+                self.run_launcher();
+            }
+            return Progress::Starting;
+        }
         if self.server().is_some() {
             self.since = None;
             return Progress::Ready;
@@ -142,13 +221,8 @@ impl Drop for Starter {
         let Some(child) = self.child.as_mut() else {
             return;
         };
-        if let Some(info) = server
-            && let Ok(mut client) = Client::connect(info.addr(), &info.token, CONNECT_DEADLINE)
-        {
+        if server.is_some_and(|info| shut_down(&info)) || self.replacing.is_some() {
             // The launcher sees Emacs end and follows.
-            let _ = client.call(RequestBody::Shutdown {
-                token: info.token.clone(),
-            });
         } else if self.since.is_some() {
             let _ = child.kill();
             let _ = child.wait();
@@ -156,39 +230,84 @@ impl Drop for Starter {
     }
 }
 
+/// What Emacs asks of this side in its replies.
+#[derive(Default)]
+pub struct Requests {
+    /// Reads the clipboard.
+    pub clipboard: Option<Box<dyn Fn() -> String>>,
+    /// An item of the menu to do, from a command typed as a word.
+    pub menu: Option<String>,
+}
+
+/// A connection that answers what Emacs asks for in a reply.
+pub struct ServerLink {
+    client: Client,
+    requests: Rc<RefCell<Requests>>,
+}
+
+impl Link for ServerLink {
+    fn call(&mut self, body: RequestBody) -> Result<Response, LinkError> {
+        let mut reply = Link::call(&mut self.client, body)?;
+        if reply.paste {
+            let text = match &self.requests.borrow().clipboard {
+                Some(read) => read(),
+                None => String::new(),
+            };
+            if let Some(paste) = paste_request(&reply, &text) {
+                reply = Link::call(&mut self.client, paste.body)?;
+            }
+        }
+        if let Some(command) = reply.menu.take() {
+            self.requests.borrow_mut().menu = Some(command);
+        }
+        Ok(reply)
+    }
+}
+
 pub struct ServerConnector {
     starter: Rc<RefCell<Starter>>,
-    unanswered: Option<Instant>,
+    requests: Rc<RefCell<Requests>>,
+    /// When which process did not answer.
+    unanswered: Option<(Instant, u32)>,
 }
 
 impl ServerConnector {
-    pub fn new(starter: Rc<RefCell<Starter>>) -> Self {
+    pub fn new(starter: Rc<RefCell<Starter>>, requests: Rc<RefCell<Requests>>) -> Self {
         ServerConnector {
             starter,
+            requests,
             unanswered: None,
         }
     }
 }
 
 impl Connector for ServerConnector {
-    type Link = Client;
+    type Link = ServerLink;
 
     /// Never waits for Emacs to start: with `start` and no server, this
     /// has one started and returns `None`.
-    fn connect(&mut self, start: bool) -> Option<Client> {
-        if self.unanswered.is_some_and(|t| t.elapsed() < RETRY_AFTER) {
-            return None;
-        }
-        self.unanswered = None;
+    fn connect(&mut self, start: bool) -> Option<ServerLink> {
         let server = self.starter.borrow().server();
         if let Some(info) = server {
+            if self
+                .unanswered
+                .is_some_and(|(t, pid)| pid == info.pid && t.elapsed() < RETRY_AFTER)
+            {
+                return None;
+            }
+            self.unanswered = None;
             let asked = Instant::now();
             let client = Client::connect(info.addr(), &info.token, CONNECT_DEADLINE)
                 .and_then(|mut c| c.set_deadline(CALL_DEADLINE).map(|()| c));
             match client {
-                Ok(client) => return Some(client),
+                Ok(client) => {
+                    return Some(ServerLink {
+                        client,
+                        requests: Rc::clone(&self.requests),
+                    });
+                }
                 Err(_) if asked.elapsed() >= CONNECT_DEADLINE => {
-                    self.unanswered = Some(Instant::now());
+                    self.unanswered = Some((Instant::now(), info.pid));
                     return None;
                 }
                 // Refused at once: nobody is there.

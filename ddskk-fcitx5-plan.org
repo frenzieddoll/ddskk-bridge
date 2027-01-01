@@ -100,15 +100,19 @@ CLOSED: [2027-01-01]
 - [X] DDSKK と辞書: パッケージに固定コミットの DDSKK（バイトコンパイル済み）を入れ、辞書 L は skk-jisyo パッケージのものを指す。
   ELPA の ddskk は =ccc= と =cdb= が別のパッケージなので、ddskk のディレクトリだけを指しても動かない
 - [X] Plasma 6.8.4（Wayland）の Kate で、C-j の日本語入力と l の ASCII への切り替え（2027-01-01、作者の PC）
+- [X] フォーカスの移動: 変換中に別のウィンドウへ移ると、▽・▼ を除いた文字だけが残る（2027-01-01、作者の PC）
 - [ ] Plasma のほかのアプリ: GTK・Firefox・Chromium 系・端末・XWayland
-- [ ] 見ること: 確定とアプリに返すキーの順番（▼で ↑↓ など）、パネルの位置と見た目、フォーカスの移動、アプリからの reset、
+- [ ] 見ること: 確定とアプリに返すキーの順番（▼で ↑↓ など）、パネルの位置と見た目、アプリからの reset、
   キーの繰り返し、JIS 配列の変換・無変換
 - [ ] ewm で同じことを確かめる
 
-** TODO 段階 3: Windows 版にあって、まだないもの
-今は黙って何もしない。
-- [ ] 貼り付け（登録欄での Ctrl+V）。応答の =paste= 。fcitx5 の clipboard アドオンから取れる見込み
-- [ ] メニューと =/@restart= など（応答の =menu= ）。今、init.el を反映するには fcitx5 を再起動する
+** NEXT 段階 3: Windows 版にあって、まだないもの
+- [X] 貼り付け（登録欄での Ctrl+V）。応答の =paste= 。文字は fcitx5 の clipboard アドオンから取る。デスクトップでの確認はまだ
+- [X] メニュー（fcitx5 のトレイのメニュー）と =/@restart= など（応答の =menu= ）。デスクトップでの確認はまだ
+  - 再起動はアドオンがする。Emacs に =shutdown= を送り、終わるのをタイマーで見て、launcher をもう一度起動する。
+    応答しない Emacs には SIGTERM、10 秒たっても終わらなければ SIGKILL を送る
+  - ほかは =ddskk-bridge-server --command= に任せ、その出力をパネルに出す。ファイルは xdg-open で開き、取り込む辞書は kdialog か zenity で選ぶ
+  - =/@restart= などを使うには、init.el に =(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")= が要る（新しく作られる init.el には入る）
 - [ ] =ddskk-bridge-disabled-applications= 。今は名前が emacs で始まるアプリだけを外す（名前の分からないアプリもある）
 - [ ] 個人設定の誤りの通知。今は emacs.log に書くだけ
 - [ ] =ddskk-bridge-panel-font= と色。fcitx5 のテーマに任せるのがよいかもしれない

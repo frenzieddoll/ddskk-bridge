@@ -1,7 +1,7 @@
 //! The C interface, `addon/ddskk_bridge.h`. A panic must not unwind into
 //! fcitx5: [`guard`] turns one into "nothing happened".
 
-use std::ffi::{CStr, CString, OsStr, c_char};
+use std::ffi::{CStr, CString, OsStr, c_char, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
@@ -99,6 +99,37 @@ pub unsafe extern "C" fn ddskk_free(handle: *mut Handle) {
         // SAFETY: made by `Box::into_raw` in `ddskk_new`.
         guard((), || drop(unsafe { Box::from_raw(handle) }));
     }
+}
+
+/// # Safety
+/// See [`session`]. `read` can be called with `data` until the handle is
+/// freed; it returns a C string that stays until it is called again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ddskk_set_clipboard(
+    handle: *mut Handle,
+    read: extern "C" fn(*mut c_void) -> *const c_char,
+    data: *mut c_void,
+) {
+    guard((), || {
+        // SAFETY: as the caller promises.
+        unsafe { session(handle) }.session.set_clipboard(move || {
+            // SAFETY: as the caller promises.
+            unsafe { CStr::from_ptr(read(data)) }
+                .to_string_lossy()
+                .into_owned()
+        });
+    });
+}
+
+/// # Safety
+/// See [`session`]; `command` is a C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ddskk_menu(handle: *mut Handle, command: *const c_char) {
+    guard((), || {
+        // SAFETY: as the caller promises.
+        let (h, command) = unsafe { (session(handle), CStr::from_ptr(command)) };
+        h.session.menu(&command.to_string_lossy());
+    });
 }
 
 /// # Safety

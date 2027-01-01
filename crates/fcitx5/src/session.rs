@@ -5,8 +5,12 @@
 //! share one connection; moving between fields is a change of focus.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::rc::Rc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use ddskk_bridge_frontend::{DocOp, Frontend};
@@ -14,11 +18,13 @@ use ddskk_bridge_ipc_client::discovery;
 use ddskk_bridge_protocol::{InputMode, KeyEvent, KeyKind, ModeLabels};
 use ddskk_bridge_routing::KeyClass;
 
-use crate::connector::{Progress, ServerConnector, Starter};
+use crate::connector::{Progress, Requests, ServerConnector, Starter};
 use crate::view::View;
 
 /// How often to look whether Emacs has started.
 const START_POLL: Duration = Duration::from_millis(50);
+/// How often to look whether the launcher is done with a menu item.
+const JOB_POLL: Duration = Duration::from_millis(200);
 const DEFAULT_MESSAGE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// What became of a key or a timer.
@@ -39,6 +45,34 @@ pub struct Session {
     /// The key that had Emacs started, to be typed once it runs.
     pending: Option<KeyEvent>,
     focused: bool,
+    launcher: PathBuf,
+    requests: Rc<RefCell<Requests>>,
+    /// Emacs was restarted on request and is not back yet.
+    restarting: bool,
+    /// Menu items the launcher is doing; each sends what to tell.
+    jobs: Vec<Receiver<String>>,
+    /// Something to tell once an input field has the focus.
+    notice: Option<String>,
+}
+
+/// Have the launcher do `command` of the menu. It may take long (a file is
+/// chosen in a dialog), so the text it prints comes later.
+fn run_command(launcher: &Path, command: &str) -> Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    let mut process = Command::new(launcher);
+    process
+        .args(["--command", command])
+        .stdin(Stdio::null())
+        .process_group(0);
+    thread::spawn(move || {
+        let text = match process.output() {
+            Ok(out) if out.status.success() => out.stdout,
+            Ok(out) => out.stderr,
+            Err(e) => format!("ddskk-bridge-server: {e}").into(),
+        };
+        let _ = tx.send(String::from_utf8_lossy(&text).trim().to_owned());
+    });
+    rx
 }
 
 impl Session {
@@ -48,16 +82,52 @@ impl Session {
     }
 
     fn with_discovery(launcher: PathBuf, discovery: Option<PathBuf>) -> Self {
-        let starter = Rc::new(RefCell::new(Starter::new(launcher, discovery)));
+        let starter = Rc::new(RefCell::new(Starter::new(launcher.clone(), discovery)));
+        let requests = Rc::new(RefCell::new(Requests::default()));
+        let connector = ServerConnector::new(Rc::clone(&starter), Rc::clone(&requests));
         Session {
-            frontend: Frontend::new(ServerConnector::new(Rc::clone(&starter))),
+            frontend: Frontend::new(connector),
             starter,
             view: View::default(),
             labels: ModeLabels::default(),
             message_timeout: Some(DEFAULT_MESSAGE_TIMEOUT),
             pending: None,
             focused: false,
+            launcher,
+            requests,
+            restarting: false,
+            jobs: Vec::new(),
+            notice: None,
         }
+    }
+
+    /// `read` gives the text of the clipboard, when something is pasted.
+    pub fn set_clipboard(&mut self, read: impl Fn() -> String + 'static) {
+        self.requests.borrow_mut().clipboard = Some(Box::new(read));
+    }
+
+    /// Do `command`, an item of the menu (`ddskk-bridge-menu-commands` in
+    /// Lisp).
+    pub fn menu(&mut self, command: &str) {
+        if command == "restart" {
+            self.restart();
+        } else {
+            self.jobs.push(run_command(&self.launcher, command));
+        }
+    }
+
+    fn restart(&mut self) {
+        self.starter.borrow_mut().restart();
+        self.restarting = true;
+        // The connection is to the old Emacs.
+        let mut ops = self.frontend.set_enabled(false);
+        if self.focused {
+            ops.extend(self.frontend.set_enabled(true));
+            ops.extend(self.frontend.set_focus(true));
+        }
+        self.apply(ops);
+        self.view.clear();
+        self.tell("Emacs を再起動しています…");
     }
 
     /// An input field of `program` (empty if unknown) got the focus.
@@ -71,6 +141,9 @@ impl Session {
         let mut ops = self.frontend.set_enabled(true);
         ops.extend(self.frontend.set_focus(true));
         self.apply(ops);
+        if let Some(notice) = self.notice.take() {
+            self.say(&notice);
+        }
     }
 
     /// The field lost the focus: what was being composed is cancelled.
@@ -108,6 +181,11 @@ impl Session {
             self.pending = Some(key);
             self.say("Emacs を起動しています…");
         }
+        let asked = self.requests.borrow_mut().menu.take();
+        if let Some(command) = asked {
+            self.menu(&command);
+            outcome.changed = true;
+        }
         outcome
     }
 
@@ -133,12 +211,13 @@ impl Session {
             .deadline()
             .map(|t| t.saturating_duration_since(now));
         let start = self.starter.borrow().starting().then_some(START_POLL);
-        view.into_iter().chain(start).min()
+        let job = (!self.jobs.is_empty()).then_some(JOB_POLL);
+        view.into_iter().chain(start).chain(job).min()
     }
 
     /// Do what is due. Returns whether anything changed.
     pub fn tick(&mut self) -> bool {
-        self.check_start() | self.view.tick(Instant::now())
+        self.check_start() | self.check_jobs() | self.view.tick(Instant::now())
     }
 
     /// The character for the input mode.
@@ -151,6 +230,24 @@ impl Session {
             Some(InputMode::Latin) | None => (&self.labels.latin, "A"),
         };
         label.as_deref().unwrap_or(default)
+    }
+
+    /// Tell what the launcher says about the menu items it has done.
+    fn check_jobs(&mut self) -> bool {
+        let mut texts = Vec::new();
+        self.jobs.retain(|job| match job.try_recv() {
+            Ok(text) => {
+                texts.push(text);
+                false
+            }
+            Err(e) => e == TryRecvError::Empty,
+        });
+        texts.retain(|text| !text.is_empty());
+        if texts.is_empty() {
+            return false;
+        }
+        self.tell(&texts.join("\n"));
+        true
     }
 
     /// If Emacs has started, type the key that asked for it.
@@ -167,14 +264,18 @@ impl Session {
                     self.apply(ops);
                     self.release(key);
                 }
+                if std::mem::take(&mut self.restarting) {
+                    self.tell("Emacs を再起動しました");
+                }
                 true
             }
             Progress::Failed => {
-                if self.pending.take().is_some() && self.focused {
+                let restarting = std::mem::take(&mut self.restarting);
+                if self.pending.take().is_some() || restarting {
                     let log = discovery::state_dir()
                         .map(|d| d.join("emacs.log").display().to_string())
                         .unwrap_or_default();
-                    self.say(&format!("Emacs を起動できません（{log}）"));
+                    self.tell(&format!("Emacs を起動できません（{log}）"));
                 }
                 true
             }
@@ -185,6 +286,16 @@ impl Session {
         key.kind = KeyKind::Up;
         let ops = self.frontend.key(key).ops;
         self.apply(ops);
+    }
+
+    /// Say it now or, without the focus, when it is back.
+    fn tell(&mut self, message: &str) {
+        if self.focused {
+            self.notice = None;
+            self.say(message);
+        } else {
+            self.notice = Some(message.into());
+        }
     }
 
     fn say(&mut self, message: &str) {

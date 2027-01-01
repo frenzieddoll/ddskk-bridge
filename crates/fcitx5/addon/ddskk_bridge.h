@@ -52,6 +52,14 @@ DdskkSession *ddskk_new(const char *launcher);
 /* Also ends the Emacs that the session started. */
 void ddskk_free(DdskkSession *session);
 
+/* `read` is called with `data` when something is pasted. It returns the
+ * clipboard's text, valid until it is called again; never NULL. */
+void ddskk_set_clipboard(DdskkSession *session,
+                         const char *(*read)(void *data), void *data);
+/* Do an item of the menu ("restart", "open-settings", ...); show the view
+ * afterwards. */
+void ddskk_menu(DdskkSession *session, const char *command);
+
 /* `program`: the application's name, or "". */
 void ddskk_focus_in(DdskkSession *session, const char *program);
 void ddskk_focus_out(DdskkSession *session);

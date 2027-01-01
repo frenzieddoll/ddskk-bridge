@@ -12,8 +12,12 @@
 #include <fcitx/candidatelist.h>
 #include <fcitx/event.h>
 #include <fcitx/inputpanel.h>
+#include <fcitx/statusarea.h>
 #include <fcitx/text.h>
 #include <fcitx/userinterface.h>
+#include <fcitx/userinterfacemanager.h>
+
+#include <clipboard_public.h>
 
 using namespace fcitx;
 
@@ -77,11 +81,58 @@ DdskkEngine::DdskkEngine(Instance *instance)
     if (!session_) {
         throw std::runtime_error("ddskk-bridge: cannot make a session");
     }
+    ddskk_set_clipboard(session_.get(), &DdskkEngine::readClipboard, this);
+    makeMenu();
+}
+
+/// The same items as on Windows (crates/windows-tsf/src/tip/langbar.rs).
+void DdskkEngine::makeMenu() {
+    static constexpr std::pair<const char *, const char *> ITEMS[] = {
+        {"restart", "Emacs を再起動（設定を読み直す）"},
+        {"open-settings", "設定ファイルを開く（init.el）"},
+        {"open-folder", "設定フォルダを開く"},
+        {"merge", "個人辞書を取り込む…"},
+        {"open-log", "ログを開く"},
+        {"version", "バージョン情報"},
+    };
+    auto &ui = instance_->userInterfaceManager();
+    for (const auto &[command, label] : ITEMS) {
+        auto item = std::make_unique<SimpleAction>();
+        item->setShortText(label);
+        item->connect<SimpleAction::Activated>(
+            [this, command](InputContext * /*ic*/) {
+                ddskk_menu(session_.get(), command);
+                render();
+            });
+        ui.registerAction(std::string("ddskk-bridge-") + command, item.get());
+        menu_.addAction(item.get());
+        items_.push_back(std::move(item));
+    }
+    action_.setShortText("DDSKK Bridge");
+    action_.setIcon("ddskk-bridge");
+    action_.setMenu(&menu_);
+    ui.registerAction("ddskk-bridge", &action_);
+}
+
+const char *DdskkEngine::readClipboard(void *engine) {
+    auto *self = static_cast<DdskkEngine *>(engine);
+    self->clipboard_.clear();
+    auto *ic = self->ic_.get();
+    try {
+        if (auto *clipboard = self->clipboard(); clipboard && ic) {
+            self->clipboard_ = clipboard->call<IClipboard::clipboard>(ic);
+        }
+    } catch (...) {
+        // Not into Rust.
+    }
+    return self->clipboard_.c_str();
 }
 
 void DdskkEngine::activate(const InputMethodEntry & /*entry*/,
                            InputContextEvent &event) {
-    focus(event.inputContext());
+    auto *ic = event.inputContext();
+    ic->statusArea().addAction(StatusGroup::InputMethod, &action_);
+    focus(ic);
 }
 
 void DdskkEngine::deactivate(const InputMethodEntry & /*entry*/,

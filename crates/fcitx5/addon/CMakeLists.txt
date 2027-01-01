@@ -10,6 +10,7 @@ project(ddskk-bridge-fcitx5 VERSION ${version} LANGUAGES C CXX)
 set(FCITX_MINIMUM 5.1.2) # commitStringWithCursor
 find_package(Fcitx5Core ${FCITX_MINIMUM} REQUIRED)
 find_package(Fcitx5Utils REQUIRED)
+find_package(Fcitx5Module REQUIRED COMPONENTS Clipboard)
 find_program(CARGO cargo REQUIRED)
 # fcitx5 only looks for addons under its own prefix. Set another one when
 # configuring, not with `cmake --install --prefix`: the addon has the
@@ -43,7 +44,8 @@ add_dependencies(ddskkbridge rust)
 set_target_properties(ddskkbridge PROPERTIES PREFIX "lib")
 target_compile_definitions(ddskkbridge PRIVATE
     DDSKK_BRIDGE_LAUNCHER="${DDSKK_BRIDGE_DIR}/ddskk-bridge-server")
-target_link_libraries(ddskkbridge PRIVATE Fcitx5::Core ${rust_library} dl m pthread)
+target_link_libraries(ddskkbridge PRIVATE Fcitx5::Core
+    Fcitx5::Module::Clipboard ${rust_library} dl m pthread)
 # Only the factory: nothing of Rust's in fcitx5's name space.
 target_link_options(ddskkbridge PRIVATE "LINKER:--exclude-libs,ALL")
 set_property(TARGET ddskkbridge APPEND PROPERTY LINK_DEPENDS ${rust_library})
@@ -59,6 +61,8 @@ install(FILES ddskkbridge.conf
 install(PROGRAMS ${rust_launcher} DESTINATION "${CMAKE_INSTALL_LIBDIR}/ddskk-bridge")
 install(DIRECTORY "${root}/lisp" DESTINATION "${CMAKE_INSTALL_LIBDIR}/ddskk-bridge"
         FILES_MATCHING PATTERN "*.el")
+install(FILES "${root}/dict/SKK-JISYO.bridge"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/ddskk-bridge/dict")
 install(FILES "${root}/examples/user-init.el"
         DESTINATION "${CMAKE_INSTALL_LIBDIR}/ddskk-bridge/doc" RENAME user-init-example.el)
 install(FILES "${root}/assets/icon-128.png"
@@ -69,7 +73,7 @@ if(BUILD_TESTING)
     find_package(Fcitx5Module REQUIRED COMPONENTS TestFrontend)
     add_executable(ddskk-fcitx5-type test/type.cpp)
     target_link_libraries(ddskk-fcitx5-type PRIVATE
-        Fcitx5::Core Fcitx5::Module::TestFrontend)
+        Fcitx5::Core Fcitx5::Module::Clipboard Fcitx5::Module::TestFrontend)
     target_compile_definitions(ddskk-fcitx5-type PRIVATE
         BINARY_DIR="${CMAKE_BINARY_DIR}"
         FCITX_ADDON_DIR="${FCITX_INSTALL_CMAKECONFIG_DIR}/../fcitx5"

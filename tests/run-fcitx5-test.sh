@@ -13,6 +13,8 @@ cmake --build "$build"
 . "$root/tests/test-home.sh"
 setup_test_home "$root" "$1"
 mkdir -m 700 "$home/run"
+# /@restart など。
+echo '(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")' >> "$home/.ddskk-bridge/user/init.el"
 status=0
 # 長くかかるのは何かがおかしいとき。
 env -u DISPLAY -u WAYLAND_DISPLAY HOME="$home" XDG_RUNTIME_DIR="$home/run" \

@@ -8,6 +8,9 @@ arch=(x86_64)
 url='https://github.com/frenzieddoll/ddskk-bridge'
 license=(GPL-3.0-or-later)
 depends=(fcitx5 emacs skk-jisyo hicolor-icon-theme)
+optdepends=('xdg-utils: open the settings and the log from the menu'
+            'zenity: choose a dictionary to merge from the menu'
+            'kdialog: the same, used first if it is there')
 makedepends=(cargo cmake git)
 options=(!lto !debug)
 # The commit the tests and the Windows package use ($DdskkCommit in

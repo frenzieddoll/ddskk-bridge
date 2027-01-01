@@ -4,14 +4,17 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <fcitx-utils/event.h>
 #include <fcitx-utils/trackableobject.h>
+#include <fcitx/action.h>
 #include <fcitx/addonfactory.h>
 #include <fcitx/addonmanager.h>
 #include <fcitx/inputcontext.h>
 #include <fcitx/inputmethodengine.h>
 #include <fcitx/instance.h>
+#include <fcitx/menu.h>
 
 #include "ddskk_bridge.h"
 
@@ -35,6 +38,10 @@ public:
     void select(fcitx::InputContext *ic, size_t index);
 
 private:
+    FCITX_ADDON_DEPENDENCY_LOADER(clipboard, instance_->addonManager());
+
+    void makeMenu();
+    static const char *readClipboard(void *engine);
     void focus(fcitx::InputContext *ic);
     void leave();
     /// Commit the texts and show the view in the focused input context.
@@ -47,11 +54,16 @@ private:
     };
 
     fcitx::Instance *instance_;
+    /// What readClipboard returned last.
+    std::string clipboard_;
     std::unique_ptr<DdskkSession, Free> session_;
     /// The input context that has the focus.
     fcitx::TrackableObjectReference<fcitx::InputContext> ic_;
     std::string mode_ = "A";
     std::unique_ptr<fcitx::EventSourceTime> timer_;
+    std::vector<std::unique_ptr<fcitx::SimpleAction>> items_;
+    fcitx::Menu menu_;
+    fcitx::SimpleAction action_;
 };
 
 class DdskkEngineFactory : public fcitx::AddonFactory {
