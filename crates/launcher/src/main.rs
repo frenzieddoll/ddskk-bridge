@@ -137,9 +137,20 @@ struct Running {
     info: ServerInfo,
 }
 
-/// Start Emacs, wait for its port and write the discovery file.
-/// `reason` (why it starts) goes into the log's heading.
+/// Start Emacs for everyone: wait for its port and write the discovery
+/// file. `reason` (why it starts) goes into the log's heading.
 fn start_emacs(config: &Config, reason: &str) -> Result<Running, String> {
+    let mut running = launch_emacs(config, reason)?;
+    if let Err(e) = running.info.write(&config.discovery) {
+        let _ = running.child.kill();
+        let _ = running.child.wait();
+        return Err(format!("cannot write {}: {e}", config.discovery.display()));
+    }
+    Ok(running)
+}
+
+/// Start Emacs and wait for its port. Nobody else finds it yet.
+fn launch_emacs(config: &Config, reason: &str) -> Result<Running, String> {
     if let Some(dir) = config.log.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {dir:?}: {e}"))?;
     }
@@ -179,8 +190,7 @@ fn start_emacs(config: &Config, reason: &str) -> Result<Running, String> {
     spawn_emacs(config, None)
 }
 
-/// Start Emacs (from `dump` if given), wait for its port and write the
-/// discovery file.
+/// Start Emacs (from `dump` if given) and wait for its port.
 fn spawn_emacs(config: &Config, dump: Option<&std::path::Path>) -> Result<Running, String> {
     let token = random_token()?;
     let mut command = Command::new(&config.emacs);
@@ -245,11 +255,6 @@ fn spawn_emacs(config: &Config, dump: Option<&std::path::Path>) -> Result<Runnin
     };
     #[cfg(target_os = "linux")]
     warm_up(config, &info);
-    if let Err(e) = info.write(&config.discovery) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(format!("cannot write {}: {e}", config.discovery.display()));
-    }
     Ok(Running { child, info })
 }
 

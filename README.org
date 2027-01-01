@@ -242,6 +242,7 @@ cargo test                                            # Rust の単体テスト
 tests/run-cli-test.sh ~/.ddskk-bridge/ddskk              # Rust CLI → Emacs → DDSKK
 tests/run-cli-test.sh ~/.ddskk-bridge/ddskk --dump       # 同じテストを、pdmp から起動した Emacs で
 tests/run-fcitx5-test.sh ~/.ddskk-bridge/ddskk          # fcitx5 のアドオン → Emacs → DDSKK（デスクトップは要らない）
+tests/run-merge-test.sh ~/.ddskk-bridge/ddskk           # 個人辞書の取り込み（Linux）
 #+end_src
 
 Windows（PowerShell）では次のとおり。Emacs と cargo（MSVC）が PATH にあること（別の Emacs は =-Emacs PATH= ）。

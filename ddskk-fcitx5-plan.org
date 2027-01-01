@@ -107,7 +107,8 @@ CLOSED: [2027-01-01]
 - [X] ewm で同じことを確かめる: alacritty・Firefox・Brave・xterm（X11、Xwayland の XIM）、候補の位置、窓の移動、登録と貼り付け（2027-01-01、作者の PC。キーの読み替え ewm-surface-emulate-keys は外して）
 - ewm のキーの読み替え（C-h → Backspace など）と一緒に使うことは、しない（2027-01-01 に決めた。普段の ewm では ewm-skk を使う）
 
-** NEXT 段階 3: Windows 版にあって、まだないもの
+** DONE 段階 3: Windows 版にあって、まだないもの
+CLOSED: [2027-01-01]
 - [X] 貼り付け（登録欄での Ctrl+V）。応答の =paste= 。文字は fcitx5 の clipboard アドオンから取る。Plasma で確認した（2027-01-01）
 - [X] メニュー（fcitx5 のトレイのメニュー）と =/@restart= など（応答の =menu= ）。Plasma で貼り付けと同じ日に、再起動と版の表示を確認した
   - 再起動はアドオンがする。Emacs に =shutdown= を送り、終わるのをタイマーで見て、launcher をもう一度起動する。
@@ -127,15 +128,16 @@ CLOSED: [2027-01-01]
   - 元のフォントとテーマは =conf/ddskkbridge-panel.conf= に残し、init.el から設定を消すと戻す。fcitx5 の設定で変えたフォントは、戻すときに上書きしない
   - キーの背景色は登録欄の見出しにだけ付く（fcitx5 の候補の番号には背景色がない）
 - pdmp での速い起動は、しない（2027-01-01 に決めた。今のままで十分に速い）
-- [ ] =--merge-jisyo= は動いている Emacs があるときだけ使える。なければ起動する
+- [X] =--merge-jisyo= （メニューの取り込みも）は、動いている Emacs がなければ、取り込みのためだけに起動して終わらせる。自動テストは tests/run-merge-test.sh
+  - この Emacs のことは server.json に書かないので、入力には使われない。その間に C-j を押すと、launcher のロックのためにアドオンは待ち、取り込みが終わってから普段の Emacs を起動する
 
 *** 分かっている制約
 - ewm では、バージョン情報（ =/@version= やメニュー）の表示が下のほうに出る。原因は調べていない。読むのには困らないので、このままにする（2027-01-01 に決めた）
 
-** TODO 段階 4: 仕上げ
+** NEXT 段階 4: 仕上げ
 - [ ] 時間のかかる要求。キーごとの答えは最大 3 秒待ち、その間は全アプリの入力が止まる（普段は 1 ms 未満）。時間のかかる Lisp の候補などで
   問題になるなら、答えを後から受け取る形にする
-- [ ] CI で tests/run-fcitx5-test.sh を流す（fcitx5 の開発用ファイルと Emacs 31 が要る）
+- [ ] CI で tests/run-fcitx5-test.sh と tests/run-merge-test.sh を流す（fcitx5 の開発用ファイルと Emacs 31 が要る）
 - [ ] 利用者向けの説明（README.org・ddskk-bridge-manual.org は Windows だけを想定している）。段階 3 の「分かっている制約」も載せる
 
 * 測った値
