@@ -1,28 +1,32 @@
 #!/bin/sh
 # 本物の入力欄（GTK・Qt）に、本物の fcitx5 を通して打ち込むテスト（Linux）。
 # Windows の run-tsf-test.ps1 にあたる。
-# 使い方: tests/run-desktop-test.sh [--show] [--gap MS] DDSKK_CHECKOUT_DIR [VIA...]
+# 使い方: tests/run-desktop-test.sh [--show] [--gap MS] [--uinput] DDSKK_CHECKOUT_DIR [VIA...]
 #   VIA: x11-gtk3 x11-gtk4 x11-qt6（X11 と、fcitx5 の GTK・Qt のモジュール）、
 #        wayland-gtk3 wayland-gtk4 wayland-qt6（sway と、Wayland の入力の仕組み）。
 #        既定は全部。sway がなければ、Wayland の分は飛ばす
 #        current-gtk3 current-gtk4 current-qt6: 今いる Wayland の画面の中で（テスト用の
 #        ewm など）。入力メソッドは1つしか動けないので、そこの fcitx5 は先に止める
 #   --show  見えないところではなく、今のデスクトップのウィンドウの中で、1つずつ流す。打ち込まれる様子と候補一覧が見える
+#   --uinput  current-* で、カーネルの仮想キーボードから打つ（ewm の中では、付けなくても）。
+#           ewm は、Wayland の仮想キーボードのキーを入力メソッドに渡さないため。キーは表示中の
+#           画面に届くので、終わるまで触らず、tty も切り替えない（切り替えると止まる）
 # 別の X サーバー・D-Bus・fcitx5・Emacs・HOME を使うので、普段のものには触れず、
 # 実行中もキーボードを使える。要るもの: fcitx5-gtk fcitx5-qt python-gobject
 # python-pyqt6 gtk3 gtk4 libxtst xorg-server-xvfb（--show では xorg-xwayland）、
 # Wayland の分には sway qt6-wayland（とビルドに wayland libxkbcommon）。
 set -eu
-show= gap=
+show= gap= uinput=
 while [ $# -gt 0 ]; do
   case $1 in
     --show) show=1 ;;
+    --uinput) uinput=1 ;;
     --gap) gap=$2; shift ;;
     *) break ;;
   esac
   shift
 done
-[ $# -ge 1 ] || { echo "usage: $0 [--show] [--gap MS] DDSKK_CHECKOUT_DIR [VIA...]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: $0 [--show] [--gap MS] [--uinput] DDSKK_CHECKOUT_DIR [VIA...]" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 ddskk=$1; shift
 if [ $# -eq 0 ]; then
@@ -106,7 +110,8 @@ C
 }
 
 run_current() {
-  in_session -u DISPLAY WAYLAND_DISPLAY="$(display_path)" CHECK_FOCUS=1 XDG_SESSION_TYPE=wayland \
+  case ${XDG_CURRENT_DESKTOP:-} in *ewm*) uinput=1 ;; esac
+  in_session -u DISPLAY WAYLAND_DISPLAY="$(display_path)" CHECK_FOCUS=1 UINPUT="$uinput" XDG_SESSION_TYPE=wayland \
     GTK_IM_MODULE=wayland GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland sh "$home/type.sh" "$1"
 }
 

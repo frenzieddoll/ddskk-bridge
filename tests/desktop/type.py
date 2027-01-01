@@ -4,7 +4,7 @@
 Run by tests/run-desktop-test.sh; the counterpart of the window of
 crates/tsf-harness on Windows. The window shows the field and the results
 as they come. The keys are those of XTEST, or with WAYLAND_DISPLAY of
-keyboard.c, so they take the same way as from a keyboard; what is compared is what an application can know: its text, and
+keyboard.c, or with UINPUT of a keyboard the kernel has, so they take the same way as from a keyboard; what is compared is what an application can know: its text, and
 the preedit. The lists and messages of the panel are left to
 tests/run-fcitx5-test.sh.
 
@@ -13,15 +13,17 @@ TOOLKIT: gtk3, gtk4 or qt6 (which input method module they use is up to
 the environment). Ends with 1 if a case failed.
 """
 import ctypes
+import fcntl
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
 
-TOOLKIT, GAP, RESET = sys.argv[1], int(sys.argv[2]) / 1000, sys.argv[3]
-FILES = sys.argv[4:]
+TOOLKIT, GAP, RESET, *FILES = sys.argv[1:] if len(sys.argv) > 4 else ("", "0", "")
+GAP = int(GAP) / 1000
 SETTLE = 0.3
 CHECK_FOCUS = bool(os.environ.get("CHECK_FOCUS"))
 START_LIMIT = 60
@@ -111,6 +113,72 @@ class WaylandKeyboard:
     def press(self, names):
         if not self.ask(" ".join(names)):
             raise RuntimeError(f"cannot press {names}")
+
+
+class KernelKeyboard:
+    """uinput: a US keyboard like a real one, for compositors that do not
+    give the keys of a virtual keyboard to the input method (ewm). Its keys go
+    to the screen that is shown, whichever session that is: so it stops when
+    another one is switched to."""
+
+    ACTIVE = "/sys/class/tty/tty0/active"
+    PLAIN = {
+        "Escape": 1, "BackSpace": 14, "Tab": 15, "Return": 28, "Control_L": 29,
+        "Shift_L": 42, "space": 57, "Home": 102, "Up": 103, "Left": 105, "Right": 106,
+        "End": 107, "Down": 108, "Delete": 111, "Henkan_Mode": 92, "Muhenkan": 94,
+    }
+    ROWS = [(2, "1234567890-=", "!@#$%^&*()_+"), (16, "qwertyuiop[]", "QWERTYUIOP{}"),
+            (30, "asdfghjkl;'`", 'ASDFGHJKL:"~'), (43, "\\zxcvbnm,./", "|ZXCVBNM<>?")]
+
+    def __init__(self):
+        self.keys = {name: (code, False) for name, code in self.PLAIN.items()}
+        for first, plain, shifted in self.ROWS:
+            for i, (a, b) in enumerate(zip(plain, shifted)):
+                self.keys[a], self.keys[b] = (first + i, False), (first + i, True)
+        self.screen = self.active()
+        session = os.environ.get("XDG_VTNR")
+        if session and self.screen != "tty" + session:
+            raise RuntimeError(f"{self.screen} is shown, not the tty{session} of this session")
+        self.device = os.open("/dev/uinput", os.O_WRONLY)
+        fcntl.ioctl(self.device, 0x40045564, 1)  # UI_SET_EVBIT, EV_KEY
+        for code, _ in self.keys.values():
+            fcntl.ioctl(self.device, 0x40045565, code)  # UI_SET_KEYBIT
+        # struct uinput_setup: bus (virtual), vendor, product, version, name, ff
+        fcntl.ioctl(self.device, 0x405C5503,
+                    struct.pack("<4H80sI", 6, 1, 1, 1, b"ddskk-bridge test keyboard", 0))
+        fcntl.ioctl(self.device, 0x5501)  # UI_DEV_CREATE
+        time.sleep(1.5)  # for the compositor to find it
+
+    def active(self):
+        with open(self.ACTIVE, encoding="ascii") as file:
+            return file.read().strip()
+
+    def focus(self, _):
+        """The compositor does it."""
+
+    def code(self, name):
+        return self.keys.get(name)
+
+    def write(self, *events):
+        for code, down in events:
+            os.write(self.device, struct.pack("<qqHHi", 0, 0, 1, code, int(down)))
+            os.write(self.device, struct.pack("<qqHHi", 0, 0, 0, 0, 0))
+
+    def press(self, names):
+        if self.active() != self.screen:
+            raise RuntimeError("another screen was switched to; stopped")
+        code, shift = self.keys[names[-1]]
+        held = [self.keys[n][0] for n in names[:-1]]
+        if shift and "Shift_L" not in names:
+            held.append(self.keys["Shift_L"][0])
+        self.write(*((c, True) for c in held), (code, True), (code, False),
+                   *((c, False) for c in reversed(held)))
+
+
+def make_keyboard():
+    if os.environ.get("UINPUT"):
+        return KernelKeyboard()
+    return WaylandKeyboard() if os.environ.get("WAYLAND_DISPLAY") else Keyboard()
 
 
 def parse_keys(notation):
@@ -359,7 +427,7 @@ class Test:
 
 def main():
     # Before the window, as on a desktop.
-    keyboard = WaylandKeyboard() if os.environ.get("WAYLAND_DISPLAY") else Keyboard()
+    keyboard = make_keyboard()
     ui = {"gtk3": Gtk3, "gtk4": Gtk4, "qt6": Qt6}[TOOLKIT]("DDSKK Bridge test: " + TOOLKIT)
     test = Test(ui, keyboard)
     ui.later(0, test.step)
@@ -367,4 +435,5 @@ def main():
     return 1 if test.failures else 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())
