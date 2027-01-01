@@ -83,7 +83,7 @@ KWin は、その前に preedit の確定用の文字（DontCommit でない部�
 ** テストの順番
 1. 自動テスト（デスクトップは要らない）: fcitx5 のテスト用フロントエンドで、CLI・TSF と同じ tests/fixtures/e2e-cases.txt を流す。
 2. KDE Plasma（Wayland）で手動テスト。主な確認の環境とする。
-3. 最後に ewm（ =ewm-text-input-provider= を =external= ）。
+3. 最後に ewm（ =ewm-im-provider= を =external= ）。
 
 通常の DE を主にするのは、ewm で =external= にすると ewm 側の SKK 連携が止まって普段の環境に響くことと、
 不具合が ewm と移植のどちらのものか分けにくいため。ewm は input-method-v2、KWin は別の方式で fcitx5 とつながるので、両方で確かめる意味がある。
@@ -167,3 +167,11 @@ tests/run-fcitx5-test.sh DDSKK_CHECKOUT_DIR   # ビルドと結合テスト。�
 | DDSKK_BRIDGE_LISP | lisp/ の場所（既定: launcher の隣） |
 | DDSKK_BRIDGE_EMACS | Emacs（既定: PATH の emacs） |
 ログは =$XDG_RUNTIME_DIR/ddskk-bridge/emacs.log= 。
+
+* 手動テストのしかた（ewm）
+作者の環境では =startw-test --fcitx5= を空いている tty で実行する（スクリプトは dotfiles にある）。普段のセッションを続けたまま、同じユーザーで 2 つ目を動かす。
+- ewm は WAYLAND_DISPLAY などを systemd --user と D-Bus に書き込む。どちらもユーザーに 1 つなので、D-Bus は別のものを使い、 =systemctl --user import-environment= は止める。
+- 入力方式は =ewm-im-provider= を =external= にする（前の名前は =ewm-text-input-provider= ）。
+- ewm のキー割り当て（ =ewm-mode-map= の C-j など）は fcitx5 より先に効くので、外しておく。
+- Emacs のフレームは =pgtk-use-im-context-on-new-connection= を nil にして、fcitx5 に渡さない。
+- fcitx5 の設定は =FCITX_CONFIG_HOME= で分ける。 =waylandim= アドオンを無効にしていると、つながらない。
