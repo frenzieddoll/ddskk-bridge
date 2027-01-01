@@ -62,7 +62,7 @@ launcher は Emacs を起動するたびに %LOCALAPPDATA%\ddskk-bridge\emacs.lo
 fcitx5 はアプリのサンドボックスの外で動くので、launcher のパイプを使わず、 =$XDG_RUNTIME_DIR/ddskk-bridge/server.json= のポートとトークンで
 Emacs に直接つなぎ、 =hello= から始める。Emacs がなければ =ddskk-bridge-server --foreground= を起動する。
 launcher は =config= の応答を受け取ってから（DDSKK の準備ができてから）server.json を書く。
-応答の =paste= と =menu= には、まだ何もしない（[[file:../ddskk-fcitx5-plan.org][ddskk-fcitx5-plan.org]]）。
+応答の =paste= と =menu= には、まだ何もしない（[[file:../docs/dev/fcitx5-plan.org][fcitx5-plan.org]]）。
 
 * 認証
 最初の要求は =hello= でなければならない。共有秘密（トークン、32文字以上）は起動側が安全な乱数で作り、環境変数 =DDSKK_BRIDGE_TOKEN= でEmacsに渡す。Emacsは読んだ後この環境変数を消す。不一致・hello以外の要求は =unauthorized= を返して切断する。

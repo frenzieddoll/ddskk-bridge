@@ -1,4 +1,4 @@
-# 使える DDSKK の機能（ddskk-features.org）のテスト。tests/run-cli-test.sh と
+# 使える DDSKK の機能（docs/features.org）のテスト。tests/run-cli-test.sh と
 # tests\run-cli-test.ps1 が、[機能] ごとに個人設定と個人辞書を作り直して流す。
 #   [名前]         ここから新しい機能。init.el は空、個人辞書はなし
 #   init: 式       init.el に足す行

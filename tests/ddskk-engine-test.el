@@ -35,7 +35,7 @@ A `let' would not reach the thread that runs DDSKK."
   (when (featurep 'skk-study)
     (setq skk-study-alist (copy-tree '(("general" . ((okuri-ari) (okuri-nasi)))))
           skk-study-data-ring (make-ring skk-study-search-times))
-    ;; 空だと、確定の取り消しがエラーになる（ddskk-upstream-bugs.org）。
+    ;; 空だと、確定の取り消しがエラーになる（docs/dev/upstream-bugs.org）。
     (ring-insert skk-study-data-ring (cons "" "")))
   (when (file-exists-p (skk-jisyo))
     (with-current-buffer (skk-get-jisyo-buffer (skk-jisyo) 'nomsg)

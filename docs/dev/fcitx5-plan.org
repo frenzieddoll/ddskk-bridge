@@ -7,11 +7,10 @@
 #+TODO: TODO NEXT DOING BLOCKED | DONE CANCELLED
 
 * 今の状態
-最小構成ができた（2027-01-01、 =feat/fcitx5= 。develop 6dbad2c から）。fcitx5 のアドオンから常駐 Emacs の DDSKK を動かし、
-C-j → かな → 漢字変換 → 確定と、候補一覧・辞書登録・DDSKK のメッセージまで通る。
-自動テストのほか、Plasma（Wayland）の Kate で基本の入力ができた。ほかのアプリはまだ確かめていない（段階 2）。
+Windows 版にある機能をひととおり移し、develop にマージした（2027-01-01、PR #1）。Plasma（Wayland）と ewm で、作者が確かめた。
+リリースにはまだ入っていない。使う人向けの説明は [[file:../linux.org][linux.org]] 。
 
-Windows 版の計画と経緯は [[file:ddskk-windows-ime-plan.org][ddskk-windows-ime-plan.org]]。
+Windows 版の計画と経緯は [[file:windows-plan.org][windows-plan.org]]。
 
 * 目的と原則
 - Linux のアプリ（Wayland・X11）で、Windows 版と同じ DDSKK を使えるようにする。
@@ -140,7 +139,7 @@ CLOSED: [2027-01-01]
 - [X] CI の =arch= ジョブ: Arch Linux のコンテナで、ERT・CLI・取り込み・fcitx5 のテストと、packaging/aur のビルドとインストールを流す。
   Ubuntu には Emacs 31 がない。手元の podman では通った（約 2 分）。GitHub では、push してから確かめる
   - 固定しない最新のパッケージを使うので、Emacs・fcitx5・Rust の更新で、こちらを変えていなくても失敗することがある
-- [X] 利用者向けの説明: [[file:ddskk-bridge-linux.org][ddskk-bridge-linux.org]] 。README とマニュアルから案内する
+- [X] 利用者向けの説明: [[file:../linux.org][linux.org]] 。README とマニュアルから案内する
   - 追加の辞書は、初めてのときにできる init.el に =/usr/share/skk= のものをコメントで並べ、選べるようにした（Windows のインストーラーの代わり）
 - [ ] 利用者向けの PKGBUILD: packaging/aur（ =fcitx5-ddskk-bridge-git= 。GitHub の develop から作る）。取得先を手元の複製に替えれば、何も入っていない Arch のコンテナでもビルドとインストールが通る。
   develop に取り込んで push した後に、GitHub から作れるかを確かめる。AUR に出すなら .SRCINFO も要る（ =makepkg --printsrcinfo= ）

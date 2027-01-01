@@ -11,13 +11,13 @@
 :END:
 
 現在の到達点（2026-12-19）: Phase 0〜8 は完了。v0.1.0（2026-12-13）、v0.2.0（12-16）、v0.2.1（12-17）、v0.3.0（12-18）、v0.3.1（12-19）を公開し、作者が setup.exe で入れて普段使いしている。
-- 0.3.0 で、DDSKK を Emacs のコマンドループの中で中断せずに動かすエンジンに移った（[[file:ddskk-bridge-engine-refactoring-plan.org][ddskk-bridge-engine-refactoring-plan.org]]）。DDSKK がミニバッファで尋ねるものに答えられ、文字コードでの入力も使える。
+- 0.3.0 で、DDSKK を Emacs のコマンドループの中で中断せずに動かすエンジンに移った（[[file:engine.org][engine.org]]）。DDSKK がミニバッファで尋ねるものに答えられ、文字コードでの入力も使える。
 - 同じく 0.3.0 に、IME のコマンドの辞書と、確定したときに Lisp を動かす =ddskk-bridge-on-commit= 、init.el を書き換えたときの知らせを入れた。
 - エンジンの側には、アプリの文書の写し（shadow buffer）を先に作った。IME につないで確定の取り消し・再変換を使えるようにするのは、別の段階とする。
 - 0.3.1（2026-12-19）で、インストールのときに作る pdmp での速い起動（「コールドスタートの高速化」）と、変換中に受け取るキーを keymap だけで決める変更（「次の改善の候補」）を入れた。
 - Phase 9 の残りは、その節の TODO。0.3.1 の次の版で、キーの変換規則（「キーの変換規則」の節）を入れる。
-今の利用者向けの仕様は [[file:README.org][README.org]] と [[file:ddskk-features.org][ddskk-features.org]] にある。以下の Phase ごとの記録には、当時の仕様や採らなかった案も残している。
-残る未確定事項は末尾の「現時点で未確定の事項」。利用者向けの説明・制約・作成環境は README.org にまとめた。
+今の利用者向けの仕様は [[file:../windows.org][windows.org]] ・ [[file:../manual.org][manual.org]] ・ [[file:../features.org][features.org]] にある。以下の Phase ごとの記録には、当時の仕様や採らなかった案も残している。
+残る未確定事項は末尾の「現時点で未確定の事項」。利用者向けの説明と制約は windows.org に、作成環境は [[file:development.org][development.org]] にまとめた。
 
 仮称: ddskk-bridge（Windows側の表示名は DDSKK Bridge）。
 
@@ -118,7 +118,7 @@ TSF DLLは対応アプリのプロセスにロードされ得る。DLLを薄く�
 
 変換状態の正本はEmacsに置く。Rustが保持するのはOS側の状態と、最新の応答から導いた配送判断用キャッシュである。Windowsの文書本文の正本はアプリケーション側であり、Emacsの内部バッファに文書全文を同期しない。
 
-* リポジトリ構成（当初の案。実際の構成は README.org の「構成」）
+* リポジトリ構成（当初の案。実際の構成は development.org の「構成」）
 #+begin_example
  ddskk-bridge/
  |-- README.org
@@ -156,7 +156,7 @@ Rustの依存は初期段階ではserde、serde_json、windows系を中心とし
 - 入力モード（ASCII／ひらがな／カタカナ等）は全体で1つとし、フォーカスを得たセッションに現在のモードを適用する。フォーカス喪失で未確定を取消すため、同時に未確定を持つのは1セッションのみとなる。DDSKKバッファを1つだけ使い回す方式で足りるかをPhase 1で検証する。
 
 ** Phase 1の実装（lisp/ddskk-engine.el）
-最初の作りの記録。今の作り（DDSKK を止めずに、コマンドループの中で待たせる）は [[file:ddskk-bridge-engine-refactoring-plan.org][ddskk-bridge-engine-refactoring-plan.org]] にある。
+最初の作りの記録。今の作り（DDSKK を止めずに、コマンドループの中で待たせる）は [[file:engine.org][engine.org]] にある。
 - キーは `execute-kbd-macro' で1キーずつEmacsのコマンドループに通す。DDSKKは this-command-keys や last-command-event、pre/post-command-hook、newline・keyboard-quit等へのadviceに依存するため、コマンドを直接 funcall するより忠実。コマンドループは選択ウィンドウのバッファで実行するので、セッションバッファを選択ウィンドウに表示する。
 - バッファは「確定済み＋未確定（▽/▼以降）」で、ローマ字の途中は skk-prefix（オーバーレイ表示）にある。確定済みの終端をマーカーで覚えて差分を確定文字列とし、未確定が無くなったときだけバッファを空にする。ローマ字途中に確定済み部分を消すとポイントが動き、DDSKKがprefixを捨てる（KiNInaru が「気にある」になる）ため。
 - 候補一覧（skk-henkan-show-candidates の read-event）と辞書登録（ミニバッファ）は未対応。read-event系がマクロ終端で呼ばれた時点、またはミニバッファに入る時点で検出し、DDSKK標準のC-gで取消して interaction-unsupported を返す。
@@ -562,7 +562,7 @@ Rust学習: FFI、extern system、ABI、unsafe、RAII、COM寿命・apartment。
     → 2026-12-18: Emacs のキーは受け取らず、Windows のキー（矢印・Home・End・Delete）だけを C-b などとして扱う。例外は C-g だけ。今回の規則を優先する（利用者の決定）。
 - [X] 個人辞書を UTF-8・改行 LF に揃え、ほかで育てた辞書を取り込めるようにする（2026-12-13。「個人辞書の文字コードと取り込み」。ERT、tests\run-merge-test.ps1（CI でも実行）、実機で確認）。
 持ち越し: 再変換は Phase 9、何も入力していないときの Emacs 風のキー（koyubi 方式）は Phase 8 の「保留」へ移した。
-終了条件: 実用的なDDSKK操作が可能で、未対応機能が明記されている（README.org の「制約・未対応」）。
+終了条件: 実用的なDDSKK操作が可能で、未対応機能が明記されている（今は windows.org の「制約・未対応」）。
 
 ** DONE Phase 7: 性能・配布・セキュリティ
 - [X] ベンチマークを作成し、p50/p95/p99、メモリ、CPUを記録する（ddskk-cli --bench と tests\run-bench.ps1。結果は「性能目標」。TSF反映を含む時間とDLLのメモリは未計測）。
@@ -730,7 +730,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
     - ddskk-bridge-dcomp（補完部分）: 既定は中間の灰色の文字。明るい背景でも暗い背景でも読める。
     - ▽の読み・▼の印・送り仮名には、DDSKK と同じく何も付けない。
   - 複数表示（skk-dcomp-multiple-activate）は候補一覧と同じウィンドウに出す。選ぶのは TAB で、選択キーはない。
-- ミニバッファ（当時の記録。0.3.0 で、専用のスレッドでコマンドループを動かし、待っているところから続ける方式に変えた。[[file:ddskk-bridge-engine-refactoring-plan.org][ddskk-bridge-engine-refactoring-plan.org]]）: 今の登録・確認は「中断して、答えを持って同じキーを再実行する」方式。途中で副作用のある命令では再実行が安全でない。Emacs の中で待ちながら次の要求を処理する方式（入れ子のループ）と比べる試作を先に行う。確かめる点は、待っている間の別アプリの入力・フォーカス喪失・切断、入れ子の順序。
+- ミニバッファ（当時の記録。0.3.0 で、専用のスレッドでコマンドループを動かし、待っているところから続ける方式に変えた。[[file:engine.org][engine.org]]）: 今の登録・確認は「中断して、答えを持って同じキーを再実行する」方式。途中で副作用のある命令では再実行が安全でない。Emacs の中で待ちながら次の要求を処理する方式（入れ子のループ）と比べる試作を先に行う。確かめる点は、待っている間の別アプリの入力・フォーカス喪失・切断、入れ子の順序。
 - アプリの文書: 対応は TSF を通した読み書きで、アプリによってできないことがある。まず、直前に確定した文字列だけを戻す skk-undo-kakutei を試し、その結果で再変換に進むか決める。
 - 通信はしない（2026-12-15決定・実装）: 安全のためで、Web を使う候補・注釈は対象外とする。Emacs にも setup.exe・launcher にも HTTPS を入れない。
   - 理由: skk-search-web は平文の http で読みを送る。さらに DDSKK は、候補が S式なら、どこから来たものでも実行する（通信で受け取った候補に見立てた無害な式で確認）。通信の途中で候補をすり替えられると、任意の処理を実行されるおそれがある。
@@ -756,12 +756,12 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - 学習・統計（skk-study・skk-keep-record）: 2026-12-13 に「終了時にしか保存されないので使わない」と決めたが、今は「Emacs を再起動」が正常終了するので、個人辞書と同じく定期的に保存すれば残せる見込み。skk-study は使えるようにする（2026-12-15決定）。使うかどうかは DDSKK と同じく、個人設定で (require 'skk-study) して決める。
 
 *** 作業（上から順に）
-- [X] 機能確認で「未確認」だった項目を確かめる（強制的な辞書登録、部首検索、skk-number-style、確定辞書、skk-study、CDB 辞書、skkserv、候補の装飾、かな入力など。2026-12-15。結果は ddskk-feature-check.org。通信を使う Google CGI API は対象外なので試していない）。「未確定」だった skk-auto-okuri-process・skk-jisyo-fix-order は、どちらも Emacs の DDSKK と同じ動きで、Bridge の不具合ではなかった。
+- [X] 機能確認で「未確認」だった項目を確かめる（強制的な辞書登録、部首検索、skk-number-style、確定辞書、skk-study、CDB 辞書、skkserv、候補の装飾、かな入力など。2026-12-15。結果は docs/dev/feature-check.org。通信を使う Google CGI API は対象外なので試していない）。「未確定」だった skk-auto-okuri-process・skk-jisyo-fix-order は、どちらも Emacs の DDSKK と同じ動きで、Bridge の不具合ではなかった。
   - Bridge の不足が 2 つ見つかり、エンジンを直した（下の補完の続きと合わせて、2026-12-15 に手での確認、実機の TSF テスト（x64・x86・AppContainer）、ベンチを済ませた。SendInput → 再描画の p50 は EDIT 2.67 ms、RichEdit 4.61 ms で、遅くなっていない）: 候補一覧の . （強制的な辞書登録）が無視されていた。候補の装飾の関数（skk-treat-candidate-appearance-function）が一覧では呼ばれなかった。
   - . での登録は、DDSKK では登録した語が個人辞書に残らない（一覧の先頭の候補を覚える）。Bridge では残るようにした。
   - 下の作業に足りない経路として残るもの: 部首検索（ミニバッファ）、動的補完の複数表示（装飾と動的補完）、skk-study の保存、確定辞書などで確定した直後の x（確定の取り消し。skk-undo-kakutei と同じ経路）。
   - かな入力・親指シフトは、DDSKK の nicola フォルダーの Lisp を同梱しないと使えない。同梱する（2026-12-15決定。下の作業の最後）。
-- [X] 確かめた機能を ERT・CLI のテストにし、一覧を利用者向けの「使える DDSKK の機能」にまとめる（2026-12-15。ddskk-features.org。テストは tests/fixtures/features-cases.txt で、機能ごとに個人設定と個人辞書を作り直す。CDB・辞書サーバー・総画数は ERT）。
+- [X] 確かめた機能を ERT・CLI のテストにし、一覧を利用者向けの「使える DDSKK の機能」にまとめる（2026-12-15。docs/features.org。テストは tests/fixtures/features-cases.txt で、機能ごとに個人設定と個人辞書を作り直す。CDB・辞書サーバー・総画数は ERT）。
   - テストを書いていて、読みの補完の続き（TAB・. ・,）が効かないことが分かり、直した。1 キーずつ別のコマンドループで動かすので、DDSKK が見る last-command が途切れていた。未確定がある間だけ引き継ぐ（確定直後の x は、確定した文字がバッファにないので引き継がない）。
 - [X] メッセージの表示（2026-12-15 に実装。手での確認、TSF テスト（x64・x86・AppContainer）、ベンチ済み。SendInput → 再描画の p50 は EDIT 2.63 ms、RichEdit 5.16 ms で、これまでの版の範囲）。
 - [X] 注釈の表示（2026-12-15 に実装。手での確認、TSF テスト（x64・x86・AppContainer）、ベンチ済み。SendInput → 再描画の p50 は EDIT 2.80 ms、RichEdit 4.81 ms で、遅くなっていない）。
@@ -782,7 +782,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
 - [ ] TODO（0.2.0 には入れない。2026-12-16 決定）: 半角カナのモード。DDSKK でも既定はオフ（skk-use-jisx0201-input-method が nil）。▽からの C-q は、t にすれば今でも使える。キー（C-q など）を割り当てても、エンジンのモードにないので ASCII 入力として扱われる（2026-12-15 に確認）。
 - [ ] TODO（要望が出れば）: 注釈のコピーと、辞書登録の欄・▽での C-k・C-y・C-t。どちらもキーの意味とクリップボードが OS で違う（Windows の C-y は「やり直し」）ので、一緒に決める（2026-12-16 決定）。移植のときも、エンジンではなく OS ごとのフロント側で決める形を考える。
 - [ ] TODO（0.2.0 には入れない。2026-12-16 決定）: かな入力・親指シフト。DDSKK の nicola フォルダーの Lisp を同梱し、IME で動くか確かめる（キーの扱い、同時打鍵の待ち時間）。
-- [X] DDSKK のマニュアルの全項目を本物の DDSKK と比べた（2026-12-16、[[file:ddskk-manual-comparison.org][ddskk-manual-comparison.org]]）。
+- [X] DDSKK のマニュアルの全項目を本物の DDSKK と比べた（2026-12-16、[[file:manual-comparison.org][manual-comparison.org]]）。
 - [X] 比べて見つかった差のうち 8 つを直した（2026-12-16）: 長音の h、数字の後の句読点、S-TAB、数値変換の空の候補、送り仮名の確認、登録の中の RET（skk-egg-like-newline）、登録の初期値、skk-echo。
   - 直前の文字を見る処理のため、プロトコルの key に after_app_key を足した（アプリがキーを受け取ったら、直前の文字を忘れる）。
   - あわせて、登録の中の RET と▽の中の移動で、打ちかけの n を「ん」にするようにした（DDSKK と同じ）。
@@ -792,7 +792,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
   - 括弧の間のカーソル: TSF を知らない入力欄（EDIT など、CUAS 経由）では、Windows がカーソルの位置を伝えない。そこでは確定の後に ← キーを送る。
   - 手での確認、TSF テスト（x64・x86・AppContainer）、ベンチ済み。SendInput → 再描画の p50 は EDIT 2.77 ms、RichEdit 4.88 ms。
 - [X] アイコンを付けた（次のリリースに入る）: IME の一覧（DLL の 0 番）、ddskk-bridge-server.exe、setup.exe、README。タスクバーの「あ」などの文字は変えない。実機で見え方も確認した（2026-12-16）。
-- DDSKK 本体の近代化は別のプロジェクトで行う（2026-12-16 決定）。ここで見つけた本家の不具合は [[file:ddskk-upstream-bugs.org][ddskk-upstream-bugs.org]] に書くだけにする。
+- DDSKK 本体の近代化は別のプロジェクトで行う（2026-12-16 決定）。ここで見つけた本家の不具合は [[file:upstream-bugs.org][upstream-bugs.org]] に書くだけにする。
 - [X] 試作の残りの片付け（2026-12-16。手での確認、TSF テスト（x64・x86・AppContainer）、ベンチ済み。SendInput → 再描画の p50 は EDIT 2.52 ms、RichEdit 4.54 ms で、前の版（2.51・4.62 ms）と同じ水準）。
   - 消したもの: ミニバッファの C-j・C-l、公開前になくした下線の登録を消す処理、windows クレートの使っていない機能 2 つ。
   - 不要に見えて要るもの（テストを足した）: 変換中の C-j の global-set-key（skk-kakutei-key を変えたとき）、skk-henkan-on-message を止める advice（skk-verbose のとき 1 打鍵ごとに約 1.5 秒待つ）。
@@ -932,7 +932,7 @@ Emacs の流儀に合わせ、本物の keymap に keymap-set（define-key で�
   - コピペ系: C-y（Ctrl+V）、C-w（Ctrl+X。範囲はアプリで選んだところ）、C-k（Shift+End、Ctrl+X。行末で改行を消さない）。
     変換中・登録の欄の C-k・C-w は Emacs のまま動くが、消した文字をクリップボードに入れるには、paste と逆向きの copy（応答に付け、
     フロントエンドが書く）が要る。これで注釈のコピー（C-c）も戻せる。C-SPC のマークは入れない。
-- キーマップへの割り当て方の独立した文書: =ddskk-bridge-keys.org= （2026-12-20）。マニュアルの「受け取るキー」は要約とリンクにした。
+- キーマップへの割り当て方の独立した文書: =docs/keys.org= （2026-12-20）。マニュアルの「受け取るキー」は要約とリンクにした。
 
 * 受け入れテスト
 基準は固定したDDSKKバージョン・辞書と、init.elのleaf ddskkから切り出したサーバー用設定で、実際にEmacsから得られる結果とする。予想したSKK挙動を正解としてハードコードしない。Golden fixturesにはテスト用辞書を利用する。

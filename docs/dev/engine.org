@@ -11,8 +11,8 @@
 develop にマージした（2026-12-18、 =feat/native-command-loop= と =feat/engine-cleanup= ）。Linux・同梱の Windows 版 Emacs のテスト、
 実機の TSF テスト（x64・x86・AppContainer）とベンチを通した。0.3.0 に入る。
 
-DDSKK を中断しなくなったので、後に足したコマンドの辞書（ [[file:lisp/ddskk-bridge-commands.el][ddskk-bridge-commands.el]] 、使い方は
-[[file:ddskk-bridge-manual.org][ddskk-bridge-manual.org]] の「コマンド」）でも、 =yes-or-no-p= や =read-string= で尋ねられる。
+DDSKK を中断しなくなったので、後に足したコマンドの辞書（ [[file:../../lisp/ddskk-bridge-commands.el][ddskk-bridge-commands.el]] 、使い方は
+[[file:../manual.org][manual.org]] の「コマンド」）でも、 =yes-or-no-p= や =read-string= で尋ねられる。
 
 * 目的と原則
 ** 目的
@@ -136,7 +136,7 @@ DDSKK の近代化（別のプロジェクト）を取り込むときも同じ�
 使っている名前は =lisp/= から自動で集める。中身まで見る関数は =tests/ddskk-dependencies-test.el= の表に足す。
 
 * 確かめたこと（2026-12-17）
-この整理を終えたときの記録。その後に足したテストを含む件数は README にある（0.3.0 の公開準備のときは 153 本）。
+この整理を終えたときの記録。その後もテストを足している（0.3.0 の公開準備のときは 153 本、2027-01-01 は 166 本）。
 | テスト | 結果 |
 |--------+------|
 | ERT（Linux の Emacs 31.1、同梱の Windows 版） | 139 本すべて成功 |
@@ -149,7 +149,7 @@ DDSKK の近代化（別のプロジェクト）を取り込むときも同じ�
 ** 無作為のキー列
 1 つの Emacs で続けて 1,500 列ずつ動かし、違いが出た列を、1 つずつ新しい Emacs で動かし直した。続けて動かすと約 5% で違いが出るのは、前の列の個人辞書や状態が次の列に残るため。
 - 3 組、計 215 列を動かし直した。違いが残ったのは 1 列。
-- その 1 列は、 0.2.1 にもある不具合だった。ローマ字の途中（ =al= ）で Q、DEL と打つと、確定済みの 1 文字が未確定としてもう一度出る。直して、ERT に足した。この操作では本家も変換中に取り残される（ [[file:ddskk-upstream-bugs.org][ddskk-upstream-bugs.org]] ）。
+- その 1 列は、 0.2.1 にもある不具合だった。ローマ字の途中（ =al= ）で Q、DEL と打つと、確定済みの 1 文字が未確定としてもう一度出る。直して、ERT に足した。この操作では本家も変換中に取り残される（ [[file:upstream-bugs.org][upstream-bugs.org]] ）。
 - 別の 3 組は、途中で比較の基準にする本家側が止まり、終わりまで動かせなかった。止まった列のエンジン側は終わっている。
 
 ** 応答時間
@@ -177,7 +177,7 @@ x64・x86・AppContainer で通し、develop にマージした（2026-12-18）�
 - Elisp の制限やサンドボックス。
 
 * 参照資料
-- [[file:protocol/specification.org][IPC プロトコル v1]]
-- [[file:ddskk-upstream-bugs.org][DDSKK 本家の不具合]]
+- [[file:../../protocol/specification.org][IPC プロトコル v1]]
+- [[file:upstream-bugs.org][DDSKK 本家の不具合]]
 - [[https://www.gnu.org/software/emacs/manual/html_node/elisp/Threads.html][GNU Emacs Lisp Reference: Threads]]
 - [[https://www.gnu.org/software/emacs/manual/html_node/elisp/Keyboard-Macros.html][GNU Emacs Lisp Reference: Keyboard Macros]]

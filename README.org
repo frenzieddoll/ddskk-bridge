@@ -3,18 +3,12 @@
 
 [[file:assets/icon-128.png]]
 
-GNU Emacs 上の本物の DDSKK を変換エンジンとする Windows の IME（Text Services Framework）。
+GNU Emacs 上の本物の DDSKK を変換エンジンとする日本語入力。Windows の IME と、Linux の fcitx5 のアドオンとして動く。
 SKK の再実装ではなく、ローマ字規則・送り仮名・変換・辞書登録・個人設定は DDSKK がそのまま決める。
-名前の Bridge は、DDSKK 本体には一切手を加えず、Windows と DDSKK をつなぐ部分だけを作っていることを表す。
+名前の Bridge は、DDSKK 本体には一切手を加えず、OS と DDSKK をつなぐ部分だけを作っていることを表す。
+
 DDSKK は Emacs のコマンドループの中で動くので、辞書登録や yes / no の確認など、DDSKK がミニバッファで尋ねるものにも答えられる。
-IME 専用の Emacs を同梱して使うので、普段使う Emacs を起動しておく必要はない。
-Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DDSKK を外から動かす部分と常駐サーバーは Emacs Lisp で書いている。
-
-*Linux* では fcitx5 のアドオンとして使える（開発版。Arch Linux のパッケージがある）。この README は Windows 版の説明で、
-Linux での入れ方・使い方・違いは [[file:ddskk-bridge-linux.org][ddskk-bridge-linux.org]] にある。
-
-開発計画と経緯は [[file:ddskk-windows-ime-plan.org][ddskk-windows-ime-plan.org]]、Emacs との通信仕様は
-[[file:protocol/specification.org][protocol/specification.org]] にある。
+画面のない専用の Emacs を裏で動かすので、普段使う Emacs を起動しておく必要はない。
 
 * デモ
 メモ帳で DDSKK Bridge を使っているところ。ほかのデモ（辞書登録の中の辞書登録、候補と注釈、DDSKK の拡張、
@@ -29,282 +23,47 @@ DDSKK の普段の入力（漢字変換・送り仮名・カタカナ・英数�
 
 #+HTML: <p align="center"><img src="examples/demo/calendar.gif" width="640"></p>
 
-* 現在の到達点（2026-12-19）
-*版 0.3.1* （変更点は [[file:release-notes/v0.3.1.md][release-notes/v0.3.1.md]]）。setup.exe は [[https://github.com/frenzieddoll/ddskk-bridge/releases][GitHub の Releases]] にある。
+* 入れ方と使い方
+| OS | 状態 | 入れ方 | 説明 |
+|----+------+--------+------|
+| Windows 11（x64） | 0.3.1 を公開中 | [[https://github.com/frenzieddoll/ddskk-bridge/releases][Releases]] の setup.exe。Emacs・DDSKK・辞書も入る | [[file:docs/windows.org][docs/windows.org]] |
+| Linux（fcitx5） | 開発版 | Arch Linux の PKGBUILD。Emacs と辞書は Arch のパッケージを使う | [[file:docs/linux.org][docs/linux.org]] |
 
-できていること:
-- Windows の設定から通常の IME（DDSKK Bridge）として選べ、メモ帳・Brave・Excel・スタートメニューの検索欄
-  （サンドボックス＝AppContainer の中のアプリ）で、DDSKK で変換した日本語をインライン入力できる。
-- 64 ビットのアプリと 32 ビットのアプリの両方で動く。パスワード欄では IME はキーを受け取らない。
-- かな入力、漢字変換、送り仮名、候補一覧（Windows の候補ウィンドウ）、辞書登録、登録の削除（▼で X）、
-  タスクバーの入力モード表示（あ / ア / A）と、その右クリックメニュー（Emacs の再起動、設定・ログを開く、
-  辞書の取り込みなど）。
-- DDSKK が質問するもの（辞書登録、yes / no、文字コードでの入力など）は、候補一覧の場所に入力欄が出て答えられる。
-- 常駐 Emacs が止まっても通常のキー入力は続けられ、次の C-j で起動し直す。
-- 受け取るキー、候補一覧の色、タスクバーの表示文字、IME を使わないアプリを init.el で変えられる。書き間違いがあっても入力は続けられる。
-  init.el を書き換えて再起動していないと、次に IME を使ったときに知らせる。
-- 読みの補完、数値変換、S式の候補、注釈、AZIK など、DDSKK の多くの機能（[[file:ddskk-features.org][ddskk-features.org]]）。
-- setup.exe（Emacs・DDSKK・SKK の辞書を同梱）でのインストール・上書き・アンインストール。辞書は選べる。
-- 個人辞書は UTF-8・改行 LF。ほかで育てた辞書を取り込める（ =--merge-jisyo= ）。
-- 自動テスト: Emacs Lisp（ERT 153 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
-  TSF を通した結合テスト（実機で手動実行）。GitHub Actions で Linux・Windows のテストを回している。
-- 性能（Windows 実機・SKK-JISYO.L・ =tests\run-tsf-bench.ps1= で 20 周、キーの間隔 30 ms。2026-12-19、0.3.1 の開発版）:
-  IME がキーを受けてから DDSKK が答えるまで中央値約 0.9 ms・p99 約 7 ms、アプリで入力して画面に出るまでは
-  中央値約 3 ms・p99 約 11 ms（メモ帳と同じ EDIT。RichEdit では中央値約 5 ms・p99 約 14 ms）。
-  常駐 Emacs のメモリは working set 約 44 MB・private 約 48 MB、待機中の CPU はほぼ 0
-  （2026-12-18、pdmp で起動した同梱の Emacs を普段どおり使っている状態で計測）。どれも計画書の「性能目標」に条件と一緒にある。
-
-これから（計画書の Phase 9）: 文字コードの一覧・部首検索、確定の取り消しと再変換、半角カナのモード、かな入力・親指シフト。
-
-* 制約・未対応
-- *対象*: x64 版 Windows 11（作者の環境は Windows 11 Home）。ARM64 版 Windows には対応しない。
-  Windows 10 や管理者として実行したアプリでは確かめていない。
-- *キーボード*: US 配列で確認している。JIS 配列は未確認（問題が出たら対応する）。
-- *IME が受け取るキー*: 入力の状態で変わる。
-  - ASCII 入力: 既定では C-j だけ。ほかはすべてアプリに渡す。
-  - 日本語入力で、未確定がないとき: 文字・SPC と、既定では C-j。Emacs 風のキー（C-f 等）はアプリに渡す。
-  - 変換中（▽・▼）と、入力欄で答えている間: 修飾キーだけのもの以外、すべてのキーを受け取る。C-g と ESC で取り消せる。
-    Windows の編集のキーは Emacs のキーに読み替える（←→ は C-b・C-f、Home・End は C-a・C-e、Delete は C-d、Ctrl+Z は C-/ など）。
-    矢印キー・Home・End・Delete は ▽ の読みの中で DDSKK と同じに動き、▼ の ↑↓ は確定してアプリに渡す。
-    Emacs のキー（C-f など）そのものと Ctrl+M は、DDSKK の keymap になければ何もしない。
-  init.el の keymap で変えられる（[[file:ddskk-bridge-keys.org][キーの割り当て]]）。C-l は既定では受け取らない（ASCII 入力へは =l= ）。
-- *DDSKK の機能*: 使える機能・使えない機能と設定の例は [[file:ddskk-features.org][ddskk-features.org]]。再変換と確定の取り消しはない。
-  ミニバッファで答える質問（辞書登録、yes / no、文字コード入力 =\= など）は、候補一覧の場所の入力欄で答える。
-  Emacs のウィンドウに一覧を出す機能（文字コードの一覧、部首検索）は見えない。入力欄での編集は上のキーと、Ctrl+←→・Ctrl+BS・Ctrl+Delete（単語単位）、Ctrl+V（貼り付け）。
-  S式の候補（プログラム実行変換）・数値変換・abbrev・接頭辞/接尾辞は使える。
-- *設定*: 設定画面はない。 =~/.ddskk-bridge/user/init.el= を編集し、メニューの「Emacs を再起動」で反映する。
-- *再起動の直後*: Emacs を再起動する（メニューか =/@restart= ）と、変換中のものは消え、入力モードは英数に戻る。
-  タスクバーのモード表示は、次のキーまで前のまま。
-  Emacs が落ちたときは、それに気付いたキーが 1 つ効かない（C-j なら 2 回押す。そのキーを Emacs が処理したか分からないため）。
-- *Emacs の中*: 既定では Windows 版 Emacs（名前が emacs で始まる .exe）で IME を無効にする（Emacs 自身の DDSKK を使う）。
-  =ddskk-bridge-disabled-applications= で変えられる。
-- *初回*: 最初の C-j で常駐 Emacs を起動するので、少し待つ（基本の辞書 L だけなら、最初の変換まで約 0.3 秒。インストールのときに
-  「日本語入力を速く始める」を外したときは約 0.6 秒。追加の辞書が多いほど延びる）。
-- *setup.exe にはコード署名がない* 。実行時に SmartScreen の警告が出る。
-- 不具合が出たら Win+Space で Microsoft IME に戻し、アンインストールすれば元に戻る。
-  試す前に復元ポイントを作り、別の IME が使えることを確かめておくとよい。
-
-* 作成環境
-| 項目 | 版 |
-|------+----|
-| 開発 | Arch Linux（WSL2）と、同じ PC の Windows 11 Home（x64、ビルド 26300）の実機 |
-| Rust | 1.95.0（rust-toolchain.toml で固定。x86_64 / i686-pc-windows-msvc） |
-| Windows のビルド環境 | Visual Studio 2022 Build Tools 17.14（MSVC 14.44）、Windows SDK 10.0.26100、windows-rs 0.101 |
-| Emacs | GNU Emacs 31.1（同梱するのは GNU 公式の Windows 版から必要な部分だけ） |
-| DDSKK | upstream の固定コミット e8bf68b2（2026-03-29） |
-| 共通辞書 | SKK-JISYO.L ほか 21 個（skk-dev/dict の固定コミット 0a164e6b、配布元のまま） |
-| インストーラー | Inno Setup 6 |
-| CI | GitHub Actions（ubuntu-latest、windows-latest） |
-| 作者の環境での併用 | AutoHotkey による Emacs 風キー（C-g→ESC など）。なくても使える |
-
-* 利用者向け
-Windows 版の説明。Linux は [[file:ddskk-bridge-linux.org][ddskk-bridge-linux.org]] 。
-
-** インストール
-[[https://github.com/frenzieddoll/ddskk-bridge/releases][GitHub の Releases]] から ddskk-bridge-VERSION-setup.exe を
-ダウンロードして実行する（管理者権限が要る。自分でビルドするときは下の「開発者向け → setup.exe を作る」）。Emacs、DDSKK、SKK の辞書を同梱しているので、
-ほかに入れるものはない。 =C:\Program Files\ddskk-bridge= に入り、ログオン時に常駐ランチャー
-（ddskk-bridge-server.exe）が起動する。アンインストールは「設定 → アプリ」から。
-上書きもアンインストールも、PC の再起動は要らない。使用中だった DLL は次の再起動で消える。
-上書きの前から開いていたアプリは、起動し直すまで前の版の IME を使う。
-
-辞書を選ぶ画面の次の「オプション」で、「日本語入力を速く始める」を選べる（既定で選ぶ）。インストールのときに DDSKK と
-選んだ辞書を読み込んだ Emacs を作っておき（ =emacs\ddskk-bridge.pdmp= ）、常駐 Emacs をそこから起動する。
-インストールが約 20 秒延び、ディスクを 25〜45 MB 使う。個人設定と個人辞書は、今までどおり起動のときに読む。
-
-同じ画面の「変換中に Emacs のキーを使う」（既定では選ばない）を選ぶと、変換中（▽ と登録の欄）に C-f C-b C-a C-e C-d C-h が
-Emacs と同じに動く（そのあいだ、アプリの Ctrl+F などは効かない）。詳しくはマニュアルの =ddskk-bridge-emacs-keys= 。
-
-** 使い方
-インストール後、設定の「時刻と言語 → 言語と地域 → 日本語 → 言語のオプション → キーボード」に
-DDSKK Bridge が加わる（現れなければ「キーボードの追加」から選ぶ）。Win+Space で切り替える。
-ASCII 入力から始まり、C-j で日本語入力、 =l= で ASCII 入力に戻る。あとは DDSKK と同じ
+入れた後は、どちらも C-j で日本語入力、 =l= で英数に戻る。あとは DDSKK と同じ
 （大文字で変換開始、SPC で次の候補、x で前の候補、候補がなくなれば辞書登録）。
-入力モードは全体で1つで、アプリや入力欄を移っても変わらない。未確定の文字はフォーカスを失うと取り消す。
 
-タスクバーの入力モード表示（あ / ア / A）を右クリックすると、次のメニューが出る。
-| 項目 | すること |
-|------+----------|
-| Emacs を再起動（設定を読み直す） | 保存待ちの個人辞書を保存してから常駐 Emacs を終わらせ、起動し直す（1 秒ほど） |
-| 設定ファイルを開く（init.el） | =~/.ddskk-bridge/user/init.el= を開く。なければ、入っている追加の辞書を使う設定だけのものを作る |
-| 設定フォルダを開く | =~/.ddskk-bridge/user= をエクスプローラーで開く |
-| 個人辞書を取り込む… | 辞書ファイルを選んで個人辞書に取り込む |
-| ログを開く | =%LOCALAPPDATA%\ddskk-bridge\emacs.log= を開く |
-| バージョン情報 | ddskk-bridge・Emacs・DDSKK の版を出す |
-メニューの仕事は常駐ランチャー（ddskk-bridge-server.exe）がする。そのため、スタートメニューの検索欄のような
-サンドボックスの中のアプリで開いても使える。
+* できること
+- かな入力、漢字変換、送り仮名、候補一覧、辞書登録、登録の削除、読みの補完、数値変換、S式の候補、注釈、AZIK など、
+  DDSKK の多くの機能（[[file:docs/features.org][使えるもの・使えないもの]]）
+- 受け取るキー、候補一覧の色とフォント、モードの表示文字、IME を使わないアプリを init.el で変える。書き間違いがあっても入力は続けられる
+- 個人辞書は UTF-8。ほかで育てた SKK の辞書を取り込める
+- 常駐 Emacs が止まっても通常のキー入力は続けられ、次の C-j で起動し直す
+- 変換する読みを PC の外に送らない
 
-インストーラーで「bridge: IME のコマンド」を選ぶと（既定では選ばない）、同じ操作を文字で打ってもできる。
-日本語入力で =/@restart SPC RET= と打つと yes か no かを尋ねるので、 =yes RET= で Emacs を再起動する
-（ =no RET= か C-g なら何もしない）。説明の文字は文書に入らず、個人辞書にも覚えない。
-上書きインストールで使い始めるときは、init.el に =(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")= を足して再起動する。
-くわしくは [[file:ddskk-bridge-manual.org][マニュアル]] の「コマンド」。
+これから: 文字コードの一覧・部首検索、確定の取り消しと再変換、半角カナのモード、かな入力・親指シフト。
 
-** 設定
-設定しなくても使える。変えたいときは、タスクバーの入力モード表示を右クリックし、「設定ファイルを開く（init.el）」で
-=~/.ddskk-bridge/user/init.el= を開く（ =~= は =%USERPROFILE%= ）。書き換えたら「Emacs を再起動」で反映する。
+* 説明書
+使う人向け。設定は両方の OS で共通。
+| 読むもの | 中身 |
+|----------+------|
+| [[file:docs/windows.org][docs/windows.org]] | Windows での入れ方・使い方・制約・困ったとき |
+| [[file:docs/linux.org][docs/linux.org]] | Linux（fcitx5）での入れ方・使い方・制約・困ったとき |
+| [[file:docs/manual.org][docs/manual.org]] | 設定できるものの一覧と説明（フォント・色・辞書・コマンドなど） |
+| [[file:docs/keys.org][docs/keys.org]] | キーの割り当て |
+| [[file:docs/features.org][docs/features.org]] | DDSKK の機能のうち、使えるもの・使えないものと、使うための設定 |
+| [[file:examples/user-init.el][examples/user-init.el]] | 設定の実例（作者の設定） |
 
-書き方は通常の DDSKK と同じで、 =skk-= で始まる変数はほとんどそのまま使える。まずは次のうち、要る行だけを書けばよい。
-#+begin_src emacs-lisp
-;; DDSKK の設定
-(setq skk-egg-like-newline t)            ; 変換中の RET は確定だけ（改行しない）
-(setq skk-japanese-message-and-error t)  ; メッセージを日本語にする
-(setq skk-show-annotation t)             ; 候補の注釈を出す
-(setq skk-auto-insert-paren t)           ; 「 を打つと 」 も入れる
+SKK の使い方は DDSKK のマニュアルの [[https://ddskk.readthedocs.io/ja/latest/05_basic.html][基本的な使い方]] を参照。
 
-;; DDSKK Bridge だけの設定
-(ddskk-bridge-add-jisyo "SKK-JISYO.lisp" 'first) ; 日付など。インストーラーで選んだ追加の辞書を使う
-(ddskk-bridge-add-jisyo "SKK-JISYO.jinmei")      ; 人名
-(setq ddskk-bridge-panel-font-percent 175)       ; 候補一覧の文字の大きさ（既定は 150）
-(add-to-list 'ddskk-bridge-disabled-applications "mstsc") ; IME を使わないアプリ
-#+end_src
-書き間違いがあっても日本語入力は使える。エラーの手前までの設定で動き、ファイルと行番号を知らせる。
+開発する人向け。
+| 読むもの | 中身 |
+|----------+------|
+| [[file:docs/dev/development.org][docs/dev/development.org]] | 構成、テスト、パッケージの作り方、リリースの前の確認 |
+| [[file:protocol/specification.org][protocol/specification.org]] | Emacs との通信の仕様 |
+| [[file:docs/dev/engine.org][docs/dev/engine.org]] | DDSKK を外から動かす部分の作りと、DDSKK を更新するときの手順 |
+| [[file:docs/dev/windows-plan.org][docs/dev/windows-plan.org]]、[[file:docs/dev/fcitx5-plan.org][fcitx5-plan.org]] | 計画と経緯 |
+| [[file:docs/dev/feature-check.org][docs/dev/feature-check.org]]、[[file:docs/dev/manual-comparison.org][manual-comparison.org]] | DDSKK の機能を本物と比べた記録 |
+| [[file:docs/dev/upstream-bugs.org][docs/dev/upstream-bugs.org]] | 本家 DDSKK で見つけた不具合 |
 
-もっと変えたいとき:
-| 知りたいこと | 読むもの |
-|--------------+----------|
-| 受け取るキーとその動き（どの keymap に書くか、目的別の書き方） | [[file:ddskk-bridge-keys.org][ddskk-bridge-keys.org]] |
-| 色、フォント、タスクバーの文字、辞書の足し方など、DDSKK Bridge だけの設定 | [[file:ddskk-bridge-manual.org][ddskk-bridge-manual.org]] |
-| DDSKK の機能のうち、使えるもの・使えないもの | [[file:ddskk-features.org][ddskk-features.org]] |
-| DDSKK の設定（ローマ字の規則、送り仮名、補完、AZIK など） | DDSKK のマニュアルの [[https://ddskk.readthedocs.io/ja/latest/06_apps.html][便利な応用機能]]・[[https://ddskk.readthedocs.io/ja/latest/07_other-IM.html][ローマ字入力以外の入力方式]] |
-| SKK の使い方 | DDSKK のマニュアルの [[https://ddskk.readthedocs.io/ja/latest/05_basic.html][基本的な使い方]] |
-| 設定の実例（作者の設定） | [[file:examples/user-init.el][examples/user-init.el]]（ =C:\Program Files\ddskk-bridge\doc\user-init-example.el= と同じ） |
-
-** 辞書
-基本の辞書（SKK-JISYO の L・ML・M・S のどれか。既定は L）と、追加の辞書（人名・地名・駅名・郵便番号・日付など、SKK の辞書 17 個と、IME のコマンドの辞書。既定はなし）を
-インストーラーで選ぶ。後から変えるときは setup.exe をもう一度実行する（外した辞書は消える）。追加の辞書を使うには、
-上の例のように =ddskk-bridge-add-jisyo= を書く。初めてインストールしたときは、選んだ辞書を使う init.el が自動でできる。
-自分で用意した辞書は =~/.ddskk-bridge/jisyo= に置く。
-
-個人辞書は =~/.ddskk-bridge/user/jisyo= 。通常の Emacs の DDSKK とは分けている。両方から同じ個人辞書のファイルを
-使う設定にはしないこと（互いに上書きする）。Linux の DDSKK などで育てた個人辞書は、
-メニューの「個人辞書を取り込む…」で足せる（今の個人辞書の内容と順番は変わらない）。
-*使っている間に個人辞書のファイルを直接置き換えないこと* （メモリ上の辞書で上書きされる）。
-
-** 困ったとき
-*** C-g や ESC を押しても取り消せない
-辞書登録や変換から戻れず、どのアプリでも同じなら、ほかの常駐プログラムが ESC を全体のホットキーとして
-登録しているかもしれない。そのあいだ、ESC はどのアプリにも IME にも届かない（AutoHotkey で C-g を ESC に
-変えているなら C-g も効かない）。画面の録画ソフトなど、最近起動したものを終了して確かめ、原因だったら
-そのソフトのショートカットを変える。実例: Screen To Gif（ストア版）を起動しているあいだ、
-ESC が届かなかった。
-
-ほかのキーが効かないときも同じことを疑う。開発者向け: 環境変数 =DDSKK_BRIDGE_TRACE= で DLL の記録を取り、
-キーを「離した」（Up）だけがあって「押した」（Down）がなければ、この状態である。
-
-** 通信と安全
-- 標準の構成では、変換する読みを PC の外に送らない。同梱の Emacs には Web やメールの Lisp を入れておらず、
-  常駐 Emacs からの接続はこの PC の中だけに限っている。
-- そのため、skk-search-web などの Web を使う候補と、ほかの PC にある辞書サーバー（skkserv）は使えない。この PC の中（127.0.0.1）の辞書サーバーは使える。
-- これは、DDSKK の説明どおりに設定しただけで外と通信してしまうのを防ぐもので、Lisp を閉じ込める仕組みではない。
-  init.el は何でも書ける Lisp なので、制限をわざと外すことや、ほかのプログラムを起動して通信することまでは防げない。
-- DDSKK は、辞書の候補が S式（ =(current-time-string)= など）だと、それを実行する。出所の分からない辞書や設定ファイルは使わないこと。
-  ほかの人の辞書を個人辞書に取り込んだときも、その辞書の S式は個人辞書に入り、実行されるようになる。
-- 「bridge: IME のコマンド」の辞書（既定では入れない）でできるのは、右クリックのメニューと同じ 6 つの操作だけで、どれも実行する前に
-  yes か no かを尋ねる。尋ねるのは打ち間違いを防ぐためで、キーを送り込めるプログラムからの操作は防げない。
-  自分でコマンドを書くとき（ =ddskk-bridge-on-commit= 。どんな Lisp でも実行できる）は、マニュアルの注意を読むこと。
-
-** ライセンスと同梱物
-GPL-3.0-or-later（[[file:LICENSE][LICENSE]]）。同梱物（Emacs、DDSKK、SKK の辞書、Rust のクレート）のライセンスと
-ソースの入手先は、インストール先の =licenses\= にある。
-Emacs と、その DLL（libgmp・libwinpthread）のソースは、0.2.0 から setup.exe と同じ場所に置く。
-
-* 開発者向け
-** 構成
-| 場所 | 中身 |
-|------+------|
-| crates/frontend | OS に依存しないフロントエンド。キーの振り分けを、Emacs のサーバーとのやりとりにつなぐ（ほかの OS の IME からも使える） |
-| crates/windows-tsf | TSF の DLL（ddskk_bridge_tsf.dll）。Windows のキーの変換、未確定文字列、候補一覧・登録欄のウィンドウ、モード表示 |
-| crates/fcitx5 | Linux の fcitx5 のアドオン（開発中。[[file:ddskk-fcitx5-plan.org][ddskk-fcitx5-plan.org]]）。Rust の本体と、fcitx5 の API を呼ぶ薄い C++（addon/） |
-| crates/launcher | 常駐ランチャー ddskk-bridge-server.exe。名前付きパイプで DLL を受け、Emacs を起動して中継する。 =--merge-jisyo= ・ =--command= |
-| crates/routing | どのキーを DDSKK に送るかの状態機械（OS に依存しない） |
-| crates/protocol、crates/ipc-client | Emacs との通信（JSON Lines）の型とクライアント |
-| crates/cli | ddskk-cli。端末から本物の DDSKK を動かす（テスト・計測用） |
-| crates/tsf-harness | TSF を通した結合テスト・計測用のテストウィンドウ |
-| lisp/ | ddskk-bridge-init.el（IME に要る DDSKK 設定）、ddskk-engine.el・ddskk-engine-loop.el・ddskk-engine-adapter.el・ddskk-engine-document.el（DDSKK を外から1キーずつ動かす。順に、セッション、コマンドループ、DDSKK の内部に触るところ、文書の写し）、ddskk-bridge-commands.el（辞書の候補に書くコマンド）、ddskk-server.el（常駐サーバー）、ddskk-bridge-jisyo.el（個人辞書の正規化・マージ）、ddskk-bridge-dictionaries.el（共通・追加の辞書）、ddskk-bridge-keys.el（受け取るキー）、ddskk-bridge-frontend.el（色・表示文字・使わないアプリ）、ddskk-bridge-network.el（外への接続を止める）、ddskk-bridge-study.el（文脈の学習の保存）、ddskk-bridge-dump.el（インストールのときに pdmp を作る） |
-| dict/ | SKK-JISYO.bridge（IME のコマンドの辞書。インストーラーで選ぶ） |
-| assets/ | アイコン。原本は icon.svg（24 px 以下は icon-small.svg）で、ほかは tools/generate-icons.py で作る |
-| tools/ | アイコンの生成と、EXE・DLL への埋め込み（windows-resource.rs） |
-| installer/ | setup.exe の作成（build-package.ps1、ddskk-bridge.iss）と開発用の登録スクリプト（install.ps1） |
-| packaging/aur/、packaging/arch/ | fcitx5 のアドオンの Arch Linux のパッケージ（PKGBUILD）。aur は利用者向けで GitHub から、arch は開発用で作業中のツリーから作る |
-| tests/ | ERT、結合テストのスクリプトと fixtures |
-| release-notes/ | リリースの説明。タグと同じ名前のファイルを CI が使う |
-
-キー1つの流れ: アプリ → TSF → DLL（routing が DDSKK に送るか決める）→ 名前付きパイプ → ランチャー →
-TCP（認証付き）→ 常駐 Emacs の DDSKK → 未確定・確定・候補一覧を返す → DLL がアプリの文書に反映する。
-常駐 Emacs の中では、通信を受けるメインスレッドと、DDSKK を動かすスレッドを分けている。DDSKK が次のキーや
-ミニバッファの答えを待つときは、そのまま待ち、次のキーで続きを動かす。くわしくは
-[[file:ddskk-bridge-engine-refactoring-plan.org][ddskk-bridge-engine-refactoring-plan.org]]。
-
-** テスト
-DDSKK を固定コミット（e8bf68b2）でチェックアウトし、そのディレクトリを渡す。
-#+begin_src sh
-git clone https://github.com/skk-dev/ddskk.git ~/.ddskk-bridge/ddskk
-git -C ~/.ddskk-bridge/ddskk checkout e8bf68b2
-tests/run-tests.sh ~/.ddskk-bridge/ddskk                 # ERT（テスト用辞書）
-tests/run-tests.sh ~/.ddskk-bridge/ddskk SKK-JISYO.L     # ERT（実際の辞書）
-cargo test                                            # Rust の単体テスト
-tests/run-cli-test.sh ~/.ddskk-bridge/ddskk              # Rust CLI → Emacs → DDSKK
-tests/run-cli-test.sh ~/.ddskk-bridge/ddskk --dump       # 同じテストを、pdmp から起動した Emacs で
-tests/run-fcitx5-test.sh ~/.ddskk-bridge/ddskk          # fcitx5 のアドオン → Emacs → DDSKK（デスクトップは要らない）
-tests/run-merge-test.sh ~/.ddskk-bridge/ddskk           # 個人辞書の取り込み（Linux）
-#+end_src
-
-Windows（PowerShell）では次のとおり。Emacs と cargo（MSVC）が PATH にあること（別の Emacs は =-Emacs PATH= ）。
-#+begin_src powershell
-powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1 $HOME\.ddskk-bridge\ddskk
-powershell -ExecutionPolicy Bypass -File tests\run-cli-test.ps1 $HOME\.ddskk-bridge\ddskk          # -Dump で pdmp から
-powershell -ExecutionPolicy Bypass -File tests\run-merge-test.ps1 $HOME\.ddskk-bridge\ddskk   # --merge-jisyo
-#+end_src
-
-TSF を通した結合テスト（Windows 実機）。テスト用のウィンドウが、インストール済みの DDSKK Bridge で
-tests/fixtures/e2e-cases.txt（CLI のテストと共通）のキーを自分に打ち込み、EDIT と RichEdit の
-両方で結果を確かめる。パスワード欄で IME がキーを受け取らないこと、Emacs が止まったときの動作も確かめる。
--Settings keys（既定の all に含む）は、個人設定で IME のキーを変えた状態（tests/fixtures/keys-init.el）でも同じように確かめる。
--Control lifetime（既定の all に含む）は COM の寿命のテストで、別の日本語 IME（Microsoft IME が要る）との
-切替を繰り返し、入力中・候補一覧・辞書登録の途中でアプリを終わらせて、何も残らないことを確かめる。
--AppContainer を付けるとテスト用のウィンドウをサンドボックス（AppContainer）の中で動かし、
--Arch x86 で 32 ビットのウィンドウを使う。別の Emacs を一時 HOME で動かすので、普段の個人辞書は使わない。
-インストール済みの DLL（setup.exe で入れたものでよい）が環境変数で有効になるトレースを書き、テストはそれで結果を確かめる。
--Install はビルドして installer\install.ps1 で入れ直す（UAC の確認が出る）ので、setup.exe で入れた環境では使わない。
-実行中の数分はキーボードとマウスに触れないこと（キーはフォーカスのあるウィンドウに届く）。
-#+begin_src powershell
-powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-bridge\ddskk [-Control edit|richedit|password|lifetime|all] [-Settings default|keys|all] [-AppContainer] [-Arch x86] [-Emacs PATH] [-Install]
-powershell -ExecutionPolicy Bypass -File tests\run-tsf-bench.ps1 $HOME\.ddskk-bridge\ddskk $HOME\.ddskk-bridge\SKK-JISYO.L   # 遅延の計測
-#+end_src
-
-CLI で本物の DDSKK を操作する（~/.ddskk-bridge/ の設定・辞書を使う）。
-#+begin_src sh
-cargo run -p ddskk-bridge-cli -- "C-j Kanji SPC RET"
-cargo run -p ddskk-bridge-cli                            # 1 行ずつ対話的に入力
-#+end_src
-
-CI（.github/workflows/ci.yml）は、Linux で fmt・clippy・テスト、Arch Linux のコンテナで ERT・CLI・辞書取り込み・fcitx5 のテストと
-利用者向けパッケージ（packaging/aur）のビルドとインストール、Windows で clippy（x64・x86）・テスト・
-パッケージの組み立てと、同梱 Emacs での ERT・CLI・辞書取り込みのテストを回す。TSF の結合テストは実機で流す。
-
-** setup.exe を作る
-普段のユーザーで。git、MSVC Build Tools、Inno Setup 6 が要る。
-#+begin_src powershell
-powershell -ExecutionPolicy Bypass -File installer\build-package.ps1
-# → target\package\ddskk-bridge-VERSION-setup.exe
-#   -NoSetup なら target\package\stage（インストールされるツリー）まで
-#   -Sources を付けると、同梱する Emacs と DLL のソースを target\package\sources に集める
-#+end_src
-Emacs・DDSKK・辞書は固定した版をダウンロードし、ハッシュを確かめて使う（ =target\package\cache= に残る）。
-Cargo.toml の版を上げ、 =release-notes/vX.Y.Z.md= を書いてから、GitHub でタグ =vX.Y.Z= を打つと、CI が setup.exe を作り、同梱する Emacs と DLL（libgmp・libwinpthread）の
-ソースアーカイブと一緒にリリースの下書きに付ける。
-
-** 開発中のビルドを直接入れる
-setup.exe を使わずに、ビルドした DLL とランチャーを登録する方法。setup.exe で入れたものとは
-同じ場所を使うので、どちらか一方だけにする。
-- =~/.ddskk-bridge/ddskk= に DDSKK（固定コミット）、 =~/.ddskk-bridge/SKK-JISYO.L= に辞書を置く。
-- emacs が PATH にあること（別の場所なら環境変数 =DDSKK_BRIDGE_EMACS= で指定）。
-#+begin_src powershell
-# 普段のユーザーで、リポジトリのディレクトリで
-cargo build --release -p ddskk-bridge-tsf -p ddskk-bridge-launcher
-cargo build --release --target i686-pc-windows-msvc -p ddskk-bridge-tsf   # 32 ビットアプリ用の DLL
-# 管理者の PowerShell で、リポジトリのディレクトリで
-powershell -ExecutionPolicy Bypass -File installer\install.ps1              # 登録
-powershell -ExecutionPolicy Bypass -File installer\install.ps1 -Uninstall   # 解除
-#+end_src
+* ライセンス
+GPL-3.0-or-later（[[file:LICENSE][LICENSE]]）。setup.exe の同梱物については [[file:docs/windows.org][docs/windows.org]] の「ライセンスと同梱物」を参照。
