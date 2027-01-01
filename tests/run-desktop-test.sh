@@ -4,17 +4,17 @@
 # 使い方: tests/run-desktop-test.sh [--show] [--gap MS] DDSKK_CHECKOUT_DIR [VIA...]
 #   VIA: x11-gtk3 x11-gtk4 x11-qt6（X11 と、fcitx5 の GTK・Qt のモジュール）、
 #        wayland-gtk3 wayland-gtk4 wayland-qt6（sway と、Wayland の入力の仕組み）。
-#        既定は全部。sway か wtype がなければ、Wayland の分は飛ばす
+#        既定は全部。sway がなければ、Wayland の分は飛ばす
 #   --show  見えないところではなく、今のデスクトップのウィンドウの中で、1つずつ流す。打ち込まれる様子と候補一覧が見える
 # 別の X サーバー・D-Bus・fcitx5・Emacs・HOME を使うので、普段のものには触れず、
 # 実行中もキーボードを使える。要るもの: fcitx5-gtk fcitx5-qt python-gobject
 # python-pyqt6 gtk3 gtk4 libxtst xorg-server-xvfb（--show では xorg-xwayland）、
-# Wayland の分には sway wtype qt6-wayland。
+# Wayland の分には sway qt6-wayland（とビルドに wayland libxkbcommon）。
 set -eu
-show= gap=15
+show= gap=
 while [ $# -gt 0 ]; do
   case $1 in
-    --show) show=1; [ "$gap" != 15 ] || gap=80 ;;
+    --show) show=1 ;;
     --gap) gap=$2; shift ;;
     *) break ;;
   esac
@@ -25,16 +25,26 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 ddskk=$1; shift
 if [ $# -eq 0 ]; then
   set -- x11-gtk3 x11-gtk4 x11-qt6
-  if command -v sway >/dev/null && command -v wtype >/dev/null; then
+  if command -v sway >/dev/null; then
     set -- "$@" wayland-gtk3 wayland-gtk4 wayland-qt6
   else
-    echo "SKIP  wayland (sway and wtype are needed)"
+    echo "SKIP  wayland (sway is needed)"
   fi
 fi
 build=$root/target/fcitx5
 cases=$root/tests/fixtures
 cmake -S "$root/crates/fcitx5/addon" -B "$build" >/dev/null
 cmake --build "$build" >/dev/null
+case " $*" in
+  *" wayland-"*)
+    # Wayland の仮想キーボード。
+    protocol=$root/tests/desktop/virtual-keyboard-unstable-v1.xml
+    wayland-scanner client-header "$protocol" "$build/virtual-keyboard-client.h"
+    wayland-scanner private-code "$protocol" "$build/virtual-keyboard.c"
+    # shellcheck disable=SC2046
+    cc -Wall -Wextra -O1 -I "$build" -o "$build/test-keyboard" "$root/tests/desktop/keyboard.c" \
+      "$build/virtual-keyboard.c" $(pkg-config --cflags --libs wayland-client xkbcommon) ;;
+esac
 . "$root/tests/test-home.sh"
 
 # in_session VAR=VALUE... COMMAND...: $home と、それだけの D-Bus の中で動かす。
@@ -46,7 +56,7 @@ in_session() {
     FCITX_ADDON_DIRS="$build:$(pkg-config --variable=libdir Fcitx5Core)/fcitx5" \
     FCITX_DATA_DIRS="$build:/usr/share/fcitx5" \
     DDSKK_BRIDGE_SERVER="$build/cargo/release/ddskk-bridge-server" DDSKK_BRIDGE_LISP="$root/lisp" \
-    TYPE="$root/tests/desktop/type.py" LOG="$home/fcitx5.log" GAP="$gap" RESET="$reset" CASES="$files" \
+    TYPE="$root/tests/desktop/type.py" KEYBOARD="$build/test-keyboard" LOG="$home/fcitx5.log" GAP="$gap" RESET="$reset" CASES="$files" \
     timeout 600 dbus-run-session --config-file="$home/dbus.conf" -- env "$@"
 }
 
@@ -93,9 +103,18 @@ C
   return "$(cat "$home/result" 2>/dev/null || echo 1)"
 }
 
+# キーの間隔。Wayland（wlroots）は、アプリの状態が変わった直後に届いた確定を
+# 捨てる。起動してすぐの変換は遅いので、人に打てない速さだとそれに当たる。
+gap_of() {
+  if [ -n "$gap" ]; then echo "$gap"
+  elif [ -n "$show" ]; then echo 80
+  else case $1 in wayland-*) echo 60 ;; *) echo 15 ;; esac
+  fi
+}
+
 # run_via VIA SETTINGS: サブシェルで呼ぶ。SETTINGS は default か keys。
 run_via() {
-  via=$1 settings=$2
+  via=$1 settings=$2 gap=$(gap_of "$1")
   setup_test_home "$root" "$ddskk"
   pids=
   trap 'for p in $pids; do kill "$p" 2>/dev/null || :; done; wait; rm -rf "$home"' EXIT

@@ -40,7 +40,7 @@ jobs:
       DDSKK: /tmp/ddskk
     steps:
       - name: Install the packages
-        run: pacman -Syu --noconfirm --needed base-devel cmake emacs-nox fcitx5 git rust skk-jisyo fcitx5-gtk fcitx5-qt gtk3 gtk4 libxtst noto-fonts-cjk python-gobject python-pyqt6 qt6-wayland sway wtype xorg-server-xvfb
+        run: pacman -Syu --noconfirm --needed base-devel cmake emacs-nox fcitx5 git rust skk-jisyo fcitx5-gtk fcitx5-qt gtk3 gtk4 libxtst noto-fonts-cjk python-gobject python-pyqt6 qt6-wayland sway xorg-server-xvfb
       - uses: actions/checkout@v7
       # The commit the PKGBUILD uses ($DdskkCommit in build-package.ps1).
       - name: Fetch DDSKK

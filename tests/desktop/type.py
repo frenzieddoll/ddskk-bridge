@@ -3,8 +3,8 @@
 
 Run by tests/run-desktop-test.sh; the counterpart of the window of
 crates/tsf-harness on Windows. The window shows the field and the results
-as they come. The keys are those of XTEST, or with WAYLAND_DISPLAY of wtype,
-so they take the same way as from a keyboard; what is compared is what an application can know: its text, and
+as they come. The keys are those of XTEST, or with WAYLAND_DISPLAY of
+keyboard.c, so they take the same way as from a keyboard; what is compared is what an application can know: its text, and
 the preedit. The lists and messages of the panel are left to
 tests/run-fcitx5-test.sh.
 
@@ -89,25 +89,27 @@ class Keyboard:
 
 
 class WaylandKeyboard:
-    """wtype: a virtual keyboard with just the keys it needs."""
+    """keyboard.c, built by tests/run-desktop-test.sh."""
+
+    def __init__(self):
+        self.process = subprocess.Popen(
+            [os.environ["KEYBOARD"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        if self.process.stdout.readline() != "ready\n":
+            raise RuntimeError("no virtual keyboard")
 
     def focus(self, _):
         """The compositor does it."""
 
-    def code(self, _):
-        return True
+    def ask(self, line):
+        print(line, file=self.process.stdin, flush=True)
+        return self.process.stdout.readline() == "ok\n"
+
+    def code(self, name):
+        return self.ask("? " + name)
 
     def press(self, names):
-        mods = [{"Control_L": "ctrl", "Shift_L": "shift"}[n] for n in names[:-1]]
-        args = [a for m in mods for a in ("-M", m)]
-        if len(names[-1]) > 1:
-            args += ["-k", names[-1]]
-        elif mods:
-            args += [names[-1]]
-        else:
-            args += ["--", names[-1]]
-        args += [a for m in mods for a in ("-m", m)]
-        subprocess.run(["wtype", *args], check=True)
+        if not self.ask(" ".join(names)):
+            raise RuntimeError(f"cannot press {names}")
 
 
 def parse_keys(notation):
@@ -341,8 +343,10 @@ class Test:
 
 
 def main():
+    # Before the window, as on a desktop.
+    keyboard = WaylandKeyboard() if os.environ.get("WAYLAND_DISPLAY") else Keyboard()
     ui = {"gtk3": Gtk3, "gtk4": Gtk4, "qt6": Qt6}[TOOLKIT]("DDSKK Bridge test: " + TOOLKIT)
-    test = Test(ui, WaylandKeyboard() if os.environ.get("WAYLAND_DISPLAY") else Keyboard())
+    test = Test(ui, keyboard)
     ui.later(0, test.step)
     ui.run()
     return 1 if test.failures else 0
