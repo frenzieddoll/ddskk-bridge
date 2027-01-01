@@ -1,0 +1,232 @@
+#include "engine.h"
+
+#include <cstdlib>
+#include <ctime>
+#include <stdexcept>
+#include <utility>
+
+#include <fcitx-utils/capabilityflags.h>
+#include <fcitx-utils/key.h>
+#include <fcitx/candidatelist.h>
+#include <fcitx/event.h>
+#include <fcitx/inputpanel.h>
+#include <fcitx/text.h>
+#include <fcitx/userinterface.h>
+
+using namespace fcitx;
+
+namespace {
+
+class Candidate : public CandidateWord {
+public:
+    Candidate(DdskkEngine *engine, size_t index, std::string text)
+        : CandidateWord(Text(std::move(text))), engine_(engine),
+          index_(index) {}
+
+    void select(InputContext *ic) const override {
+        engine_->select(ic, index_);
+    }
+
+private:
+    DdskkEngine *engine_;
+    size_t index_;
+};
+
+const char *launcher() {
+    const char *path = std::getenv("DDSKK_BRIDGE_SERVER");
+    return path && *path ? path : DDSKK_BRIDGE_LAUNCHER;
+}
+
+/// `text` with the caret at byte `cursor`.
+Text line(const char *text, size_t cursor, TextFormatFlags format = TextFormatFlags()) {
+    Text result(text, format);
+    result.setCursor(static_cast<int>(cursor));
+    return result;
+}
+
+} // namespace
+
+DdskkEngine::DdskkEngine(Instance *instance)
+    : instance_(instance), session_(ddskk_new(launcher())) {
+    if (!session_) {
+        throw std::runtime_error("ddskk-bridge: cannot make a session");
+    }
+}
+
+void DdskkEngine::activate(const InputMethodEntry & /*entry*/,
+                           InputContextEvent &event) {
+    focus(event.inputContext());
+}
+
+void DdskkEngine::deactivate(const InputMethodEntry & /*entry*/,
+                             InputContextEvent &event) {
+    // Another input context may have been activated first.
+    if (ic_.get() == event.inputContext()) {
+        leave();
+    }
+}
+
+void DdskkEngine::reset(const InputMethodEntry & /*entry*/,
+                        InputContextEvent &event) {
+    if (ic_.get() == event.inputContext()) {
+        ddskk_reset(session_.get());
+        render();
+    }
+}
+
+void DdskkEngine::keyEvent(const InputMethodEntry & /*entry*/,
+                           KeyEvent &event) {
+    focus(event.inputContext());
+    const Key key = event.rawKey();
+    const uint32_t result = ddskk_key(
+        session_.get(), static_cast<uint32_t>(key.sym()),
+        Key::keySymToUnicode(key.sym()),
+        static_cast<uint32_t>(key.states()), event.isRelease());
+    // A text comes before a key given back to the application.
+    if (result & DDSKK_CHANGED) {
+        render();
+    } else {
+        schedule();
+    }
+    if (result & DDSKK_TAKEN) {
+        event.filterAndAccept();
+    }
+}
+
+std::string DdskkEngine::subModeLabelImpl(const InputMethodEntry & /*entry*/,
+                                          InputContext & /*ic*/) {
+    return mode_;
+}
+
+void DdskkEngine::select(InputContext *ic, size_t index) {
+    if (ic_.get() == ic) {
+        ddskk_select(session_.get(), index);
+        render();
+    }
+}
+
+void DdskkEngine::focus(InputContext *ic) {
+    if (ic_.get() == ic) {
+        return;
+    }
+    leave();
+    ic_ = ic->watch();
+    ddskk_focus_in(session_.get(), ic->program().c_str());
+    render();
+}
+
+void DdskkEngine::leave() {
+    ddskk_focus_out(session_.get());
+    render();
+    ic_.unwatch();
+}
+
+void DdskkEngine::render() {
+    schedule();
+    auto *ic = ic_.get();
+    if (!ic) {
+        return;
+    }
+    DdskkCommit commit;
+    while (ddskk_take_commit(session_.get(), &commit)) {
+        if (commit.cursor >= 0 && ic->capabilityFlags().test(
+                                      CapabilityFlag::CommitStringWithCursor)) {
+            ic->commitStringWithCursor(commit.text,
+                                       static_cast<size_t>(commit.cursor));
+        } else {
+            ic->commitString(commit.text);
+        }
+    }
+
+    DdskkView view;
+    if (!ddskk_view(session_.get(), &view)) {
+        return;
+    }
+    auto &panel = ic->inputPanel();
+    panel.reset();
+    const bool inline_preedit =
+        ic->capabilityFlags().test(CapabilityFlag::Preedit);
+    Text above;
+    if (view.preedit) {
+        if (inline_preedit) {
+            panel.setClientPreedit(line(view.preedit, view.preedit_cursor,
+                                        TextFormatFlag::Underline));
+        } else if (view.prompt) {
+            above.append(std::string(view.preedit) + "  ");
+        } else {
+            panel.setPreedit(line(view.preedit, view.preedit_cursor));
+        }
+    }
+    if (view.prompt) {
+        // fcitx5 draws a caret only in the preedit.
+        above.append(view.prompt);
+        panel.setPreedit(line(view.input, view.input_cursor));
+    }
+    if (!above.empty()) {
+        panel.setAuxUp(above);
+    }
+
+    std::string below;
+    const auto add = [&below](const std::string &text) {
+        below += (below.empty() ? "" : "\n") + text;
+    };
+    if (view.help) {
+        add(view.help);
+    }
+    if (view.message) {
+        add(view.message);
+    }
+    if (view.candidates > 0) {
+        auto list = std::make_unique<CommonCandidateList>();
+        list->setPageSize(static_cast<int>(view.candidates));
+        std::vector<std::string> labels;
+        for (size_t i = 0; i < view.candidates; i++) {
+            labels.push_back(std::string(view.candidate_keys[i]) + " ");
+            list->append<Candidate>(this, i, view.candidate_items[i]);
+        }
+        list->setLabels(labels);
+        panel.setCandidateList(std::move(list));
+        if (view.rest > 0 || view.more) {
+            add("[残り " + std::to_string(view.rest) + (view.more ? "+" : "") +
+                "]");
+        }
+    }
+    if (!below.empty()) {
+        panel.setAuxDown(Text(below));
+    }
+
+    const bool mode_changed = mode_ != view.mode;
+    mode_ = view.mode;
+    ic->updatePreedit();
+    ic->updateUserInterface(UserInterfaceComponent::InputPanel);
+    if (mode_changed) {
+        ic->updateUserInterface(UserInterfaceComponent::StatusArea);
+    }
+}
+
+void DdskkEngine::schedule() {
+    const int64_t wait = ddskk_next_tick_ms(session_.get());
+    if (wait < 0) {
+        timer_.reset();
+        return;
+    }
+    const uint64_t due =
+        now(CLOCK_MONOTONIC) + static_cast<uint64_t>(wait) * 1000;
+    if (timer_) {
+        timer_->setTime(due);
+        timer_->setOneShot();
+        return;
+    }
+    timer_ = instance_->eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC, due, 0, [this](EventSourceTime *, uint64_t) {
+            // Not render() alone: it would show the same again every time.
+            if (ddskk_tick(session_.get()) & DDSKK_CHANGED) {
+                render();
+            } else {
+                schedule();
+            }
+            return true;
+        });
+}
+
+FCITX_ADDON_FACTORY_V2(ddskkbridge, DdskkEngineFactory);

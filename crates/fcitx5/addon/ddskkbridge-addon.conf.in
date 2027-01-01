@@ -1,0 +1,13 @@
+[Addon]
+Name=DDSKK Bridge
+Comment=DDSKK in GNU Emacs as an input method
+Comment[ja]=GNU Emacs 上の DDSKK を使う日本語入力
+Category=InputMethod
+Version=@PROJECT_VERSION@
+Library=libddskkbridge
+Type=SharedLibrary
+OnDemand=True
+Configurable=False
+
+[Addon/Dependencies]
+0=core:@FCITX_MINIMUM@
