@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use ddskk_bridge_frontend::{DocOp, Frontend};
 use ddskk_bridge_ipc_client::{discovery, settings::Saved};
-use ddskk_bridge_protocol::{InputMode, KeyEvent, KeyKind, ModeLabels};
+use ddskk_bridge_protocol::{InputMode, KeyEvent, KeyKind, ModeLabels, PanelColors};
 use ddskk_bridge_routing::KeyClass;
 
 use crate::connector::{Progress, Requests, ServerConnector, Starter};
@@ -38,12 +38,23 @@ pub struct Outcome {
     pub changed: bool,
 }
 
+/// How the user wants the panel to look.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Look {
+    pub font: Option<String>,
+    pub font_percent: Option<u32>,
+    pub colors: PanelColors,
+}
+
 pub struct Session {
     frontend: Frontend<ServerConnector>,
     starter: Rc<RefCell<Starter>>,
     pub view: View,
     labels: ModeLabels,
     message_timeout: Option<Duration>,
+    look: Option<Look>,
+    /// `look` is new to [`Session::take_look`].
+    look_changed: bool,
     /// The key that had Emacs started, to be typed once it runs.
     pending: Option<KeyEvent>,
     focused: bool,
@@ -111,6 +122,8 @@ impl Session {
             view: View::default(),
             labels: ModeLabels::default(),
             message_timeout: Some(DEFAULT_MESSAGE_TIMEOUT),
+            look: None,
+            look_changed: false,
             pending: None,
             focused: false,
             launcher,
@@ -126,6 +139,14 @@ impl Session {
     /// `read` gives the text of the clipboard, when something is pasted.
     pub fn set_clipboard(&mut self, read: impl Fn() -> String + 'static) {
         self.requests.borrow_mut().clipboard = Some(Box::new(read));
+    }
+
+    /// The look of the panel, if the settings have changed it since the
+    /// last call (or were not known before).
+    pub fn take_look(&mut self) -> Option<Look> {
+        std::mem::take(&mut self.look_changed)
+            .then(|| self.look.clone())
+            .flatten()
     }
 
     /// Do `command`, an item of the menu (`ddskk-bridge-menu-commands` in
@@ -377,6 +398,13 @@ impl Session {
 
     fn apply(&mut self, ops: Vec<DocOp>) {
         if let Some(settings) = self.frontend.take_settings() {
+            let look = Some(Look {
+                font: settings.panel_font,
+                font_percent: settings.panel_font_percent,
+                colors: settings.panel_colors.unwrap_or_default(),
+            });
+            self.look_changed |= look != self.look;
+            self.look = look;
             self.labels = settings.mode_labels.unwrap_or_default();
             self.message_timeout = match settings.message_timeout_ms {
                 None => Some(DEFAULT_MESSAGE_TIMEOUT),

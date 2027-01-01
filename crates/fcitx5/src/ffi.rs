@@ -38,6 +38,16 @@ pub struct DdskkView {
 }
 
 #[repr(C)]
+pub struct DdskkPanel {
+    font: *const c_char,
+    font_percent: u32,
+    foreground: *const c_char,
+    background: *const c_char,
+    key_foreground: *const c_char,
+    key_background: *const c_char,
+}
+
+#[repr(C)]
 pub struct DdskkCommit {
     text: *const c_char,
     cursor: i64,
@@ -66,6 +76,11 @@ impl Handle {
         // The characters do not move when the vector grows.
         self.strings.push(CString::new(text).unwrap_or_default());
         self.strings.last().map_or(ptr::null(), |s| s.as_ptr())
+    }
+
+    /// As [`Handle::keep`]; null for `None`.
+    fn keep_some(&mut self, text: Option<&String>) -> *const c_char {
+        text.map_or(ptr::null(), |text| self.keep(text))
     }
 
     fn forget(&mut self) {
@@ -204,6 +219,31 @@ pub unsafe extern "C" fn ddskk_tick(handle: *mut Handle) -> u32 {
     guard(0, || {
         // SAFETY: as the caller promises.
         u32::from(unsafe { session(handle) }.session.tick()) * CHANGED
+    })
+}
+
+/// # Safety
+/// See [`session`]; `out` can be written to.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ddskk_take_panel(handle: *mut Handle, out: *mut DdskkPanel) -> bool {
+    guard(false, || {
+        // SAFETY: as the caller promises.
+        let h = unsafe { session(handle) };
+        let Some(look) = h.session.take_look() else {
+            return false;
+        };
+        h.forget();
+        let panel = DdskkPanel {
+            font: h.keep_some(look.font.as_ref()),
+            font_percent: look.font_percent.unwrap_or(0),
+            foreground: h.keep_some(look.colors.foreground.as_ref()),
+            background: h.keep_some(look.colors.background.as_ref()),
+            key_foreground: h.keep_some(look.colors.key_foreground.as_ref()),
+            key_background: h.keep_some(look.colors.key_background.as_ref()),
+        };
+        // SAFETY: as the caller promises.
+        unsafe { out.write(panel) };
+        true
     })
 }
 

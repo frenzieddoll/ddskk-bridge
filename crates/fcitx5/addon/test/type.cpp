@@ -20,10 +20,10 @@
 #include <string>
 #include <vector>
 
+#include <fcitx-config/rawconfig.h>
 #include <fcitx-utils/event.h>
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/log.h>
-#include <fcitx-utils/testing.h>
 #include <fcitx-utils/utf8.h>
 #include <fcitx/action.h>
 #include <fcitx/addonmanager.h>
@@ -169,6 +169,10 @@ private:
                 check("the menu restarts an Emacs that hangs, in " +
                           std::to_string(ms(Clock::now() - *started_)) + " ms",
                       emacs() != old_);
+                type("C-j");
+                check("without them the panel has its theme and the user's font",
+                      look("Font=\"Other 11\"") &&
+                          !look("Theme=ddskk-bridge"));
                 leave();
                 crash();
                 return true;
@@ -194,6 +198,27 @@ private:
             leave();
             enter();
             type("C-j ka");
+            const auto theme =
+                read("/.local/share/fcitx5/themes/ddskk-bridge/theme.conf");
+            check("the panel has the font and the colors of init.el",
+                  look("Font=\"Test Sans 18\"") &&
+                      look("Theme=ddskk-bridge") &&
+                      theme.find("NormalColor=#112233") != std::string::npos &&
+                      theme.find("Color=#445566") != std::string::npos &&
+                      theme.find("[InputPanel/CandidateLabelColor]") !=
+                          std::string::npos &&
+                      theme.find("Value=#4682b4") != std::string::npos);
+            check("the desktop's accent color leaves these alone",
+                  theme.find("=\"Input Panel Border\"") != std::string::npos &&
+                      theme.find("=\"Input Panel Highlight\"") ==
+                          std::string::npos);
+            check("its theme has the images of the one before",
+                  !read("/.local/share/fcitx5/themes/ddskk-bridge/arrow.svg")
+                       .empty());
+            // The user changes the font in fcitx5's own settings.
+            RawConfig font;
+            font.setValueByPath("Font", "Other 11");
+            instance_.addonManager().addon("classicui")->setConfig(font);
             check("which works elsewhere", text_ == "か" && mode() == "あ");
             instance_.userInterfaceManager()
                 .lookupAction("ddskk-bridge-version")
@@ -245,6 +270,17 @@ private:
         return true;
     }
 
+    /// The contents of `path` in the home directory.
+    static std::string read(const std::string &path) {
+        std::ifstream file(std::getenv("HOME") + path);
+        return {std::istreambuf_iterator<char>(file), {}};
+    }
+
+    static bool look(const std::string &setting) {
+        return read("/.config/fcitx5/conf/classicui.conf").find(setting) !=
+               std::string::npos;
+    }
+
     /// The process of Emacs.
     static pid_t emacs() {
         std::ifstream file(std::string(std::getenv("XDG_RUNTIME_DIR")) +
@@ -275,10 +311,17 @@ private:
         check("/@restart asks first",
               ic_->inputPanel().auxUp().toString().find("再起動しますか") !=
                   std::string::npos);
+        init_ = read("/.ddskk-bridge/user/init.el");
         std::ofstream(std::string(std::getenv("HOME")) +
                           "/.ddskk-bridge/user/init.el",
                       std::ios::app)
-            << "(add-to-list 'ddskk-bridge-disabled-applications \"^remote\")\n"
+            << "(setq ddskk-bridge-panel-font \"Test Sans\"\n"
+               "      ddskk-bridge-panel-font-percent 200)\n"
+               "(set-face-attribute 'ddskk-bridge-panel nil"
+               " :foreground \"#112233\" :background \"#445566\")\n"
+               "(set-face-attribute 'ddskk-bridge-panel-key nil"
+               " :foreground \"SteelBlue\")\n"
+               "(add-to-list 'ddskk-bridge-disabled-applications \"^remote\")\n"
                "(no-such-function)\n";
         old_ = emacs();
         started_ = Clock::now();
@@ -296,6 +339,10 @@ private:
 
     /// `run` sees Emacs come back.
     void hang() {
+        // Without the looks, still with an error.
+        std::ofstream(std::string(std::getenv("HOME")) +
+                      "/.ddskk-bridge/user/init.el")
+            << init_ << "(no-such-function)\n";
         old_ = emacs();
         kill(old_, SIGSTOP);
         started_ = Clock::now();
@@ -556,6 +603,7 @@ private:
     bool versions_ = false;
     bool hung_ = false;
     pid_t old_ = 0;
+    std::string init_;
     ICUUID uuid_{};
     InputContext *ic_ = nullptr;
     std::string text_;
@@ -571,12 +619,23 @@ int main(int argc, char *argv[]) {
         std::cerr << "usage: " << argv[0] << " CASES" << std::endl;
         return 2;
     }
-    setupTestingEnvironmentPath(BINARY_DIR, {BINARY_DIR, FCITX_ADDON_DIR},
-                                {BINARY_DIR, FCITX_DATA_DIR "/testing",
-                                 FCITX_DATA_DIR});
+    // As setupTestingEnvironmentPath does, except that fcitx5 can keep its
+    // settings, in HOME (a temporary one).
+    const std::string home = std::getenv("HOME");
+    const std::pair<const char *, std::string> environment[] = {
+        {"SKIP_FCITX_PATH", "1"},
+        {"FCITX_ADDON_DIRS", BINARY_DIR ":" FCITX_ADDON_DIR},
+        {"FCITX_DATA_DIRS",
+         BINARY_DIR ":" FCITX_DATA_DIR "/testing:" FCITX_DATA_DIR},
+        {"FCITX_CONFIG_HOME", home + "/.config/fcitx5"},
+        {"FCITX_DATA_HOME", home + "/.local/share/fcitx5"},
+    };
+    for (const auto &[variable, value] : environment) {
+        setenv(variable, value.c_str(), 1);
+    }
     char name[] = "ddskk-fcitx5-type";
     char disable[] = "--disable=all";
-    char enable[] = "--enable=testfrontend,clipboard,ddskkbridge";
+    char enable[] = "--enable=testfrontend,clipboard,classicui,ddskkbridge";
     char *args[] = {name, disable, enable};
     Log::setLogRule("default=3");
     int failures = 0;

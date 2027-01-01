@@ -20,6 +20,8 @@
 
 #include <clipboard_public.h>
 
+#include "panel.h"
+
 using namespace fcitx;
 
 namespace {
@@ -201,6 +203,11 @@ void DdskkEngine::leave() {
 
 void DdskkEngine::render() {
     schedule();
+    DdskkPanel look;
+    if (ddskk_take_panel(session_.get(), &look)) {
+        key_colors_ = look.key_foreground || look.key_background;
+        applyPanel(instance_, look);
+    }
     auto *ic = ic_.get();
     if (!ic) {
         return;
@@ -237,7 +244,8 @@ void DdskkEngine::render() {
     }
     if (view.prompt) {
         // fcitx5 draws a caret only in the preedit.
-        above.append(view.prompt);
+        above.append(view.prompt, key_colors_ ? TextFormatFlag::HighLight
+                                              : TextFormatFlag::NoFlag);
         panel.setPreedit(line(view.input, view.input_cursor));
     }
     if (!above.empty()) {

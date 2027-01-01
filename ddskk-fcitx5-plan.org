@@ -105,7 +105,7 @@ CLOSED: [2027-01-01]
 - [ ] 見ること: 確定とアプリに返すキーの順番（▼で ↑↓ など）、パネルの位置と見た目、アプリからの reset、
   キーの繰り返し、JIS 配列の変換・無変換
 - [X] ewm で同じことを確かめる: alacritty・Firefox・Brave・xterm（X11、Xwayland の XIM）、候補の位置、窓の移動、登録と貼り付け（2027-01-01、作者の PC。キーの読み替え ewm-surface-emulate-keys は外して）
-- [ ] ewm のキーの読み替え（C-h → Backspace など）と一緒に使う
+- ewm のキーの読み替え（C-h → Backspace など）と一緒に使うことは、しない（2027-01-01 に決めた。普段の ewm では ewm-skk を使う）
 
 ** NEXT 段階 3: Windows 版にあって、まだないもの
 - [X] 貼り付け（登録欄での Ctrl+V）。応答の =paste= 。文字は fcitx5 の clipboard アドオンから取る。Plasma で確認した（2027-01-01）
@@ -120,8 +120,13 @@ CLOSED: [2027-01-01]
   - 名前は fcitx5 の言うもの（Wayland の app id など。 =org.kde.kate= ）。メニューのバージョン情報か =/@version= で分かる。
     名前の分からないアプリは外せない
 - [X] 個人設定の誤りの通知。Emacs が起動したときにパネルに出し、次のキーまで消さない。emacs.log にも残る。Plasma で確認した（2027-01-01）
-- [ ] =ddskk-bridge-panel-font= と色。fcitx5 のテーマに任せるのがよいかもしれない
-- [ ] pdmp での速い起動
+- [X] =ddskk-bridge-panel-font= ・ =-font-percent= と、face の =ddskk-bridge-panel= ・ =ddskk-bridge-panel-key= の色。自動テストだけで、画面ではまだ見ていない
+  - fcitx5 の見た目は全体で 1 つなので、ほかの入力方式のパネルも変わる。init.el に書いたものだけを変え、何も書かなければ fcitx5 の設定のまま
+  - フォントは classicui の =Font= に書く。大きさの百分率は 9 pt に対するもの
+  - 色は、使っているテーマを =ddskk-bridge= という名前で写し、そこに入れて切り替える。元のテーマは変えない。指定した色はデスクトップのアクセントカラーより優先する。元のテーマに戻るまで、明るい・暗いの自動切り替えは止める
+  - 元のフォントとテーマは =conf/ddskkbridge-panel.conf= に残し、init.el から設定を消すと戻す。fcitx5 の設定で変えたフォントは、戻すときに上書きしない
+  - キーの背景色は登録欄の見出しにだけ付く（fcitx5 の候補の番号には背景色がない）
+- pdmp での速い起動は、しない（2027-01-01 に決めた。今のままで十分に速い）
 - [ ] =--merge-jisyo= は動いている Emacs があるときだけ使える。なければ起動する
 
 ** TODO 段階 4: 仕上げ

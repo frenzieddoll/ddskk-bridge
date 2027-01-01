@@ -39,7 +39,7 @@ add_custom_target(rust
     BYPRODUCTS ${rust_library} ${rust_launcher}
     USES_TERMINAL)
 
-add_library(ddskkbridge MODULE engine.cpp)
+add_library(ddskkbridge MODULE engine.cpp panel.cpp)
 add_dependencies(ddskkbridge rust)
 set_target_properties(ddskkbridge PROPERTIES PREFIX "lib")
 target_compile_definitions(ddskkbridge PRIVATE

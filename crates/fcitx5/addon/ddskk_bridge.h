@@ -47,6 +47,17 @@ typedef struct DdskkCommit {
     int64_t cursor;
 } DdskkCommit;
 
+/* How the personal settings want the panel; NULL and 0: not set. Colors
+ * are "#rrggbb". */
+typedef struct DdskkPanel {
+    const char *font;
+    uint32_t font_percent;
+    const char *foreground;
+    const char *background;
+    const char *key_foreground;
+    const char *key_background;
+} DdskkPanel;
+
 /* `launcher`: path of ddskk-bridge-server. NULL on failure. */
 DdskkSession *ddskk_new(const char *launcher);
 /* Also ends the Emacs that the session started. */
@@ -78,8 +89,10 @@ uint32_t ddskk_select(DdskkSession *session, size_t index);
 int64_t ddskk_next_tick_ms(DdskkSession *session);
 uint32_t ddskk_tick(DdskkSession *session);
 
-/* The next text to commit, before the view is shown. What these two
- * write is valid until the next call of either. */
+/* The panel's look, if it has changed since the last call. What this and
+ * the next two write is valid until the next call of any of them. */
+bool ddskk_take_panel(DdskkSession *session, DdskkPanel *panel);
+/* The next text to commit, before the view is shown. */
 bool ddskk_take_commit(DdskkSession *session, DdskkCommit *commit);
 bool ddskk_view(DdskkSession *session, DdskkView *view);
 

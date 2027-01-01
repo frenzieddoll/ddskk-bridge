@@ -60,6 +60,8 @@ private:
     /// The input context that has the focus.
     fcitx::TrackableObjectReference<fcitx::InputContext> ic_;
     std::string mode_ = "A";
+    /// The settings have colors for keys and prompts.
+    bool key_colors_ = false;
     std::unique_ptr<fcitx::EventSourceTime> timer_;
     std::vector<std::unique_ptr<fcitx::SimpleAction>> items_;
     fcitx::Menu menu_;
