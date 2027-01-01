@@ -24,7 +24,7 @@
 //! ddskk-bridge-server               # Windows: wait for requests (default)
 //! ddskk-bridge-server --foreground  # start Emacs now (tests; elsewhere: exit when it exits)
 //! ddskk-bridge-server --merge-jisyo FILE  # merge FILE into the personal dictionary
-//! ddskk-bridge-server --command COMMAND   # do an item of the IME's menu (Windows)
+//! ddskk-bridge-server --command COMMAND   # do an item of the IME's menu
 //! ```
 //!
 //! `--merge-jisyo` (see `merge`) prints its result when its standard
@@ -33,6 +33,7 @@
 //! COMMAND (one of `pipe::COMMANDS`) to the running launcher, as the
 //! menu does, and returns once it is taken. Emacs runs it for the
 //! commands typed as dictionary words (lisp/ddskk-bridge-commands.el).
+//! On Linux the addon runs it and shows what it prints (see `desktop`).
 //!
 //! Settings (environment variables):
 //! - `DDSKK_BRIDGE_EMACS`: Emacs executable. Default: the Emacs installed
@@ -70,6 +71,8 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[cfg(windows)]
 mod clipboard;
+#[cfg(not(windows))]
+mod desktop;
 mod first_settings;
 #[cfg(windows)]
 mod menu;
@@ -344,7 +347,9 @@ fn tell_user(text: &str, error: bool) {
 }
 
 /// Hand `command`, an item of the IME's menu, to the running launcher.
-fn run_command(command: &str) -> ExitCode {
+/// On Linux, where the fcitx5 addon runs this, do it here.
+#[cfg_attr(windows, allow(unused_variables))]
+fn run_command(config: &Config, command: &str) -> ExitCode {
     #[cfg(windows)]
     {
         use ddskk_bridge_ipc_client::pipe;
@@ -370,8 +375,18 @@ fn run_command(command: &str) -> ExitCode {
     }
     #[cfg(not(windows))]
     {
-        tell_user(&format!("--command {command}: Windows only"), true);
-        ExitCode::FAILURE
+        match desktop::run(config, command) {
+            Ok(text) => {
+                if !text.is_empty() {
+                    tell_user(&text, false);
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                tell_user(&e, true);
+                ExitCode::FAILURE
+            }
+        }
     }
 }
 
@@ -397,7 +412,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             };
         }
-        ["--command", command] => return run_command(command),
+        ["--command", command] => return run_command(&config, command),
         _ => {
             tell_user(
                 &format!(
