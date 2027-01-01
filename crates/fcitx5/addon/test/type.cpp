@@ -176,8 +176,18 @@ private:
             check("/@restart starts another Emacs in " +
                       std::to_string(ms(Clock::now() - *started_)) + " ms",
                   emacs() != old_);
+            check("it tells what is wrong with init.el",
+                  below().find("個人設定に問題があります") !=
+                          std::string::npos &&
+                      below().find("no-such-function") != std::string::npos);
+            leave();
+            enter("/usr/bin/remote-desktop");
             type("C-j ka");
-            check("which works", text_ == "か" && mode() == "あ");
+            check("a disabled application gets every key", text_ == "ka");
+            leave();
+            enter();
+            type("C-j ka");
+            check("which works elsewhere", text_ == "か" && mode() == "あ");
             instance_.userInterfaceManager()
                 .lookupAction("ddskk-bridge-version")
                 ->activate(ic_);
@@ -191,8 +201,9 @@ private:
                 return true;
             }
             versions_ = false;
-            check("the menu shows the versions",
-                  below().find("Daredevil SKK") != std::string::npos);
+            check("the menu shows the versions and the application",
+                  below().find("Daredevil SKK") != std::string::npos &&
+                      below().find("アプリ: testapp") != std::string::npos);
             hang();
             return true;
         }
@@ -204,7 +215,9 @@ private:
             return false;
         }
         if (crashed_) {
-            check("C-j starts Emacs again", below().empty());
+            // init.el is still wrong.
+            check("C-j starts Emacs again",
+                  below().starts_with("個人設定に問題があります"));
             type("ka");
             check("and it works", text_ == "bか");
             leave();
@@ -255,6 +268,11 @@ private:
         check("/@restart asks first",
               ic_->inputPanel().auxUp().toString().find("再起動しますか") !=
                   std::string::npos);
+        std::ofstream(std::string(std::getenv("HOME")) +
+                          "/.ddskk-bridge/user/init.el",
+                      std::ios::app)
+            << "(add-to-list 'ddskk-bridge-disabled-applications \"^remote\")\n"
+               "(no-such-function)\n";
         old_ = emacs();
         started_ = Clock::now();
         type("yes RET");
@@ -401,8 +419,8 @@ private:
         leave();
     }
 
-    void enter() {
-        uuid_ = frontend_->call<ITestFrontend::createInputContext>("testapp");
+    void enter(const std::string &program = "testapp") {
+        uuid_ = frontend_->call<ITestFrontend::createInputContext>(program);
         ic_ = instance_.inputContextManager().findByUUID(uuid_);
         ic_->setCapabilityFlags({CapabilityFlag::Preedit,
                                  CapabilityFlag::CommitStringWithCursor});

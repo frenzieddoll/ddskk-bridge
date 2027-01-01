@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ddskk_bridge_frontend::{DocOp, Frontend};
-use ddskk_bridge_ipc_client::discovery;
+use ddskk_bridge_ipc_client::{discovery, settings::Saved};
 use ddskk_bridge_protocol::{InputMode, KeyEvent, KeyKind, ModeLabels};
 use ddskk_bridge_routing::KeyClass;
 
@@ -52,12 +52,25 @@ pub struct Session {
     /// Menu items the launcher is doing; each sends what to tell.
     jobs: Vec<Receiver<String>>,
     /// Something to tell once an input field has the focus.
-    notice: Option<String>,
+    notice: Option<(String, Stay)>,
+    /// The application that has the focus or had it last.
+    program: String,
+    /// The file with the settings; see [`Saved`].
+    settings: Option<PathBuf>,
+}
+
+/// How long a message stays, if no key is typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stay {
+    /// As the user set it.
+    Timed,
+    UntilKey,
 }
 
 /// Have the launcher do `command` of the menu. It may take long (a file is
-/// chosen in a dialog), so the text it prints comes later.
-fn run_command(launcher: &Path, command: &str) -> Receiver<String> {
+/// chosen in a dialog), so the text it prints comes later, with `more`
+/// after it.
+fn run_command(launcher: &Path, command: &str, more: String) -> Receiver<String> {
     let (tx, rx) = mpsc::channel();
     let mut process = Command::new(launcher);
     process
@@ -70,7 +83,7 @@ fn run_command(launcher: &Path, command: &str) -> Receiver<String> {
             Ok(out) => out.stderr,
             Err(e) => format!("ddskk-bridge-server: {e}").into(),
         };
-        let _ = tx.send(String::from_utf8_lossy(&text).trim().to_owned());
+        let _ = tx.send(String::from_utf8_lossy(&text).trim().to_owned() + &more);
     });
     rx
 }
@@ -78,13 +91,18 @@ fn run_command(launcher: &Path, command: &str) -> Receiver<String> {
 impl Session {
     /// `launcher` is the `ddskk-bridge-server` to start Emacs with.
     pub fn new(launcher: PathBuf) -> Self {
-        Self::with_discovery(launcher, discovery::default_path())
+        Self::with_files(launcher, discovery::default_path(), Saved::default_file())
     }
 
-    fn with_discovery(launcher: PathBuf, discovery: Option<PathBuf>) -> Self {
+    fn with_files(
+        launcher: PathBuf,
+        discovery: Option<PathBuf>,
+        settings: Option<PathBuf>,
+    ) -> Self {
         let starter = Rc::new(RefCell::new(Starter::new(launcher.clone(), discovery)));
         let requests = Rc::new(RefCell::new(Requests::default()));
-        let connector = ServerConnector::new(Rc::clone(&starter), Rc::clone(&requests));
+        let connector =
+            ServerConnector::new(Rc::clone(&starter), Rc::clone(&requests), settings.clone());
         Session {
             frontend: Frontend::new(connector),
             starter,
@@ -98,6 +116,8 @@ impl Session {
             restarting: false,
             jobs: Vec::new(),
             notice: None,
+            program: String::new(),
+            settings,
         }
     }
 
@@ -112,7 +132,13 @@ impl Session {
         if command == "restart" {
             self.restart();
         } else {
-            self.jobs.push(run_command(&self.launcher, command));
+            let more = match (command, self.program.as_str()) {
+                ("version", "") => "\nアプリ: （名前が分かりません）".into(),
+                // For `ddskk-bridge-disabled-applications`.
+                ("version", program) => format!("\nアプリ: {program}"),
+                _ => String::new(),
+            };
+            self.jobs.push(run_command(&self.launcher, command, more));
         }
     }
 
@@ -127,23 +153,33 @@ impl Session {
         }
         self.apply(ops);
         self.view.clear();
-        self.tell("Emacs を再起動しています…");
+        self.tell("Emacs を再起動しています…", Stay::Timed);
     }
 
     /// An input field of `program` (empty if unknown) got the focus.
     pub fn focus_in(&mut self, program: &str) {
-        // Emacs has its own DDSKK, as in the default of
-        // `ddskk-bridge-disabled-applications`.
-        let name = program.rsplit('/').next().unwrap_or_default();
-        self.frontend
-            .set_disabled_default(name.to_ascii_lowercase().starts_with("emacs"));
+        self.program = program.rsplit('/').next().unwrap_or_default().into();
         self.focused = true;
+        self.frontend.set_disabled_default(self.disabled());
         let mut ops = self.frontend.set_enabled(true);
         ops.extend(self.frontend.set_focus(true));
         self.apply(ops);
         if let Some(notice) = self.notice.take() {
-            self.say(&notice);
+            self.tell(&notice.0, notice.1);
         }
+    }
+
+    fn saved(&self) -> Option<Saved> {
+        Saved::load(self.settings.as_deref()?)
+    }
+
+    /// Whether the user wants no IME in the application.
+    fn disabled(&self) -> bool {
+        self.saved()
+            .and_then(|saved| saved.for_application(&self.program).disabled)
+            // Emacs never ran. It has its own DDSKK, as in the default of
+            // `ddskk-bridge-disabled-applications`.
+            .unwrap_or_else(|| self.program.to_ascii_lowercase().starts_with("emacs"))
     }
 
     /// The field lost the focus: what was being composed is cancelled.
@@ -246,7 +282,7 @@ impl Session {
         if texts.is_empty() {
             return false;
         }
-        self.tell(&texts.join("\n"));
+        self.tell(&texts.join("\n"), Stay::Timed);
         true
     }
 
@@ -257,6 +293,14 @@ impl Session {
             Progress::Idle | Progress::Starting => false,
             Progress::Ready => {
                 self.view.hide_message();
+                if self.focused {
+                    // The settings may have changed.
+                    self.frontend.set_disabled_default(self.disabled());
+                    let ops = self.frontend.set_enabled(true);
+                    self.apply(ops);
+                    let ops = self.frontend.set_focus(true);
+                    self.apply(ops);
+                }
                 if let Some(key) = self.pending.take()
                     && self.focused
                 {
@@ -264,8 +308,25 @@ impl Session {
                     self.apply(ops);
                     self.release(key);
                 }
-                if std::mem::take(&mut self.restarting) {
-                    self.tell("Emacs を再起動しました");
+                let restarted = std::mem::take(&mut self.restarting);
+                let errors = self.saved().map(|s| s.errors).unwrap_or_default();
+                let mut text = String::new();
+                if restarted {
+                    text.push_str("Emacs を再起動しました");
+                }
+                if errors.is_empty() {
+                    if restarted {
+                        self.tell(&text, Stay::Timed);
+                    }
+                } else {
+                    if restarted {
+                        text.push('\n');
+                    }
+                    text.push_str(&format!(
+                        "個人設定に問題があります。直したら Emacs を再起動してください（メニューか /@restart）\n{}",
+                        errors.join("\n")
+                    ));
+                    self.tell(&text, Stay::UntilKey);
                 }
                 true
             }
@@ -275,7 +336,7 @@ impl Session {
                     let log = discovery::state_dir()
                         .map(|d| d.join("emacs.log").display().to_string())
                         .unwrap_or_default();
-                    self.tell(&format!("Emacs を起動できません（{log}）"));
+                    self.tell(&format!("Emacs を起動できません（{log}）"), Stay::UntilKey);
                 }
                 true
             }
@@ -289,13 +350,18 @@ impl Session {
     }
 
     /// Say it now or, without the focus, when it is back.
-    fn tell(&mut self, message: &str) {
-        if self.focused {
-            self.notice = None;
-            self.say(message);
-        } else {
-            self.notice = Some(message.into());
+    fn tell(&mut self, message: &str, stay: Stay) {
+        if !self.focused {
+            self.notice = Some((message.into(), stay));
+            return;
         }
+        self.notice = None;
+        let timeout = match stay {
+            Stay::Timed => self.message_timeout,
+            Stay::UntilKey => None,
+        };
+        let op = DocOp::ShowMessage(message.into());
+        self.view.apply(op, Instant::now(), timeout);
     }
 
     fn say(&mut self, message: &str) {
@@ -329,7 +395,7 @@ mod tests {
 
     fn session(launcher: &str) -> Session {
         let none = std::env::temp_dir().join("ddskk-bridge-no-such-directory/server.json");
-        let mut s = Session::with_discovery(launcher.into(), Some(none));
+        let mut s = Session::with_files(launcher.into(), Some(none), None);
         s.focus_in("kate");
         s
     }
@@ -367,6 +433,20 @@ mod tests {
             assert!(s.view.message.as_ref().unwrap().contains("起動できません"));
             assert!(!s.starter.borrow().starting());
         }
+    }
+
+    #[test]
+    fn disabled_applications_follow_every_focus() {
+        let file = std::env::temp_dir().join(format!("ddskk-saved-{}.json", std::process::id()));
+        std::fs::write(&file, r#"{"disabled_applications":["mstsc"]}"#).unwrap();
+        let mut s = session("/nonexistent/ddskk-bridge-server");
+        s.settings = Some(file.clone());
+        for (program, disabled) in [("mstsc", true), ("kate", false), ("emacs", false)] {
+            s.focus_out();
+            s.focus_in(program);
+            assert_eq!(taken(&mut s, KeyEvent::ctrl('j')), !disabled, "{program}");
+        }
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]

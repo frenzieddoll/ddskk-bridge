@@ -1,6 +1,9 @@
 //! The settings an application's IME needs when Emacs is not running, kept
 //! in `settings.json` from the last time it was: the keys (one of them
 //! starts Emacs), the looks, and the applications without the IME.
+//!
+//! The launcher writes the file. On Windows it also answers applications
+//! from it; the fcitx5 addon reads it itself.
 
 use std::path::{Path, PathBuf};
 
@@ -14,6 +17,9 @@ pub struct Saved {
     frontend: Option<FrontendSettings>,
     #[serde(default)]
     disabled_applications: Vec<String>,
+    /// What was wrong with the settings, for the user.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<String>,
 }
 
 impl Saved {
@@ -23,10 +29,22 @@ impl Saved {
         Some(Saved {
             disabled_applications: config.disabled_applications.clone()?,
             frontend: config.frontend.clone(),
+            errors: config.errors.clone(),
         })
     }
 
-    /// The file, next to the log.
+    /// The file on Linux, where the log's directory is gone after logging
+    /// out: `$XDG_STATE_HOME/ddskk-bridge/settings.json`.
+    #[cfg(target_os = "linux")]
+    pub fn default_file() -> Option<PathBuf> {
+        let base = std::env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .or_else(|| Some(Path::new(&std::env::var_os("HOME")?).join(".local/state")))?;
+        Some(base.join("ddskk-bridge").join("settings.json"))
+    }
+
+    /// The file on Windows, next to the log.
     pub fn file(log: &Path) -> PathBuf {
         log.with_file_name("settings.json")
     }
@@ -37,6 +55,9 @@ impl Saved {
 
     pub fn save(&self, file: &Path) -> Result<(), String> {
         let text = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
         // Replaced whole: a client may be asking for it right now.
         let new = file.with_extension("json.new");
         std::fs::write(&new, text)
@@ -91,6 +112,7 @@ mod tests {
         let saved = || Saved {
             frontend: Some(FrontendSettings::default()),
             disabled_applications: vec![r"\Aemacs".into(), "(".into()],
+            errors: Vec::new(),
         };
         assert_eq!(saved().for_application("Emacs.exe").disabled, Some(true));
         let other = saved().for_application("notepad.exe");

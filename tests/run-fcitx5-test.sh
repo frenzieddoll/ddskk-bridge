@@ -17,7 +17,7 @@ mkdir -m 700 "$home/run"
 echo '(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")' >> "$home/.ddskk-bridge/user/init.el"
 status=0
 # 長くかかるのは何かがおかしいとき。
-env -u DISPLAY -u WAYLAND_DISPLAY HOME="$home" XDG_RUNTIME_DIR="$home/run" \
+env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_STATE_HOME HOME="$home" XDG_RUNTIME_DIR="$home/run" \
   DDSKK_BRIDGE_SERVER="$build/cargo/release/ddskk-bridge-server" \
   DDSKK_BRIDGE_LISP="$root/lisp" \
   timeout 120 "$build/ddskk-fcitx5-type" "$root/tests/fixtures/e2e-cases.txt" || status=$?

@@ -77,8 +77,6 @@ mod first_settings;
 #[cfg(windows)]
 mod menu;
 mod merge;
-#[cfg_attr(not(windows), allow(dead_code))]
-mod settings;
 #[cfg(windows)]
 mod windows_main;
 
@@ -257,10 +255,11 @@ fn spawn_emacs(config: &Config, dump: Option<&std::path::Path>) -> Result<Runnin
 
 /// Have Emacs start DDSKK before anyone finds the server. The fcitx5
 /// addon serves every application from one thread, so its first request
-/// must not wait for that. What is wrong with the settings goes to the log.
+/// must not wait for that. What is wrong with the settings goes to the
+/// log, and with the settings themselves to the file the addon reads.
 #[cfg(target_os = "linux")]
 fn warm_up(config: &Config, info: &ServerInfo) {
-    use ddskk_bridge_ipc_client::Client;
+    use ddskk_bridge_ipc_client::{Client, settings::Saved};
     use ddskk_bridge_protocol::RequestBody;
     let status = Client::connect(info.addr(), &info.token, STARTUP_TIMEOUT).and_then(|mut c| {
         c.call(RequestBody::Config {
@@ -269,7 +268,14 @@ fn warm_up(config: &Config, info: &ServerInfo) {
     });
     match status {
         Ok(reply) => {
-            for error in reply.config.into_iter().flat_map(|c| c.errors) {
+            let status = reply.config.unwrap_or_default();
+            if let Some(saved) = Saved::from_config(&status)
+                && let Some(file) = Saved::default_file()
+                && let Err(e) = saved.save(&file)
+            {
+                report(config, &format!("cannot save the settings: {e}"));
+            }
+            for error in status.errors {
                 report(config, &error);
             }
         }

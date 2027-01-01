@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use ddskk_bridge_frontend::{Connector, Link, LinkError};
 use ddskk_bridge_ipc_client::Client;
 use ddskk_bridge_ipc_client::discovery::ServerInfo;
+use ddskk_bridge_ipc_client::settings::Saved;
 use ddskk_bridge_protocol::{AppSettings, RequestBody, Response, paste_request};
 
 /// Deadline for each request.
@@ -267,15 +268,22 @@ impl Link for ServerLink {
 pub struct ServerConnector {
     starter: Rc<RefCell<Starter>>,
     requests: Rc<RefCell<Requests>>,
+    /// The file with the settings; see [`Saved`].
+    settings: Option<PathBuf>,
     /// When which process did not answer.
     unanswered: Option<(Instant, u32)>,
 }
 
 impl ServerConnector {
-    pub fn new(starter: Rc<RefCell<Starter>>, requests: Rc<RefCell<Requests>>) -> Self {
+    pub fn new(
+        starter: Rc<RefCell<Starter>>,
+        requests: Rc<RefCell<Requests>>,
+        settings: Option<PathBuf>,
+    ) -> Self {
         ServerConnector {
             starter,
             requests,
+            settings,
             unanswered: None,
         }
     }
@@ -320,8 +328,15 @@ impl Connector for ServerConnector {
         None
     }
 
-    /// Nobody remembers the settings while Emacs is not running (yet).
+    /// The settings from the last time Emacs ran. Not whether the
+    /// application goes without the IME: the frontend asks here only once
+    /// in a while, but the application may be another with each focus. The
+    /// session knows.
     fn app_settings(&mut self) -> Option<AppSettings> {
-        None
+        let saved = Saved::load(self.settings.as_deref()?)?;
+        Some(AppSettings {
+            disabled: None,
+            ..saved.for_application("")
+        })
     }
 }

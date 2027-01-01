@@ -13,5 +13,5 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 ddskk-bridge-protocol.workspace = true
 ddskk-bridge-routing.workspace = true
-ddskk-bridge-ipc-client.workspace = true
+ddskk-bridge-ipc-client = { workspace = true, features = ["settings"] }
 ddskk-bridge-frontend.workspace = true

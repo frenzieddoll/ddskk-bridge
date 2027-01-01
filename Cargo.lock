@@ -51,6 +51,7 @@ name = "ddskk-bridge-ipc-client"
 version = "0.3.1"
 dependencies = [
  "ddskk-bridge-protocol",
+ "regex",
  "serde",
  "serde_json",
  "windows",
@@ -63,8 +64,6 @@ dependencies = [
  "ddskk-bridge-ipc-client",
  "ddskk-bridge-protocol",
  "getrandom",
- "regex",
- "serde",
  "serde_json",
  "windows",
  "winresource",
