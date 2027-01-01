@@ -221,6 +221,7 @@ Emacs と、その DLL（libgmp・libwinpthread）のソースは、0.2.0 から
 | assets/ | アイコン。原本は icon.svg（24 px 以下は icon-small.svg）で、ほかは tools/generate-icons.py で作る |
 | tools/ | アイコンの生成と、EXE・DLL への埋め込み（windows-resource.rs） |
 | installer/ | setup.exe の作成（build-package.ps1、ddskk-bridge.iss）と開発用の登録スクリプト（install.ps1） |
+| packaging/arch/ | fcitx5 のアドオンの Arch Linux のパッケージ（PKGBUILD。開発版） |
 | tests/ | ERT、結合テストのスクリプトと fixtures |
 | release-notes/ | リリースの説明。タグと同じ名前のファイルを CI が使う |
 

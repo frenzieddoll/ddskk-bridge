@@ -90,8 +90,8 @@ CLOSED: [2027-01-01]
 - [X] 結合テスト（tests/run-fcitx5-test.sh）。Emacs を強制終了しても入力が続くことも確かめる
 
 ** NEXT 段階 2: 実際のデスクトップ
-- [ ] 入れ方を決める。fcitx5 は自分と同じ prefix のアドオンを読むので、既定では =/usr= に入る（ =cmake --install= ）。Arch なら PKGBUILD がよい
-- [ ] DDSKK と辞書の置き場所。今は =~/.ddskk-bridge/ddskk= と =~/.ddskk-bridge/SKK-JISYO.L= を自分で置く。
+- [X] 入れ方: Arch は packaging/arch の PKGBUILD（作業ツリーから作る）。fcitx5 は自分と同じ prefix のアドオンを読むので =/usr= に入る
+- [X] DDSKK と辞書: パッケージに固定コミットの DDSKK（バイトコンパイル済み）を入れ、辞書 L は skk-jisyo パッケージのものを指す。
   ELPA の ddskk は =ccc= と =cdb= が別のパッケージなので、ddskk のディレクトリだけを指しても動かない
 - [ ] Plasma で: Qt・GTK・Firefox・Chromium 系・端末・XWayland のアプリ
 - [ ] 見ること: 確定とアプリに返すキーの順番（▼で ↑↓ など）、パネルの位置と見た目、フォーカスの移動、アプリからの reset、
@@ -121,6 +121,22 @@ CLOSED: [2027-01-01]
 | Emacs を起動する C-j が返るまで | 1 ms 未満 |
 | C-j から日本語入力になるまで | 約 1.6 秒（DDSKK はバイトコンパイルしていない。pdmp もなし） |
 | キー 1 つ（ =Kanji SPC RET= を 100 回） | 中央値約 0.07 ms、p99 約 0.2 ms、最大約 10 ms |
+
+Emacs の起動は、その HOME で最初の 1 回だけ遅い。Lisp のネイティブコンパイルのできる Emacs が、組み込み関数の advice に要る trampoline を作って
+=~/.emacs.d/eln-cache= に置くため。テストは毎回新しい HOME なので、いつもこの遅い方になる。
+
+* 手動テストのしかた（Plasma）
+普段のユーザーと別のテスト用ユーザーで、別の tty から起動する。同じユーザーだと systemd --user と D-Bus を普段のセッションと共有し、
+環境変数（WAYLAND_DISPLAY など）と graphical-session.target がぶつかる。普段の個人辞書と fcitx5 の設定にも触れずに済む。
+#+begin_src sh
+cd packaging/arch && makepkg -si     # 普段のユーザーで
+sudo useradd -m imtest && sudo passwd imtest
+# Ctrl+Alt+F3 で tty3 に移り、imtest でログインして
+XMODIFIERS=@im=fcitx startplasma-wayland
+#+end_src
+- システム設定 → キーボード → 仮想キーボードで Fcitx 5 を選ぶ（KWin が fcitx5 を起動する）。
+- fcitx5-configtool で「DDSKK Bridge」を足す。
+- アドオンを入れ直したら、fcitx5 を起動し直す（ログアウトするのが確実）。
 
 * 開発
 要るもの: fcitx5（Arch ではヘッダーも入る）、CMake 3.21 以上、C++20 のコンパイラ、rustup、Emacs 31。
