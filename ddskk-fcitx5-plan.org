@@ -9,7 +9,7 @@
 * 今の状態
 最小構成ができた（2027-01-01、 =feat/fcitx5= 。develop 6dbad2c から）。fcitx5 のアドオンから常駐 Emacs の DDSKK を動かし、
 C-j → かな → 漢字変換 → 確定と、候補一覧・辞書登録・DDSKK のメッセージまで通る。
-fcitx5 のテスト用フロントエンドで確かめた段階で、 *実際のデスクトップとアプリではまだ動かしていない* 。
+自動テストのほか、Plasma（Wayland）の Kate で基本の入力ができた。ほかのアプリはまだ確かめていない（段階 2）。
 
 Windows 版の計画と経緯は [[file:ddskk-windows-ime-plan.org][ddskk-windows-ime-plan.org]]。
 
@@ -93,7 +93,8 @@ CLOSED: [2027-01-01]
 - [X] 入れ方: Arch は packaging/arch の PKGBUILD（作業ツリーから作る）。fcitx5 は自分と同じ prefix のアドオンを読むので =/usr= に入る
 - [X] DDSKK と辞書: パッケージに固定コミットの DDSKK（バイトコンパイル済み）を入れ、辞書 L は skk-jisyo パッケージのものを指す。
   ELPA の ddskk は =ccc= と =cdb= が別のパッケージなので、ddskk のディレクトリだけを指しても動かない
-- [ ] Plasma で: Qt・GTK・Firefox・Chromium 系・端末・XWayland のアプリ
+- [X] Plasma 6.8.4（Wayland）の Kate で、C-j の日本語入力と l の ASCII への切り替え（2027-01-01、作者の PC）
+- [ ] Plasma のほかのアプリ: GTK・Firefox・Chromium 系・端末・XWayland
 - [ ] 見ること: 確定とアプリに返すキーの順番（▼で ↑↓ など）、パネルの位置と見た目、フォーカスの移動、アプリからの reset、
   キーの繰り返し、JIS 配列の変換・無変換
 - [ ] ewm で同じことを確かめる
@@ -135,6 +136,8 @@ sudo useradd -m imtest && sudo passwd imtest
 XMODIFIERS=@im=fcitx startplasma-wayland
 #+end_src
 - システム設定 → キーボード → 仮想キーボードで Fcitx 5 を選ぶ（KWin が fcitx5 を起動する）。
+  *選んだら一度ログアウトする* 。ログインのときに自動で起動した fcitx5 が残っていて、KWin の起動する方が「ほかの fcitx がある」と終わってしまい、
+  Wayland のアプリのキーが届かない（2027-01-01 に起きた）。つながっていれば、fcitx5 の親プロセスが kwin_wayland になる。
 - fcitx5-configtool で「DDSKK Bridge」を足す。
 - アドオンを入れ直したら、fcitx5 を起動し直す（ログアウトするのが確実）。
 
