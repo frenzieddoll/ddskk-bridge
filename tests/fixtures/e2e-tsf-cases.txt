@@ -1,5 +1,5 @@
-# Cases only the TSF test can run (tests\run-tsf-test.ps1, after
-# e2e-cases.txt). <kill-emacs> kills the Emacs server between keys;
+# Cases only the tests with an IME can run (tests\run-tsf-test.ps1, after
+# e2e-cases.txt, and tests/run-fcitx5-test.sh). <kill-emacs> kills the Emacs server between keys;
 # <restart-emacs> restarts it (below).
 # When Emacs stops, the key that finds it gone is lost (whether Emacs
 # handled it is unknown) and the composition is cancelled; ASCII input

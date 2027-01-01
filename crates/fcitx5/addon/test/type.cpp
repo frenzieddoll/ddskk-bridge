@@ -5,6 +5,11 @@
 //
 // Unlike ddskk-cli, which starts an Emacs for each case, all cases go to
 // one Emacs, each in an input context of its own.
+//
+// With --script it types the files the TSF test has besides (crates/
+// tsf-harness), the same way: <kill-emacs> and <restart-emacs> between
+// keys, other settings (--reset: the keys back to ASCII input) and
+// password fields (--password).
 
 #include <algorithm>
 #include <chrono>
@@ -58,7 +63,8 @@ std::vector<Key> parseKeys(const std::string &notation) {
         {"<left>", FcitxKey_Left},       {"<right>", FcitxKey_Right},
         {"<up>", FcitxKey_Up},           {"<down>", FcitxKey_Down},
         {"<home>", FcitxKey_Home},       {"<end>", FcitxKey_End},
-        {"<delete>", FcitxKey_Delete},
+        {"<delete>", FcitxKey_Delete},   {"<henkan>", FcitxKey_Henkan},
+        {"<muhenkan>", FcitxKey_Muhenkan}, {"<f13>", FcitxKey_F13},
     };
     std::vector<Key> keys;
     std::istringstream words(notation);
@@ -66,6 +72,9 @@ std::vector<Key> parseKeys(const std::string &notation) {
         KeyStates states;
         if (word.size() > 2 && word.starts_with("C-")) {
             states = KeyState::Ctrl;
+            word = word.substr(2);
+        } else if (word.size() > 2 && word.starts_with("S-")) {
+            states = KeyState::Shift;
             word = word.substr(2);
         }
         if (const auto it = names.find(word); it != names.end()) {
@@ -100,10 +109,17 @@ std::string quote(const std::string &text) {
     return out + "\"";
 }
 
+struct Options {
+    bool script = false;
+    bool password = false;
+    std::string reset = "C-j C-l"; // as in examples/user-init.el
+    std::vector<std::string> files;
+};
+
 class Test {
 public:
-    Test(Instance &instance, std::string cases)
-        : instance_(instance), cases_(std::move(cases)) {
+    Test(Instance &instance, Options options)
+        : instance_(instance), options_(std::move(options)) {
         commit_ = instance_.watchEvent(
             EventType::InputContextCommitString, EventWatcherPhase::PostInputMethod,
             [this](Event &event) {
@@ -118,9 +134,10 @@ public:
                           utf8::ncharByteLength(e.text().begin(), e.cursor());
             });
         step_ = instance_.eventLoop().addTimeEvent(
-            CLOCK_MONOTONIC, now(CLOCK_MONOTONIC), 0,
+            // An accuracy of 0 would be sd-event's default, 250 ms.
+            CLOCK_MONOTONIC, now(CLOCK_MONOTONIC), 1,
             [this](EventSourceTime *timer, uint64_t) {
-                if (run()) {
+                if (options_.script ? script() : run()) {
                     timer->setNextInterval(10000);
                     timer->setOneShot();
                 } else {
@@ -133,16 +150,109 @@ public:
     int failures() const { return failures_; }
 
 private:
+    void setUp() {
+        auto group = instance_.inputMethodManager().currentGroup();
+        group.inputMethodList().clear();
+        group.inputMethodList().emplace_back(IM);
+        group.setDefaultInputMethod(IM);
+        instance_.inputMethodManager().setGroup(group);
+        frontend_ = instance_.addonManager().addon("testfrontend", true);
+        enter();
+    }
+
+    /// One key or the like of the files with --script. Unlike `typeCases` it
+    /// returns to fcitx5 after each, which Emacs starting and what
+    /// shows up late (annotations) need. Returns whether to be called again.
+    bool script() {
+        if (!started_) {
+            setUp();
+            readSteps();
+            // Starts Emacs, whatever key the settings have for it.
+            started_ = Clock::now();
+            press(Key(FcitxKey_j, KeyState::Ctrl));
+            check("C-j starts Emacs",
+                  below().find("起動しています") != std::string::npos);
+            return true;
+        }
+        // The user waits for Emacs too: keys typed meanwhile go to the
+        // application.
+        if (below().find("起動しています") != std::string::npos ||
+            (old_ && below().find("再起動しました") == std::string::npos)) {
+            if (Clock::now() - *started_ < START_LIMIT) {
+                return true;
+            }
+            check("Emacs starts: " + below(), false);
+            return false;
+        }
+        old_ = 0;
+        if (Clock::now() < settled_) {
+            return true;
+        }
+        if (next_ == steps_.size()) {
+            leave();
+            return false;
+        }
+        const auto &step = steps_[next_++];
+        started_ = Clock::now();
+        switch (step.kind) {
+        case Step::Begin:
+            leave();
+            fresh();
+            taken_ = false;
+            break;
+        case Step::Type:
+            press(step.key);
+            break;
+        case Step::Settle:
+            settled_ = Clock::now() + std::chrono::milliseconds(300);
+            break;
+        case Step::Kill:
+            kill(emacs(), SIGKILL);
+            settled_ = Clock::now() + std::chrono::milliseconds(300);
+            break;
+        case Step::Restart:
+            old_ = emacs();
+            instance_.userInterfaceManager()
+                .lookupAction("ddskk-bridge-restart")
+                ->activate(ic_);
+            break;
+        case Step::Compare:
+            compare(step.keys, step.expected);
+            if (options_.password) {
+                check("  without the input method",
+                      !taken_ && instance_.inputMethod(ic_) != IM);
+            }
+            break;
+        }
+        return true;
+    }
+
+    void readSteps() {
+        for (const auto &[keys, expected] : readCases()) {
+            steps_.push_back({Step::Begin});
+            std::istringstream words(keys);
+            for (std::string word; words >> word;) {
+                if (word == "<kill-emacs>") {
+                    steps_.push_back({Step::Settle});
+                    steps_.push_back({Step::Kill});
+                } else if (word == "<restart-emacs>") {
+                    steps_.push_back({Step::Settle});
+                    steps_.push_back({Step::Restart});
+                } else {
+                    for (const auto &key : parseKeys(word)) {
+                        steps_.push_back({Step::Type, key});
+                    }
+                }
+            }
+            steps_.push_back({Step::Settle});
+            steps_.push_back({Step::Compare, Key(), keys, expected});
+        }
+    }
+
     /// Returns whether to be called again.
     bool run() {
         if (!started_) {
-            auto group = instance_.inputMethodManager().currentGroup();
-            group.inputMethodList().clear();
-            group.inputMethodList().emplace_back(IM);
-            group.setDefaultInputMethod(IM);
-            instance_.inputMethodManager().setGroup(group);
-            frontend_ = instance_.addonManager().addon("testfrontend", true);
-            enter();
+            setUp();
             check("the input method is there",
                   instance_.inputMethod(ic_) == IM);
             started_ = Clock::now();
@@ -372,24 +482,39 @@ private:
         press(Key(FcitxKey_j, KeyState::Ctrl));
     }
 
-    void typeCases() {
-        std::ifstream file(cases_);
-        check("the cases can be read", file.good());
-        for (std::string line; std::getline(file, line);) {
-            const auto tab = line.find('\t');
-            if (line.empty() || line[0] == '#' || tab == std::string::npos) {
-                continue;
+    /// The keys and what is expected of them.
+    std::vector<std::pair<std::string, std::string>> readCases() {
+        std::vector<std::pair<std::string, std::string>> cases;
+        for (const auto &name : options_.files) {
+            std::ifstream file(name);
+            check("the cases can be read", file.good());
+            for (std::string line; std::getline(file, line);) {
+                const auto tab = line.find('\t');
+                if (!line.empty() && line[0] != '#' &&
+                    tab != std::string::npos) {
+                    cases.emplace_back(line.substr(0, tab),
+                                       line.substr(tab + 1));
+                }
             }
-            const auto keys = line.substr(0, tab);
-            const auto expected = line.substr(tab + 1);
+        }
+        check("there are cases", !cases.empty());
+        return cases;
+    }
+
+    void compare(const std::string &keys, const std::string &expected) {
+        const auto actual = describe();
+        check(keys, actual == expected);
+        if (actual != expected) {
+            std::cout << "  expected: " << expected << "\n  actual:   "
+                      << actual << std::endl;
+        }
+    }
+
+    void typeCases() {
+        for (const auto &[keys, expected] : readCases()) {
             fresh();
             type(keys);
-            const auto actual = describe();
-            check(keys, actual == expected);
-            if (actual != expected) {
-                std::cout << "  expected: " << expected << "\n  actual:   "
-                          << actual << std::endl;
-            }
+            compare(keys, expected);
             leave();
         }
     }
@@ -476,8 +601,14 @@ private:
     void enter(const std::string &program = "testapp") {
         uuid_ = frontend_->call<ITestFrontend::createInputContext>(program);
         ic_ = instance_.inputContextManager().findByUUID(uuid_);
-        ic_->setCapabilityFlags({CapabilityFlag::Preedit,
-                                 CapabilityFlag::CommitStringWithCursor});
+        CapabilityFlags flags{CapabilityFlag::Preedit,
+                              CapabilityFlag::CommitStringWithCursor};
+        // Not the field that starts Emacs: it has to be there to see that
+        // it gets nothing.
+        if (options_.password && started_) {
+            flags |= CapabilityFlag::Password;
+        }
+        ic_->setCapabilityFlags(flags);
         ic_->focusIn();
         text_.clear();
         after_ = 0;
@@ -491,8 +622,9 @@ private:
     /// An empty field in ASCII input.
     void fresh() {
         enter();
-        if (mode() != "A") {
-            type("C-j C-l"); // as in examples/user-init.el
+        // Emacs is still in hiragana there: a key it got would show.
+        if (!options_.password && mode() != "A") {
+            type(options_.reset);
             text_.clear();
             FCITX_ASSERT(mode() == "A") << mode();
         }
@@ -508,6 +640,7 @@ private:
     void press(const Key &key) {
         const bool taken = frontend_->call<ITestFrontend::sendKeyEvent>(
             uuid_, key, false);
+        taken_ |= taken;
         if (!taken && !key.states().test(KeyState::Ctrl)) {
             if (key.sym() == FcitxKey_Return) {
                 insert("\n");
@@ -591,8 +724,20 @@ private:
         failures_ += ok ? 0 : 1;
     }
 
+    struct Step {
+        enum Kind { Begin, Type, Settle, Kill, Restart, Compare } kind;
+        Key key{};
+        std::string keys{};
+        std::string expected{};
+    };
+
     Instance &instance_;
-    std::string cases_;
+    Options options_;
+    std::vector<Step> steps_;
+    size_t next_ = 0;
+    Clock::time_point settled_{};
+    /// The input method took a key of the case.
+    bool taken_ = false;
     AddonInstance *frontend_ = nullptr;
     std::unique_ptr<HandlerTableEntry<EventHandler>> commit_;
     std::unique_ptr<HandlerTableEntry<EventHandler>> commitWithCursor_;
@@ -615,8 +760,23 @@ private:
 } // namespace
 
 int main(int argc, char *argv[]) {
-    if (argc != 2) {
-        std::cerr << "usage: " << argv[0] << " CASES" << std::endl;
+    Options options;
+    for (int i = 1; i < argc; i++) {
+        const std::string arg = argv[i];
+        if (arg == "--script") {
+            options.script = true;
+        } else if (arg == "--password") {
+            options.password = true;
+        } else if (arg == "--reset" && i + 1 < argc) {
+            options.reset = argv[++i];
+        } else {
+            options.files.push_back(arg);
+        }
+    }
+    if (options.files.empty() || (options.password && !options.script)) {
+        std::cerr << "usage: " << argv[0]
+                  << " [--script [--password] [--reset KEYS]] CASES..."
+                  << std::endl;
         return 2;
     }
     // As setupTestingEnvironmentPath does, except that fcitx5 can keep its
@@ -642,7 +802,7 @@ int main(int argc, char *argv[]) {
     {
         Instance instance(3, args);
         instance.addonManager().registerDefaultLoader(nullptr);
-        Test test(instance, argv[1]);
+        Test test(instance, std::move(options));
         instance.exec();
         failures = test.failures();
     }
