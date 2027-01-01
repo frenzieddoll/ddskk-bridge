@@ -2,8 +2,8 @@
 # the installer and attach it to a GitHub release, with the sources of the bundled Emacs.
 #
 # The TSF end-to-end tests (tests\run-tsf-test.ps1) are not run here:
-# they install the IME and type into a window, which needs a desktop
-# session. Run them on a real machine before tagging.
+# they need the IME installed and a desktop session to type into a
+# window. Run them on a real machine before tagging.
 name: CI
 
 on:
@@ -40,7 +40,7 @@ jobs:
       DDSKK: /tmp/ddskk
     steps:
       - name: Install the packages
-        run: pacman -Syu --noconfirm --needed base-devel cmake emacs-nox fcitx5 git rust skk-jisyo
+        run: pacman -Syu --noconfirm --needed base-devel cmake emacs-nox fcitx5 git rust skk-jisyo fcitx5-gtk fcitx5-qt gtk3 gtk4 libxtst noto-fonts-cjk python-gobject python-pyqt6 qt6-wayland sway wtype xorg-server-xvfb
       - uses: actions/checkout@v7
       # The commit the PKGBUILD uses ($DdskkCommit in build-package.ps1).
       - name: Fetch DDSKK
@@ -50,7 +50,7 @@ jobs:
           git init -q "$DDSKK"
           git -C "$DDSKK" fetch -q --depth 1 https://github.com/skk-dev/ddskk.git "$commit"
           git -C "$DDSKK" checkout -q FETCH_HEAD
-      - name: Tests (ERT, CLI, dictionary merge, fcitx5)
+      - name: Tests (ERT, CLI, dictionary merge, fcitx5, text fields of GTK and Qt)
         run: sh tests/run-all.sh --e2e "$DDSKK"
       - name: Keep the output of the tests
         if: failure()

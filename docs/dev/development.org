@@ -62,20 +62,25 @@ powershell -ExecutionPolicy Bypass -File tests\run-all.ps1 -Tsf    # TSF の結�
 |-
 | 変換の中身（ERT） | tests/*-test.el | 自動 | 自動 |
 | CLI → Emacs → DDSKK（pdmp からも） | e2e-・keys-・features-cases、routing | 自動 | 自動 |
-| 設定すると使える機能・一部だけ使える機能（[[file:../features.org][features.org]]）を IME を通して | features-cases | 自動（fcitx5） | CLI まで |
+| 設定すると使える機能・一部だけ使える機能（[[file:../features.org][features.org]]）を IME を通して | features-cases | 自動（fcitx5） | 実機（TSF。クリップボードの分は CLI まで） |
 | 個人辞書の取り込み | merge-* （Windows） | 自動 | 自動 |
 | IME を通した入力 | e2e-cases | 自動（fcitx5） | 実機（TSF） |
 | Emacs が止まる・再起動する | e2e-tsf-cases | 自動（fcitx5） | 実機（TSF） |
 | IME のキーを変えた設定 | keys-cases、keys-tsf-cases | 自動（fcitx5） | 実機（TSF） |
 | パスワード欄 | e2e-password-cases | 自動（fcitx5） | 実機（TSF） |
-| 実際のアプリ・デスクトップでの表示 | － | 手で | 手で |
+| 本物の入力欄（GTK・Qt / EDIT・RichEdit）に出る文字とカーソル | e2e-cases、keys-cases | 自動（run-desktop-test.sh） | 実機（TSF） |
+| 普段のアプリ・デスクトップでの表示 | － | 手で | 手で |
 「自動」は CI でも流れる。「実機」はインストール済みの IME とデスクトップが要る。
 TSF にしかないもの（COM の寿命、AppContainer、32 ビット）と、fcitx5 にしかないもの
 （フォーカスの移動、メニュー、パネルの見た目）は、それぞれの側だけにある。
 
-設定の要る機能を足したら、 =features-cases.txt= に =[機能]= を足す。両方の OS の CLI と fcitx5 が流す。
+設定の要る機能を足したら、 =features-cases.txt= に =[機能]= を足す。両方の OS の CLI と、fcitx5・TSF が流す。
 一部だけ使える機能は、使えないところも今の結果で書いておき、使えるようになったら文書と一緒に直す。
 辞書サーバー・CDB・総画数・注釈のコピーは、ほかの準備が要るので =ddskk-engine-test.el= にある。
+
+fcitx5 のテストには2つある。 =run-fcitx5-test.sh= は fcitx5 のテスト用の入力欄を使い、候補一覧やメッセージも確かめる。
+=run-desktop-test.sh= は本物の GTK・Qt の入力欄にキーを打つ。 =--show= を付けると、今のデスクトップのウィンドウの中で、
+打ち込まれる様子が見える。別の X サーバー（Wayland の分は sway）の中なので、その間もキーボードを使える。
 
 ** 1つずつ流す
 DDSKK を固定コミット（e8bf68b2）でチェックアウトし、そのディレクトリを渡す（ =run-all= の後なら =target/ddskk= でよい）。
@@ -88,6 +93,7 @@ cargo test                                            # Rust の単体テスト
 tests/run-cli-test.sh ~/.ddskk-bridge/ddskk              # Rust CLI → Emacs → DDSKK
 tests/run-cli-test.sh ~/.ddskk-bridge/ddskk --dump       # 同じテストを、pdmp から起動した Emacs で
 tests/run-fcitx5-test.sh ~/.ddskk-bridge/ddskk          # fcitx5 のアドオン → Emacs → DDSKK（デスクトップは要らない）
+tests/run-desktop-test.sh --show ~/.ddskk-bridge/ddskk  # 本物の入力欄に打ち込む（見えるように）
 tests/run-merge-test.sh ~/.ddskk-bridge/ddskk           # 個人辞書の取り込み（Linux）
 #+end_src
 
@@ -104,13 +110,14 @@ tests/fixtures/e2e-cases.txt（CLI のテストと共通）のキーを自分に
 -Settings keys（既定の all に含む）は、個人設定で IME のキーを変えた状態（tests/fixtures/keys-init.el）でも同じように確かめる。
 -Control lifetime（既定の all に含む）は COM の寿命のテストで、別の日本語 IME（Microsoft IME が要る）との
 切替を繰り返し、入力中・候補一覧・辞書登録の途中でアプリを終わらせて、何も残らないことを確かめる。
+-Control features（既定の all に含む）は、features-cases.txt の約 150 件を、1件ずつ Emacs を起動し直して EDIT に打ち込む（長くかかる）。
 -AppContainer を付けるとテスト用のウィンドウをサンドボックス（AppContainer）の中で動かし、
 -Arch x86 で 32 ビットのウィンドウを使う。別の Emacs を一時 HOME で動かすので、普段の個人辞書は使わない。
 インストール済みの DLL（setup.exe で入れたものでよい）が環境変数で有効になるトレースを書き、テストはそれで結果を確かめる。
 -Install はビルドして installer\install.ps1 で入れ直す（UAC の確認が出る）ので、setup.exe で入れた環境では使わない。
 実行中の数分はキーボードとマウスに触れないこと（キーはフォーカスのあるウィンドウに届く）。
 #+begin_src powershell
-powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-bridge\ddskk [-Control edit|richedit|password|lifetime|all] [-Settings default|keys|all] [-AppContainer] [-Arch x86] [-Emacs PATH] [-Install]
+powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-bridge\ddskk [-Control edit|richedit|password|lifetime|features|all] [-Settings default|keys|all] [-AppContainer] [-Arch x86] [-Emacs PATH] [-Install]
 powershell -ExecutionPolicy Bypass -File tests\run-tsf-bench.ps1 $HOME\.ddskk-bridge\ddskk $HOME\.ddskk-bridge\SKK-JISYO.L   # 遅延の計測
 #+end_src
 

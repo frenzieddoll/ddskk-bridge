@@ -50,6 +50,10 @@ start() {
 echo "building..."
 cargo build -q -p ddskk-bridge-cli
 cargo build -q --release -p ddskk-bridge-launcher
+if command -v cmake >/dev/null && command -v fcitx5 >/dev/null; then
+  cmake -S crates/fcitx5/addon -B target/fcitx5 >/dev/null 2>&1
+  cmake --build target/fcitx5 >/dev/null 2>&1 || { cmake --build target/fcitx5; exit 1; }
+fi
 skipped=
 start ert sh tests/run-tests.sh "$ddskk"
 start cli sh tests/run-cli-test.sh "$ddskk"
@@ -59,6 +63,12 @@ if command -v cmake >/dev/null && command -v fcitx5 >/dev/null; then
   start fcitx5 sh tests/run-fcitx5-test.sh "$ddskk"
 else
   skipped="$skipped fcitx5"
+fi
+if command -v Xvfb >/dev/null && command -v fcitx5 >/dev/null &&
+   python3 -c 'import gi, PyQt6' 2>/dev/null; then
+  start desktop sh tests/run-desktop-test.sh "$ddskk"
+else
+  skipped="$skipped desktop"
 fi
 if [ -z "$quick" ]; then
   start fmt cargo fmt --all --check
@@ -81,8 +91,9 @@ for name in $names; do
   printf '%-5s %-10s %4ss\n' "$word" "$name" "$seconds"
 done
 for name in $skipped; do
-  printf '%-5s %-10s (cmake and fcitx5 are needed)\n' SKIP "$name"
+  printf '%-5s %-10s (see the top of tests/run-%s-test.sh for what it needs)\n' SKIP "$name" "$name"
 done
+grep -h '^SKIP' "$logs/desktop.log" 2>/dev/null || :
 for name in $failed; do
   echo; echo "=== $name (target/test-logs/$name.log)"
   # 結合テストは失敗したケースだけ、ほかは終わりの方。
