@@ -214,7 +214,7 @@ for via in "$@"; do
       show=1 ;; *) echo "$0: unknown: $via" >&2; exit 2 ;; esac
   for settings in default keys; do
     if [ -n "$show" ]; then
-      echo "[$via $settings]"
+      echo "[$via-$settings]"
       (run_via $via $settings) || { echo "FAIL  $via $settings"; failed=1; }
     else
       (run_via $via $settings) >"$out/$via-$settings" 2>&1 &

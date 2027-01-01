@@ -1,0 +1,9 @@
+[package]
+name = "ddskk-bridge-test-report"
+description = "Collects and compares the results of tests/run-all on Linux and Windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]

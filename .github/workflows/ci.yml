@@ -51,13 +51,24 @@ jobs:
           git -C "$DDSKK" fetch -q --depth 1 https://github.com/skk-dev/ddskk.git "$commit"
           git -C "$DDSKK" checkout -q FETCH_HEAD
       - name: Tests (ERT, CLI, dictionary merge, fcitx5, text fields of GTK and Qt)
-        run: sh tests/run-all.sh --e2e "$DDSKK"
+        run: |
+          # The container has neither, and its root may not use the capability.
+          systemd-machine-id-setup
+          setcap -r /usr/bin/sway
+          git config --global --add safe.directory "$PWD"
+          sh tests/run-all.sh --e2e "$DDSKK"
       - name: Keep the output of the tests
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: test-logs-arch
           path: target/test-logs
+      - name: Keep the results, to compare
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-linux
+          path: target/test-results
       # makepkg does not run as root. The PKGBUILD takes GitHub's develop:
       # give it this commit instead.
       - name: Build and install the package
@@ -90,6 +101,17 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy --target i686-pc-windows-msvc -p ddskk-bridge-tsf -p ddskk-bridge-tsf-harness -- -D warnings
       - run: cargo test --workspace
+      # Not all of them run here (run-tsf-test.ps1): at least they parse.
+      - name: Parse the scripts
+        shell: powershell
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem tests, installer -Filter *.ps1) {
+            $errors = $null
+            [void][Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors)
+            foreach ($e in $errors) { "$($f.Name):$($e.Extent.StartLineNumber): $($e.Message)"; $bad++ }
+          }
+          exit $bad
       # Emacs, DDSKK and the dictionary are downloaded by build-package.ps1
       # and checked against pinned hashes; keep them between runs.
       - uses: actions/cache@v6
@@ -108,6 +130,12 @@ jobs:
         with:
           name: test-logs-windows
           path: target/test-logs
+      - name: Keep the results, to compare
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-windows
+          path: target/test-results
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

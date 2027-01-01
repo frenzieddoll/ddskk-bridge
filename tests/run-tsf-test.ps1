@@ -90,9 +90,16 @@ if ($Settings -ne 'default') {
 }
 if ($runs.Count -eq 0) { throw "-Settings keys has no test for -Control $Control" }
 $failed = $false
+# The names of the features are Japanese; tests\run-all.ps1 reads UTF-8.
+$oldEncoding = [Console]::OutputEncoding
+if ([Console]::IsOutputRedirected) { [Console]::OutputEncoding = [Text.Encoding]::UTF8 }
 try {
     foreach ($run in $runs) {
         $c = $run.Control
+        # Headings as in tests/run-desktop-test.sh, for ddskk-bridge-test-report.
+        if ($c -eq 'features') { '[edit-features]' }
+        elseif ($run.Keys) { "[$c-keys]" }
+        else { "[$c-default]" }
         # A fresh server per control: the cases teach the dictionary.
         Remove-Item -LiteralPath (Join-Path $h '.ddskk-bridge\user') -Recurse -Force -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Path (Join-Path $h '.ddskk-bridge\user') | Out-Null
@@ -134,6 +141,7 @@ try {
         }
     }
 } finally {
+    [Console]::OutputEncoding = $oldEncoding
     Remove-TestHome $h
 }
 if ($failed) { exit 1 }

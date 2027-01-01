@@ -199,8 +199,17 @@ private:
             return true;
         }
         // The user waits for Emacs too: keys typed meanwhile go to the
-        // application.
-        if (below().find("起動しています") != std::string::npos ||
+        // application. The message goes away before a slow Emacs is there.
+        if (below().find("起動しています") != std::string::npos) {
+            starting_ = true;
+        }
+        if (starting_ && std::filesystem::exists(discovery()) &&
+            below().find("起動しています") == std::string::npos) {
+            starting_ = false;
+            // The addon looks for the file every now and then.
+            settled_ = Clock::now() + std::chrono::milliseconds(300);
+        }
+        if (starting_ ||
             (old_ && below().find("再起動しました") == std::string::npos)) {
             if (Clock::now() - *started_ < START_LIMIT) {
                 return true;
@@ -883,6 +892,8 @@ private:
     Options options_;
     std::vector<Step> steps_;
     std::vector<Feature> features_;
+    /// A key had Emacs started, which is not there yet.
+    bool starting_ = false;
     /// An Emacs was killed for other settings.
     bool stopped_ = false;
     size_t next_ = 0;

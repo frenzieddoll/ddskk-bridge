@@ -85,6 +85,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ddskk-bridge-test-report"
+version = "0.3.1"
+
+[[package]]
 name = "ddskk-bridge-tsf"
 version = "0.3.1"
 dependencies = [

@@ -46,15 +46,47 @@ Linux では、アプリ → fcitx5 → アドオン（同じ routing）→ TCP 
 [[file:engine.org][engine.org]]。
 
 * テスト
-まとめて流すには、どちらの OS でも =run-all= を使う。DDSKK の固定コミットは自動で =target/= に取ってくる。
-関係のないテストは同時に流れ、終わりに一覧が出る。全部の出力は =target/test-logs= に残る。
+** 流し方
+それぞれの OS で、次の1つを実行する。その OS でできるテストを全部流し、結果を同じ形で残す。
 #+begin_src sh
-tests/run-all.sh            # Linux（--e2e で fmt・clippy・cargo test を省く）
+sh tests/run-all.sh                                          # Linux
 #+end_src
 #+begin_src powershell
-powershell -ExecutionPolicy Bypass -File tests\run-all.ps1         # Windows（-E2e で同じく省く。-Emacs PATH）
-powershell -ExecutionPolicy Bypass -File tests\run-all.ps1 -Tsf    # TSF の結合テストも（下の注意を読むこと）
+powershell -ExecutionPolicy Bypass -File tests\run-all.ps1   # Windows
 #+end_src
+DDSKK の固定コミットは自動で =target/ddskk= に取ってくる。普段の設定・辞書には触れない。
+
+| | Linux | Windows |
+|-
+| 要るもの | Emacs、Rust、fcitx5、cmake。入力欄の分は =run-desktop-test.sh= の先頭にあるパッケージ | Emacs、Rust（MSVC）。TSF の分は DDSKK Bridge がインストール済みであること |
+| 足りないとき | その分を飛ばし、 =SKIP= と出る | 同じ |
+| 流している間 | 普通に使える | =running: tsf= と出てから終わりまで、キーボードとマウスに触れない（長くかかる） |
+| 何を試すか | 作業中のソース | TSF の DLL だけは *インストール済みのもの* 。ほかは作業中のソース |
+| 省くオプション | =--e2e= （fmt・clippy・cargo test） | =-E2e= （同じ）、 =-NoTsf= （TSF） |
+| そのほか | =--show= （入力欄に打ち込まれる様子を見る） | =-Emacs PATH= |
+
+** 結果を見る・OS どうしで比べる
+終わりに、スクリプトごとの ok / FAIL と、「確かめること × 通したところ」の表が出る。
+| ファイル | 中身 |
+|-
+| =target/test-results/linux.txt= 、 =windows.txt= | 全ケースの結果。1行に1件（どちらの OS でも同じ形） |
+| =target/test-logs/= | 全部の出力。失敗の詳しいことはここ |
+
+比べるには、片方の結果のファイルを、もう片方の =target/test-results/= に置く。次の =run-all= から2つの列が並ぶ。
+流さずに表だけ出すには:
+#+begin_src sh
+cargo run -q -p ddskk-bridge-test-report -- show target/test-results/linux.txt target/test-results/windows.txt
+#+end_src
+同じコミットで流したものを比べる（違えば注意が出る。コミットの後の =+= は、変更が残っていた印）。
+表の数は「通ったケース / 全ケース」。通らなかったものは下に、OS ごとに、どこでどうなったかが出る。
+| 表 | ファイル・一覧 | 意味 |
+|-
+| FAIL | FAIL | 失敗。直す |
+| 未実行 | missing | あるはずのケースの結果がない（途中で止まった）。直す |
+| 既知 | known | 文書に書いてある制約 |
+| 対象外 | skip | そこでは試せない（括弧の中が理由） |
+
+CI の結果も同じ形で、各回の Artifacts の =test-results-linux= と =test-results-windows= にある（Windows の方は TSF を含まない）。
 
 ** 何をどこで確かめるか
 ケースは =tests/fixtures= にあり、両方の OS で同じものを使う。
@@ -71,6 +103,7 @@ powershell -ExecutionPolicy Bypass -File tests\run-all.ps1 -Tsf    # TSF の結�
 | 本物の入力欄（GTK・Qt / EDIT・RichEdit）に出る文字とカーソル | e2e-cases、keys-cases | 自動（run-desktop-test.sh） | 実機（TSF） |
 | 普段のアプリ・デスクトップでの表示 | － | 手で | 手で |
 「自動」は CI でも流れる。「実機」はインストール済みの IME とデスクトップが要る。
+どれも =run-all= に入っている。
 TSF にしかないもの（COM の寿命、AppContainer、32 ビット）と、fcitx5 にしかないもの
 （フォーカスの移動、メニュー、パネルの見た目）は、それぞれの側だけにある。
 
@@ -89,6 +122,11 @@ fcitx5 のテストには2つある。 =run-fcitx5-test.sh= は fcitx5 のテス
 #+begin_src sh
 tests/fcitx5-dev.sh fcitx5 -rd   # 今のデスクトップの fcitx5 を、作業中のアドオンで起動し直す
 #+end_src
+
+** テストを足すとき
+- どの OS でも同じはずのことは、 =tests/fixtures= のケースに足す。両方の OS の全部のところで流れ、表の数も増える。
+- 入力欄の種類を増やすとき（GTK・Qt のほかなど）は、 =run-desktop-test.sh= の VIA に足す。表には行が1つ増える。
+- その OS にしかないことは、それぞれのテストに =ok= / =FAIL= の行で足す。表の「その OS だけの確認」に入る。
 
 ** 1つずつ流す
 DDSKK を固定コミット（e8bf68b2）でチェックアウトし、そのディレクトリを渡す（ =run-all= の後なら =target/ddskk= でよい）。
@@ -142,7 +180,7 @@ CI（.github/workflows/ci.yml）は、Linux で fmt・clippy・テスト、Arch 
 * リリースの前の確認（Windows の実機）
 CI では動かせないものを、タグを打つ前に確かめる。
 1. 下の「setup.exe を作る」で作り、上書きインストールする。ランチャーも新しくなる。
-2. 上の「テスト」の =run-tsf-test.ps1= を流す。
+2. 上の「テスト」の =run-all.ps1= を流し、Linux の結果と比べる。
 3. 手で確かめる:
    - サインインし直して、最初の C-j で日本語入力になる
    - メニューの「Emacs を再起動」と「個人辞書を取り込む…」
