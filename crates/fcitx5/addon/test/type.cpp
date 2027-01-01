@@ -252,15 +252,25 @@ private:
     void focusMoves() {
         fresh();
         type("C-j Kanji");
-        check("an application losing the focus has nothing to commit",
-              preedit() == "▽かんじ" && ic_->inputPanel()
-                                            .clientPreedit()
-                                            .toStringForCommit()
-                                            .empty());
+        ic_->focusOut();
+        check("losing the focus commits the reading without ▽",
+              text_ == "かんじ" && preedit().empty());
+        ic_->focusIn();
+        text_.clear();
+        type("Kanji SPC");
+        // Which candidate comes first depends on the tests before.
+        const auto converted = preedit();
+        ic_->focusOut();
+        check("and the candidate without ▼ (" + converted + ", " + text_ + ")",
+              converted.starts_with("▼") && !text_.empty() &&
+                  converted == "▼" + text_ && preedit().empty());
+        ic_->focusIn();
+        text_.clear();
+        type("Kanji");
         auto *first = ic_;
         const auto firstId = uuid_;
         enter();
-        check("moving the focus cancels the composition",
+        check("moving the focus ends the composition",
               first->inputPanel().clientPreedit().empty() && text_.empty());
         check("the mode stays", mode() == "あ");
         type("ka");

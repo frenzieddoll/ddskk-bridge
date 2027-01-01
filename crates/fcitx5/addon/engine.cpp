@@ -3,6 +3,8 @@
 #include <cstdlib>
 #include <ctime>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include <fcitx-utils/capabilityflags.h>
@@ -38,8 +40,32 @@ const char *launcher() {
 }
 
 /// `text` with the caret at byte `cursor`.
-Text line(const char *text, size_t cursor, TextFormatFlags format = TextFormatFlags()) {
-    Text result(text, format);
+Text line(const char *text, size_t cursor) {
+    Text result(text);
+    result.setCursor(static_cast<int>(cursor));
+    return result;
+}
+
+/// The preedit in the application. What is not DontCommit is committed when
+/// the focus is lost: ending the composition then does not reach the
+/// application any more (KWin), and Chromium commits what it shows, ▽ and all,
+/// if nothing else was committed.
+Text composition(const std::string &text, size_t cursor) {
+    size_t mark = 0;
+    for (const std::string_view m : {"▽", "▼"}) {
+        if (text.starts_with(m)) {
+            mark = m.size();
+        }
+    }
+    Text result;
+    if (mark > 0) {
+        result.append(text.substr(0, mark),
+                      TextFormatFlags({TextFormatFlag::Underline,
+                                       TextFormatFlag::DontCommit}));
+    }
+    if (mark < text.size()) {
+        result.append(text.substr(mark), TextFormatFlag::Underline);
+    }
     result.setCursor(static_cast<int>(cursor));
     return result;
 }
@@ -149,12 +175,8 @@ void DdskkEngine::render() {
     Text above;
     if (view.preedit) {
         if (inline_preedit) {
-            // DontCommit: an application that loses the focus would commit
-            // the text by itself, ▽ and all.
             panel.setClientPreedit(
-                line(view.preedit, view.preedit_cursor,
-                     TextFormatFlags({TextFormatFlag::Underline,
-                                      TextFormatFlag::DontCommit})));
+                composition(view.preedit, view.preedit_cursor));
         } else if (view.prompt) {
             above.append(std::string(view.preedit) + "  ");
         } else {
