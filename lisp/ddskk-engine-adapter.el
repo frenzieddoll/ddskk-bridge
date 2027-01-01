@@ -249,7 +249,7 @@ Its annotation follows (\"巻;まき\"), or only the separator, as
                  (ddskk-engine--show-annotation-p 'list)
                  (ddskk-engine--one-line (ddskk-engine--note-text note))))))
 
-;; DDSKK の不具合を避ける（ddskk-upstream-bugs.org）。本家が直ったら消す。
+;; DDSKK の不具合を避ける（docs/dev/upstream-bugs.org）。本家が直ったら消す。
 
 (defun ddskk-engine--drop-empty-candidates (&rest _)
   "Drop the candidates for the list whose number conversion gave nothing.

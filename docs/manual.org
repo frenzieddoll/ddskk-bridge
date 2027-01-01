@@ -2,11 +2,11 @@
 #+LANGUAGE: ja
 
 DDSKK Bridge にだけある変数・関数・face・keymap・コマンドの説明。インストールと最初の設定は
-[[file:README.org][README]] を、DDSKK の変数（ =skk-= で始まるもの）は [[https://ddskk.readthedocs.io/ja/latest/][DDSKK のマニュアル]] を参照。
-DDSKK の機能のうち IME で使えるもの・使えないものは [[file:ddskk-features.org][ddskk-features.org]] にある。
+[[file:../README.org][README]] を、DDSKK の変数（ =skk-= で始まるもの）は [[https://ddskk.readthedocs.io/ja/latest/][DDSKK のマニュアル]] を参照。
+DDSKK の機能のうち IME で使えるもの・使えないものは [[file:features.org][features.org]] にある。
 
 ファイルの場所やメニューは Windows 版で書いてある。Linux（fcitx5）での違いは
-[[file:ddskk-bridge-linux.org][ddskk-bridge-linux.org]] の「マニュアルと違うところ」を参照。
+[[file:linux.org][linux.org]] の「マニュアルと違うところ」を参照。
 
 * 一覧
 init.el で使うもの。くわしくは、下の同じ名前の見出しか、「受け取るキー」「そのほかの変数」にある。
@@ -91,7 +91,7 @@ DDSKK の既定と違うもの。init.el で設定すれば、そちらが優先
 * 受け取るキー
 IME がアプリから受け取るキーと、その動きは、3 つの keymap に Emacs の =keymap-set= ・ =keymap-unset= で割り当てる。
 どの keymap に書くか、キーが決まる順番、割り当てられるもの・使えないキー、既定の割り当て（Windows のキーの読み替えの表）、
-目的別の書き方は [[file:ddskk-bridge-keys.org][キーの割り当て（ddskk-bridge-keys.org）]] にまとめた。
+目的別の書き方は [[file:keys.org][キーの割り当て（docs/keys.org）]] にまとめた。
 | keymap | いつ効くか | 既定 |
 |--------+------------+------|
 | =ddskk-bridge-latin-mode-map= | ASCII 入力 | C-j → =ddskk-bridge-hiragana-set= |
@@ -118,7 +118,7 @@ IME がアプリから受け取るキーと、その動きは、3 つの keymap 
   (keymap-unset ddskk-bridge-henkan-map "C-h" t)
   #+end_src
 - M-f・M-b、C-n・C-p、変換していないときのキー、C-k・C-y・C-w は、まだない（予定は計画書）。
-- 使い方の例は [[file:ddskk-bridge-keys.org][キーの割り当て]] の「Emacs のキーを使う」。
+- 使い方の例は [[file:keys.org][キーの割り当て]] の「Emacs のキーを使う」。
 
 ** ddskk-bridge-hiragana-set
 - 種類: 命令

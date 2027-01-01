@@ -30,7 +30,7 @@ param(
 $ErrorActionPreference = 'Continue'
 $PSDefaultParameterValues = @{ '*:ErrorAction' = 'Stop' }
 
-# Pinned inputs. Update together with the plan (ddskk-windows-ime-plan.org).
+# Pinned inputs. Update together with the plan (docs/dev/windows-plan.org).
 $EmacsVersion = '31.1'
 $EmacsUrl = "https://ftp.gnu.org/gnu/emacs/windows/emacs-31/emacs-$EmacsVersion.zip"
 # GNU's mirror redirector first (ftp.gnu.org itself is often slow or

@@ -4,7 +4,7 @@
 fcitx5 のアドオンとして、Windows 版と同じ DDSKK を Linux のアプリで使う。 *開発版* で、リリースにはまだ入っていない。
 パッケージは Arch Linux のものだけがある。
 
-設定の書き方は [[file:ddskk-bridge-manual.org][設定マニュアル]] と共通で、Linux で違うところは下の「マニュアルと違うところ」にまとめた。
+設定の書き方は [[file:manual.org][設定マニュアル]] と共通で、Linux で違うところは下の「マニュアルと違うところ」にまとめた。
 
 * インストール（Arch Linux）
 #+begin_src sh
@@ -125,4 +125,4 @@ GNOME、Sway、Hyprland、X11 のセッション、JIS 配列のキーボード�
 
 * 開発者向け
 作業中のツリーからパッケージを作るには =packaging/arch= を使う（ =cd packaging/arch && makepkg -si= ）。
-構成・決めたこと・テストのしかたは [[file:ddskk-fcitx5-plan.org][ddskk-fcitx5-plan.org]] にある。
+構成・決めたこと・テストのしかたは [[file:dev/fcitx5-plan.org][fcitx5-plan.org]] にある。

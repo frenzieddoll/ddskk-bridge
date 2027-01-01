@@ -2,7 +2,7 @@
 #+LANGUAGE: ja
 
 IME が受け取るキーと、その動きを変える方法。どの keymap に書くか、キーがどの順で決まるか、割り当てられるもの・
-割り当てられないキー、目的別の書き方をまとめる。ほかの設定（色、辞書など）は [[file:ddskk-bridge-manual.org][マニュアル]] を、DDSKK 自身のキーの設定
+割り当てられないキー、目的別の書き方をまとめる。ほかの設定（色、辞書など）は [[file:manual.org][マニュアル]] を、DDSKK 自身のキーの設定
 （ =skk-kakutei-key= など）は [[https://ddskk.readthedocs.io/ja/latest/][DDSKK のマニュアル]] を参照。
 
 * 基本

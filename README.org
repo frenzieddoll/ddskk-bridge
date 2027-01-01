@@ -11,9 +11,9 @@ IME 専用の Emacs を同梱して使うので、普段使う Emacs を起動�
 Windows とのやり取り（TSF の DLL、常駐ランチャー）は Rust、DDSKK を外から動かす部分と常駐サーバーは Emacs Lisp で書いている。
 
 *Linux* では fcitx5 のアドオンとして使える（開発版。Arch Linux のパッケージがある）。この README は Windows 版の説明で、
-Linux での入れ方・使い方・違いは [[file:ddskk-bridge-linux.org][ddskk-bridge-linux.org]] にある。
+Linux での入れ方・使い方・違いは [[file:docs/linux.org][linux.org]] にある。
 
-開発計画と経緯は [[file:ddskk-windows-ime-plan.org][ddskk-windows-ime-plan.org]]、Emacs との通信仕様は
+開発計画と経緯は [[file:docs/dev/windows-plan.org][windows-plan.org]]、Emacs との通信仕様は
 [[file:protocol/specification.org][protocol/specification.org]] にある。
 
 * デモ
@@ -43,7 +43,7 @@ DDSKK の普段の入力（漢字変換・送り仮名・カタカナ・英数�
 - 常駐 Emacs が止まっても通常のキー入力は続けられ、次の C-j で起動し直す。
 - 受け取るキー、候補一覧の色、タスクバーの表示文字、IME を使わないアプリを init.el で変えられる。書き間違いがあっても入力は続けられる。
   init.el を書き換えて再起動していないと、次に IME を使ったときに知らせる。
-- 読みの補完、数値変換、S式の候補、注釈、AZIK など、DDSKK の多くの機能（[[file:ddskk-features.org][ddskk-features.org]]）。
+- 読みの補完、数値変換、S式の候補、注釈、AZIK など、DDSKK の多くの機能（[[file:docs/features.org][features.org]]）。
 - setup.exe（Emacs・DDSKK・SKK の辞書を同梱）でのインストール・上書き・アンインストール。辞書は選べる。
 - 個人辞書は UTF-8・改行 LF。ほかで育てた辞書を取り込める（ =--merge-jisyo= ）。
 - 自動テスト: Emacs Lisp（ERT 153 件）、Rust の単体テスト、CLI の結合テスト、辞書の取り込み、
@@ -67,8 +67,8 @@ DDSKK の普段の入力（漢字変換・送り仮名・カタカナ・英数�
     Windows の編集のキーは Emacs のキーに読み替える（←→ は C-b・C-f、Home・End は C-a・C-e、Delete は C-d、Ctrl+Z は C-/ など）。
     矢印キー・Home・End・Delete は ▽ の読みの中で DDSKK と同じに動き、▼ の ↑↓ は確定してアプリに渡す。
     Emacs のキー（C-f など）そのものと Ctrl+M は、DDSKK の keymap になければ何もしない。
-  init.el の keymap で変えられる（[[file:ddskk-bridge-keys.org][キーの割り当て]]）。C-l は既定では受け取らない（ASCII 入力へは =l= ）。
-- *DDSKK の機能*: 使える機能・使えない機能と設定の例は [[file:ddskk-features.org][ddskk-features.org]]。再変換と確定の取り消しはない。
+  init.el の keymap で変えられる（[[file:docs/keys.org][キーの割り当て]]）。C-l は既定では受け取らない（ASCII 入力へは =l= ）。
+- *DDSKK の機能*: 使える機能・使えない機能と設定の例は [[file:docs/features.org][features.org]]。再変換と確定の取り消しはない。
   ミニバッファで答える質問（辞書登録、yes / no、文字コード入力 =\= など）は、候補一覧の場所の入力欄で答える。
   Emacs のウィンドウに一覧を出す機能（文字コードの一覧、部首検索）は見えない。入力欄での編集は上のキーと、Ctrl+←→・Ctrl+BS・Ctrl+Delete（単語単位）、Ctrl+V（貼り付け）。
   S式の候補（プログラム実行変換）・数値変換・abbrev・接頭辞/接尾辞は使える。
@@ -98,7 +98,7 @@ DDSKK の普段の入力（漢字変換・送り仮名・カタカナ・英数�
 | 作者の環境での併用 | AutoHotkey による Emacs 風キー（C-g→ESC など）。なくても使える |
 
 * 利用者向け
-Windows 版の説明。Linux は [[file:ddskk-bridge-linux.org][ddskk-bridge-linux.org]] 。
+Windows 版の説明。Linux は [[file:docs/linux.org][linux.org]] 。
 
 ** インストール
 [[https://github.com/frenzieddoll/ddskk-bridge/releases][GitHub の Releases]] から ddskk-bridge-VERSION-setup.exe を
@@ -138,7 +138,7 @@ ASCII 入力から始まり、C-j で日本語入力、 =l= で ASCII 入力に�
 日本語入力で =/@restart SPC RET= と打つと yes か no かを尋ねるので、 =yes RET= で Emacs を再起動する
 （ =no RET= か C-g なら何もしない）。説明の文字は文書に入らず、個人辞書にも覚えない。
 上書きインストールで使い始めるときは、init.el に =(ddskk-bridge-add-jisyo "SKK-JISYO.bridge")= を足して再起動する。
-くわしくは [[file:ddskk-bridge-manual.org][マニュアル]] の「コマンド」。
+くわしくは [[file:docs/manual.org][マニュアル]] の「コマンド」。
 
 ** 設定
 設定しなくても使える。変えたいときは、タスクバーの入力モード表示を右クリックし、「設定ファイルを開く（init.el）」で
@@ -163,9 +163,9 @@ ASCII 入力から始まり、C-j で日本語入力、 =l= で ASCII 入力に�
 もっと変えたいとき:
 | 知りたいこと | 読むもの |
 |--------------+----------|
-| 受け取るキーとその動き（どの keymap に書くか、目的別の書き方） | [[file:ddskk-bridge-keys.org][ddskk-bridge-keys.org]] |
-| 色、フォント、タスクバーの文字、辞書の足し方など、DDSKK Bridge だけの設定 | [[file:ddskk-bridge-manual.org][ddskk-bridge-manual.org]] |
-| DDSKK の機能のうち、使えるもの・使えないもの | [[file:ddskk-features.org][ddskk-features.org]] |
+| 受け取るキーとその動き（どの keymap に書くか、目的別の書き方） | [[file:docs/keys.org][keys.org]] |
+| 色、フォント、タスクバーの文字、辞書の足し方など、DDSKK Bridge だけの設定 | [[file:docs/manual.org][manual.org]] |
+| DDSKK の機能のうち、使えるもの・使えないもの | [[file:docs/features.org][features.org]] |
 | DDSKK の設定（ローマ字の規則、送り仮名、補完、AZIK など） | DDSKK のマニュアルの [[https://ddskk.readthedocs.io/ja/latest/06_apps.html][便利な応用機能]]・[[https://ddskk.readthedocs.io/ja/latest/07_other-IM.html][ローマ字入力以外の入力方式]] |
 | SKK の使い方 | DDSKK のマニュアルの [[https://ddskk.readthedocs.io/ja/latest/05_basic.html][基本的な使い方]] |
 | 設定の実例（作者の設定） | [[file:examples/user-init.el][examples/user-init.el]]（ =C:\Program Files\ddskk-bridge\doc\user-init-example.el= と同じ） |
@@ -215,7 +215,7 @@ Emacs と、その DLL（libgmp・libwinpthread）のソースは、0.2.0 から
 |------+------|
 | crates/frontend | OS に依存しないフロントエンド。キーの振り分けを、Emacs のサーバーとのやりとりにつなぐ（ほかの OS の IME からも使える） |
 | crates/windows-tsf | TSF の DLL（ddskk_bridge_tsf.dll）。Windows のキーの変換、未確定文字列、候補一覧・登録欄のウィンドウ、モード表示 |
-| crates/fcitx5 | Linux の fcitx5 のアドオン（開発中。[[file:ddskk-fcitx5-plan.org][ddskk-fcitx5-plan.org]]）。Rust の本体と、fcitx5 の API を呼ぶ薄い C++（addon/） |
+| crates/fcitx5 | Linux の fcitx5 のアドオン（開発中。[[file:docs/dev/fcitx5-plan.org][fcitx5-plan.org]]）。Rust の本体と、fcitx5 の API を呼ぶ薄い C++（addon/） |
 | crates/launcher | 常駐ランチャー ddskk-bridge-server.exe。名前付きパイプで DLL を受け、Emacs を起動して中継する。 =--merge-jisyo= ・ =--command= |
 | crates/routing | どのキーを DDSKK に送るかの状態機械（OS に依存しない） |
 | crates/protocol、crates/ipc-client | Emacs との通信（JSON Lines）の型とクライアント |
@@ -234,7 +234,7 @@ Emacs と、その DLL（libgmp・libwinpthread）のソースは、0.2.0 から
 TCP（認証付き）→ 常駐 Emacs の DDSKK → 未確定・確定・候補一覧を返す → DLL がアプリの文書に反映する。
 常駐 Emacs の中では、通信を受けるメインスレッドと、DDSKK を動かすスレッドを分けている。DDSKK が次のキーや
 ミニバッファの答えを待つときは、そのまま待ち、次のキーで続きを動かす。くわしくは
-[[file:ddskk-bridge-engine-refactoring-plan.org][ddskk-bridge-engine-refactoring-plan.org]]。
+[[file:docs/dev/engine.org][engine.org]]。
 
 ** テスト
 DDSKK を固定コミット（e8bf68b2）でチェックアウトし、そのディレクトリを渡す。

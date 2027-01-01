@@ -3,9 +3,9 @@
 
 [[https://ddskk.readthedocs.io/ja/latest/][DDSKK のマニュアル]]に出てくる変数・関数・キーをすべて抜き出し、本物の DDSKK と
 DDSKK Bridge 0.2.0 の動きを比べた表（2026-12-16）。機能ごとの説明は
-[[file:ddskk-features.org][ddskk-features.org]] にある。
+[[file:../features.org][features.org]] にある。
 0.2.0 の後に直した項目は、そのときに同じケースで比べ直した結果を入れている。0.3.0 のエンジンで、全部のケースを
-比べ直してはいない（0.3.0 のエンジンを本物と比べた結果は [[file:ddskk-bridge-engine-refactoring-plan.org][ddskk-bridge-engine-refactoring-plan.org]] ）。
+比べ直してはいない（0.3.0 のエンジンを本物と比べた結果は [[file:engine.org][engine.org]] ）。
 
 * 比べ方
 - 同じ設定・辞書・キーを、本物の DDSKK（e8bf68b2、WSL の Emacs 31.1 の =emacs -nw= ）と、Bridge のエンジン（ddskk-cli）に 1 キーずつ送り、文字・候補一覧・辞書登録の欄・メッセージを比べた。638 ケース
