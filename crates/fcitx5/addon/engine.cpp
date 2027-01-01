@@ -236,6 +236,10 @@ void DdskkEngine::render() {
                 // have no place for the cursor, and the modules for GTK and
                 // Qt do not say that they take it. So press the key, as on
                 // Windows where TSF does not reach.
+                // No preedit may be left then: GTK 3 would commit it, a
+                // second time, when it sees the key.
+                ic->inputPanel().setClientPreedit(Text());
+                ic->updatePreedit();
                 back(ic, utf8::length(std::string_view(commit.text)) -
                              static_cast<size_t>(commit.cursor));
             }
