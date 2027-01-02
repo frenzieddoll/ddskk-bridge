@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use crate::cases::Feature;
 use ddskk_bridge_ipc_client::{discovery, pipe};
 use ddskk_bridge_protocol::{Effect, ServerStats};
 use windows::Win32::Foundation::{CloseHandle, HMODULE, HWND, LPARAM, LRESULT, WPARAM};
@@ -23,10 +24,10 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Input::Ime::{ImmGetContext, ImmReleaseContext, ImmSetOpenStatus};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-    KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, SetFocus, VIRTUAL_KEY, VK_BACK,
-    VK_CONTROL, VK_CONVERT, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LEFT,
-    VK_NONCONVERT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    GetKeyState, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, SetFocus,
+    VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_CONVERT, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1,
+    VK_HOME, VK_LEFT, VK_NONCONVERT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::TextServices::{
@@ -201,7 +202,7 @@ pub fn parse_keys(keys: &str) -> Result<Vec<Stroke>, String> {
             "<end>" => Some(VK_END),
             "<delete>" => Some(VK_DELETE),
             "<escape>" => Some(VK_ESCAPE),
-            "<backspace>" | "DEL" => Some(VK_BACK),
+            "<backspace>" | "DEL" | "BS" => Some(VK_BACK),
             "<henkan>" => Some(VK_CONVERT),
             "<muhenkan>" => Some(VK_NONCONVERT),
             _ => function_key(base),
@@ -232,6 +233,15 @@ pub fn parse_keys(keys: &str) -> Result<Vec<Stroke>, String> {
                 '-' => (false, 0xBD),
                 '$' => (true, b'4'.into()),
                 '[' => (false, 0xDB),
+                ']' => (false, 0xDD),
+                '/' => (false, 0xBF),
+                ';' => (false, 0xBA),
+                '\\' => (false, 0xDC),
+                '@' => (true, b'2'.into()),
+                '^' => (true, b'6'.into()),
+                '(' => (true, b'9'.into()),
+                '>' => (true, 0xBE),
+                '~' => (true, 0xC0),
                 _ => return Err(format!("unsupported character {c:?} in {token}")),
             };
             strokes.push(stroke(c.to_string(), shift.then_some(VK_SHIFT.0), vk));
@@ -313,6 +323,8 @@ pub enum Step {
     /// Have the launcher restart Emacs, as the menu and `/@restart` do,
     /// and wait for the new one.
     RestartEmacs,
+    /// Start a new Emacs with the settings and dictionaries of a feature.
+    Configure(Box<Feature>),
     /// Make DDSKK Bridge (`true`) or another Japanese input method the user
     /// has the input method of this process.
     Profile(bool),
@@ -601,7 +613,9 @@ extern "system" fn control_proc(
     let call = || unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
     // C-j given to the application: EDIT would start a new line. The
     // cases expect what `ddskk-cli` shows, where such a key does nothing.
-    if msg == WM_CHAR && wparam.0 == 0x0A {
+    // Without Ctrl it is a newline the IME committed.
+    // SAFETY: reads the state of a key.
+    if msg == WM_CHAR && wparam.0 == 0x0A && unsafe { GetKeyState(VK_CONTROL.0.into()) } < 0 {
         return LRESULT(0);
     }
     // EDIT draws typed text while handling WM_CHAR, not in WM_PAINT.
@@ -874,6 +888,63 @@ fn restart_emacs() {
     eprintln!("ddskk-bridge-tsf-harness: <restart-emacs>: no new Emacs");
 }
 
+/// Write the files of `feature` into the test's HOME and have the
+/// launcher start Emacs with them. The Emacs before is killed first, so
+/// that it cannot save anything over them.
+fn configure(feature: &Feature) {
+    let read = || discovery::default_path().and_then(|path| discovery::ServerInfo::read(&path));
+    let old = read();
+    kill_emacs();
+    if let Err(e) = write_settings(feature) {
+        eprintln!("ddskk-bridge-tsf-harness: {}: {e}", feature.name);
+        return;
+    }
+    let sent = pipe::default_name()
+        .and_then(|name| pipe::command(&name, pipe::RESTART, Duration::from_secs(5)));
+    if let Err(e) = sent {
+        // It may only be slow: look for the new Emacs all the same.
+        eprintln!("ddskk-bridge-tsf-harness: {}: {e}", feature.name);
+    }
+    let start = std::time::Instant::now();
+    while start.elapsed() < KILL_WAIT_FOR_START {
+        if read().is_some_and(|info| old.as_ref().is_none_or(|old| info.pid != old.pid)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    eprintln!("ddskk-bridge-tsf-harness: {}: no new Emacs", feature.name);
+}
+
+fn write_settings(feature: &Feature) -> std::io::Result<()> {
+    // Only in a HOME made by tests\run-tsf-test.ps1: this replaces the
+    // personal settings and dictionary.
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    if !home
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("ddskk-bridge-test-"))
+    {
+        return Err(std::io::Error::other("HOME is not one of a test"));
+    }
+    let base = home.join(".ddskk-bridge");
+    for name in ["user", "jisyo"] {
+        let dir = base.join(name);
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        std::fs::create_dir(&dir)?;
+    }
+    for (file, text) in [
+        ("user/init.el", &feature.init),
+        ("user/jisyo", &feature.jisyo),
+        ("jisyo/extra", &feature.extra),
+    ] {
+        if !text.is_empty() {
+            std::fs::write(base.join(file), text)?;
+        }
+    }
+    Ok(())
+}
+
 /// `class "title" (pid N)` of a window, for messages.
 fn describe_window(hwnd: HWND) -> String {
     let mut class = [0u16; 256];
@@ -1043,6 +1114,12 @@ pub fn run_with(tip: Tip, control: Control, steps: Vec<Step>) -> Result<Run, Str
                         wait_handled(path, last_key);
                     }
                     restart_emacs()
+                }
+                Step::Configure(feature) => {
+                    if let Some(path) = &driver_trace {
+                        wait_handled(path, last_key);
+                    }
+                    configure(&feature)
                 }
                 Step::Profile(ddskk) => post(WM_APP_PROFILE, usize::from(ddskk)),
                 Step::FreeLibraries(id) => post(WM_APP_FREE, id),

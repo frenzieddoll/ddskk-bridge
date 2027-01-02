@@ -29,6 +29,59 @@ pub fn parse(text: &str) -> Result<Vec<Case>, String> {
     Ok(cases)
 }
 
+/// The settings of a feature of features-cases.txt, where the format is
+/// described.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Feature {
+    pub name: String,
+    /// The contents of the files; empty for no file.
+    pub init: String,
+    pub jisyo: String,
+    pub extra: String,
+    /// It needs something in the clipboard.
+    pub clipboard: bool,
+}
+
+/// The cases of features-cases.txt, each with its feature.
+pub fn parse_features(text: &str) -> Result<Vec<(Feature, Case)>, String> {
+    let mut feature: Option<Feature> = None;
+    let mut cases = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let line = line.trim_end_matches('\r');
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            feature = Some(Feature {
+                name: line.into(),
+                init: ";;; -*- lexical-binding: t; -*-\n".into(),
+                jisyo: String::new(),
+                extra: String::new(),
+                clipboard: false,
+            });
+            continue;
+        }
+        let feature = feature
+            .as_mut()
+            .ok_or_else(|| format!("line {}: no [feature] before it", n + 1))?;
+        if line.starts_with("clipboard: ") {
+            feature.clipboard = true;
+        } else if let Some(rest) = line.strip_prefix("init: ") {
+            feature.init += &format!("{rest}\n");
+        } else if let Some(rest) = line.strip_prefix("jisyo: ") {
+            feature.jisyo += &format!("{rest}\n");
+        } else if let Some(rest) = line.strip_prefix("extra: ") {
+            feature.extra += &format!("{rest}\n");
+        } else {
+            let case = parse(line)
+                .map_err(|_| format!("line {}: no tab between keys and expected", n + 1))?
+                .remove(0);
+            cases.push((feature.clone(), case));
+        }
+    }
+    Ok(cases)
+}
+
 /// What the IME shows besides the document.
 #[derive(Debug, Default, Clone)]
 pub struct Shown {
@@ -97,6 +150,24 @@ mod tests {
             }]
         );
         assert!(parse("no tab").is_err());
+    }
+
+    #[test]
+    fn parses_features() {
+        let text = "# x\n[a]\ninit: (x)\njisyo: k /v/\nab\tdocument\n\n[b]\nclipboard: c\n[c\td\n";
+        // A case cannot start with a bracket: that is a feature.
+        let cases = parse_features(text).unwrap();
+        assert_eq!(cases.len(), 1);
+        assert_eq!(cases[0].0.name, "[a]");
+        assert!(cases[0].0.init.ends_with("\n(x)\n"));
+        assert_eq!(cases[0].0.jisyo, "k /v/\n");
+        assert_eq!(cases[0].1.keys, "ab");
+        assert!(parse_features("init: x").is_err());
+
+        let all = include_str!("../../../tests/fixtures/features-cases.txt");
+        let cases = parse_features(all).unwrap();
+        assert!(cases.len() >= 150);
+        assert!(cases.iter().any(|(feature, _)| feature.clipboard));
     }
 
     #[test]

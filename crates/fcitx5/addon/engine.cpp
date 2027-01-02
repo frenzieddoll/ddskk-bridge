@@ -10,6 +10,7 @@
 
 #include <fcitx-utils/capabilityflags.h>
 #include <fcitx-utils/key.h>
+#include <fcitx-utils/utf8.h>
 #include <fcitx/candidatelist.h>
 #include <fcitx/event.h>
 #include <fcitx/inputpanel.h>
@@ -51,6 +52,16 @@ Text line(const char *text, size_t cursor) {
     Text result(text);
     result.setCursor(static_cast<int>(cursor));
     return result;
+}
+
+/// Move the caret of the application back by `count` characters.
+void back(InputContext *ic, size_t count) {
+    // With the key code (evdev's and 8), which Wayland needs.
+    const Key left(FcitxKey_Left, KeyStates(), 113);
+    for (size_t i = 0; i < count; i++) {
+        ic->forwardKey(left, false);
+        ic->forwardKey(left, true);
+    }
 }
 
 /// The preedit in the application. What is not DontCommit is committed when
@@ -220,6 +231,18 @@ void DdskkEngine::render() {
                                        static_cast<size_t>(commit.cursor));
         } else {
             ic->commitString(commit.text);
+            if (commit.cursor >= 0) {
+                // Most applications: the protocols of Wayland and XIM
+                // have no place for the cursor, and the modules for GTK and
+                // Qt do not say that they take it. So press the key, as on
+                // Windows where TSF does not reach.
+                // No preedit may be left then: GTK 3 would commit it, a
+                // second time, when it sees the key.
+                ic->inputPanel().setClientPreedit(Text());
+                ic->updatePreedit();
+                back(ic, utf8::length(std::string_view(commit.text)) -
+                             static_cast<size_t>(commit.cursor));
+            }
         }
     }
 

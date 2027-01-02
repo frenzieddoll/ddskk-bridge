@@ -5,3 +5,4 @@
 \#*\#
 .#*
 /.agent-shell/
+__pycache__/

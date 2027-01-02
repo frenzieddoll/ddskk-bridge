@@ -46,7 +46,101 @@ Linux では、アプリ → fcitx5 → アドオン（同じ routing）→ TCP 
 [[file:engine.org][engine.org]]。
 
 * テスト
-DDSKK を固定コミット（e8bf68b2）でチェックアウトし、そのディレクトリを渡す。
+** 流し方
+それぞれの OS で、次の1つを実行する。その OS でできるテストを全部流し、結果を同じ形で残す。
+#+begin_src sh
+sh tests/run-all.sh                                          # Linux
+#+end_src
+#+begin_src powershell
+powershell -ExecutionPolicy Bypass -File tests\run-all.ps1   # Windows
+#+end_src
+DDSKK の固定コミットは自動で =target/ddskk= に取ってくる。普段の設定・辞書には触れない。
+
+| | Linux | Windows |
+|-
+| 要るもの | Emacs、Rust、fcitx5、cmake。入力欄の分は =run-desktop-test.sh= の先頭にあるパッケージ | Emacs、Rust（MSVC）。TSF の分は DDSKK Bridge がインストール済みであること |
+| 足りないとき | その分を飛ばし、 =SKIP= と出る | 同じ |
+| 流している間 | 普通に使える | =running: tsf= と出てから終わりまで、キーボードとマウスに触れない（長くかかる） |
+| 何を試すか | 作業中のソース | TSF の DLL だけは *インストール済みのもの* 。ほかは作業中のソース |
+| 省くオプション | =--e2e= （fmt・clippy・cargo test） | =-E2e= （同じ）、 =-NoTsf= （TSF） |
+| 結果を比べる | =--share= | =-Share= |
+| そのほか | =--show= （入力欄に打ち込まれる様子を見る） | =-Emacs PATH= |
+
+** 結果を見る・OS どうしで比べる
+終わりに、スクリプトごとの ok / FAIL と、「確かめること × 通したところ」の表が出る。
+| ファイル | 中身 |
+|-
+| =target/test-results/linux.txt= 、 =windows.txt= | 全ケースの結果。1行に1件（どちらの OS でも同じ形） |
+| =target/test-logs/= | 全部の出力。失敗の詳しいことはここ |
+
+比べるには、両方の OS で =--share= （Windows は =-Share= ）を付けて流す。
+#+begin_src sh
+sh tests/run-all.sh --share                                          # Linux
+#+end_src
+#+begin_src powershell
+powershell -ExecutionPolicy Bypass -File tests\run-all.ps1 -Share    # Windows
+#+end_src
+自分の結果をリモート（origin）のブランチ =test-results= に送り、もう片方の最後の結果を取ってきて、2つの列で出す。
+このブランチは結果だけのもので、ほかのブランチとは履歴がつながっていない（マージしない）。過去の結果は、その履歴にある。
+作業中のブランチやファイルには触れない。付けなければ何も送らない。
+
+流さずに、手元にあるファイルで表だけ出すには:
+#+begin_src sh
+cargo run -q -p ddskk-bridge-test-report -- show target/test-results/linux.txt target/test-results/windows.txt
+#+end_src
+同じコミットで流したものを比べる（違えば注意が出る。コミットの後の =+= は、変更が残っていた印）。
+表の数は「通ったケース / 全ケース」。通らなかったものは下に、OS ごとに、どこでどうなったかが出る。
+| 表 | ファイル・一覧 | 意味 |
+|-
+| FAIL | FAIL | 失敗。直す |
+| 未実行 | missing | あるはずのケースの結果がない（途中で止まった）。直す |
+| 既知 | known | 文書に書いてある制約 |
+| 対象外 | skip | そこでは試せない（括弧の中が理由） |
+
+CI の結果も同じ形で、各回の Artifacts の =test-results-linux= と =test-results-windows= にある（Windows の方は TSF を含まない）。
+
+** 何をどこで確かめるか
+ケースは =tests/fixtures= にあり、両方の OS で同じものを使う。
+| 確かめること | ケース | Linux | Windows |
+|-
+| 変換の中身（ERT） | tests/*-test.el | 自動 | 自動 |
+| CLI → Emacs → DDSKK（pdmp からも） | e2e-・keys-・features-cases、routing | 自動 | 自動 |
+| 設定すると使える機能・一部だけ使える機能（[[file:../features.org][features.org]]）を IME を通して | features-cases | 自動（fcitx5） | 実機（TSF。クリップボードの分は CLI まで） |
+| 個人辞書の取り込み | merge-* （Windows） | 自動 | 自動 |
+| IME を通した入力 | e2e-cases | 自動（fcitx5） | 実機（TSF） |
+| Emacs が止まる・再起動する | e2e-tsf-cases | 自動（fcitx5） | 実機（TSF） |
+| IME のキーを変えた設定 | keys-cases、keys-tsf-cases | 自動（fcitx5） | 実機（TSF） |
+| パスワード欄 | e2e-password-cases | 自動（fcitx5） | 実機（TSF） |
+| 本物の入力欄（GTK・Qt / EDIT・RichEdit）に出る文字とカーソル | e2e-cases、keys-cases | 自動（run-desktop-test.sh） | 実機（TSF） |
+| 普段のアプリ・デスクトップでの表示 | － | 手で | 手で |
+「自動」は CI でも流れる。「実機」はインストール済みの IME とデスクトップが要る。
+どれも =run-all= に入っている。
+TSF にしかないもの（COM の寿命、AppContainer、32 ビット）と、fcitx5 にしかないもの
+（フォーカスの移動、メニュー、パネルの見た目）は、それぞれの側だけにある。
+
+設定の要る機能を足したら、 =features-cases.txt= に =[機能]= を足す。両方の OS の CLI と、fcitx5・TSF が流す。
+一部だけ使える機能は、使えないところも今の結果で書いておき、使えるようになったら文書と一緒に直す。
+辞書サーバー・CDB・総画数・注釈のコピーは、ほかの準備が要るので =ddskk-engine-test.el= にある。
+
+fcitx5 のテストには2つある。 =run-fcitx5-test.sh= は fcitx5 のテスト用の入力欄を使い、候補一覧やメッセージも確かめる。
+=run-desktop-test.sh= は本物の GTK・Qt の入力欄にキーを打つ。 =--show= を付けると、今のデスクトップのウィンドウの中で、
+打ち込まれる様子が見える。別の X サーバー（Wayland の分は sway）の中なので、その間もキーボードを使える。
+
+=run-all.sh --show= でも見えるように流せる。今いる Wayland の画面の中で流すには、そこの fcitx5 を止めてから
+=run-desktop-test.sh target/ddskk current-gtk4= （gtk3・qt6 も）。実際のコンポジターとの組み合わせを確かめるとき。
+
+パッケージを入れ直さずに、作業中のアドオンを手で試すには =fcitx5-dev.sh= を使う。
+#+begin_src sh
+tests/fcitx5-dev.sh fcitx5 -rd   # 今のデスクトップの fcitx5 を、作業中のアドオンで起動し直す
+#+end_src
+
+** テストを足すとき
+- どの OS でも同じはずのことは、 =tests/fixtures= のケースに足す。両方の OS の全部のところで流れ、表の数も増える。
+- 入力欄の種類を増やすとき（GTK・Qt のほかなど）は、 =run-desktop-test.sh= の VIA に足す。表には行が1つ増える。
+- その OS にしかないことは、それぞれのテストに =ok= / =FAIL= の行で足す。表の「その OS だけの確認」に入る。
+
+** 1つずつ流す
+DDSKK を固定コミット（e8bf68b2）でチェックアウトし、そのディレクトリを渡す（ =run-all= の後なら =target/ddskk= でよい）。
 #+begin_src sh
 git clone https://github.com/skk-dev/ddskk.git ~/.ddskk-bridge/ddskk
 git -C ~/.ddskk-bridge/ddskk checkout e8bf68b2
@@ -56,6 +150,7 @@ cargo test                                            # Rust の単体テスト
 tests/run-cli-test.sh ~/.ddskk-bridge/ddskk              # Rust CLI → Emacs → DDSKK
 tests/run-cli-test.sh ~/.ddskk-bridge/ddskk --dump       # 同じテストを、pdmp から起動した Emacs で
 tests/run-fcitx5-test.sh ~/.ddskk-bridge/ddskk          # fcitx5 のアドオン → Emacs → DDSKK（デスクトップは要らない）
+tests/run-desktop-test.sh --show ~/.ddskk-bridge/ddskk  # 本物の入力欄に打ち込む（見えるように）
 tests/run-merge-test.sh ~/.ddskk-bridge/ddskk           # 個人辞書の取り込み（Linux）
 #+end_src
 
@@ -72,13 +167,15 @@ tests/fixtures/e2e-cases.txt（CLI のテストと共通）のキーを自分に
 -Settings keys（既定の all に含む）は、個人設定で IME のキーを変えた状態（tests/fixtures/keys-init.el）でも同じように確かめる。
 -Control lifetime（既定の all に含む）は COM の寿命のテストで、別の日本語 IME（Microsoft IME が要る）との
 切替を繰り返し、入力中・候補一覧・辞書登録の途中でアプリを終わらせて、何も残らないことを確かめる。
+-Control features（既定の all に含む）は、features-cases.txt の約 150 件を、1件ずつ Emacs を起動し直して EDIT に打ち込む（長くかかる）。
+-Only 文字列 で、キーか機能の名前にそれを含むケースだけになる。-Control features-richedit は RichEdit に打ち込む。
 -AppContainer を付けるとテスト用のウィンドウをサンドボックス（AppContainer）の中で動かし、
 -Arch x86 で 32 ビットのウィンドウを使う。別の Emacs を一時 HOME で動かすので、普段の個人辞書は使わない。
 インストール済みの DLL（setup.exe で入れたものでよい）が環境変数で有効になるトレースを書き、テストはそれで結果を確かめる。
 -Install はビルドして installer\install.ps1 で入れ直す（UAC の確認が出る）ので、setup.exe で入れた環境では使わない。
 実行中の数分はキーボードとマウスに触れないこと（キーはフォーカスのあるウィンドウに届く）。
 #+begin_src powershell
-powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-bridge\ddskk [-Control edit|richedit|password|lifetime|all] [-Settings default|keys|all] [-AppContainer] [-Arch x86] [-Emacs PATH] [-Install]
+powershell -ExecutionPolicy Bypass -File tests\run-tsf-test.ps1 $HOME\.ddskk-bridge\ddskk [-Control edit|richedit|password|lifetime|features|features-richedit|all] [-Only TEXT] [-Settings default|keys|all] [-AppContainer] [-Arch x86] [-Emacs PATH] [-Install]
 powershell -ExecutionPolicy Bypass -File tests\run-tsf-bench.ps1 $HOME\.ddskk-bridge\ddskk $HOME\.ddskk-bridge\SKK-JISYO.L   # 遅延の計測
 #+end_src
 
@@ -95,7 +192,7 @@ CI（.github/workflows/ci.yml）は、Linux で fmt・clippy・テスト、Arch 
 * リリースの前の確認（Windows の実機）
 CI では動かせないものを、タグを打つ前に確かめる。
 1. 下の「setup.exe を作る」で作り、上書きインストールする。ランチャーも新しくなる。
-2. 上の「テスト」の =run-tsf-test.ps1= を流す。
+2. 上の「テスト」の =run-all.ps1= を流し、Linux の結果と比べる。
 3. 手で確かめる:
    - サインインし直して、最初の C-j で日本語入力になる
    - メニューの「Emacs を再起動」と「個人辞書を取り込む…」
