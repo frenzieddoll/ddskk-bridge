@@ -9,6 +9,7 @@ fcitx5 のアドオンとして、Windows 版と同じ DDSKK を Linux のアプ
 
 * インストール（Arch Linux）
 #+begin_src sh
+sudo pacman -S --needed base-devel git   # まだ入れていなければ
 git clone -b develop https://github.com/frenzieddoll/ddskk-bridge.git
 cd ddskk-bridge/packaging/aur
 makepkg -si

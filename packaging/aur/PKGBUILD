@@ -4,7 +4,7 @@
 # this working tree instead, for development.)
 #   cd packaging/aur && makepkg -si
 pkgname=fcitx5-ddskk-bridge-git
-pkgver=0.3.1.r259.gf72c6fb
+pkgver=0.3.1.r283.gc6c0017
 pkgrel=1
 pkgdesc='Japanese input with the real DDSKK in a resident GNU Emacs, for fcitx5'
 arch=(x86_64)
@@ -44,6 +44,14 @@ pkgver() {
 
 prepare() {
   cd ddskk-bridge
+  # Say so here: cargo's own message is easy to miss in the build.
+  local need have
+  need=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+  have=$(cargo --version | cut -d' ' -f2)
+  if (( $(vercmp "$have" "$need") < 0 )); then
+    error "Rust $need or later is needed, this is $have. With rustup: rustup update stable"
+    return 1
+  fi
   cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
 }
 

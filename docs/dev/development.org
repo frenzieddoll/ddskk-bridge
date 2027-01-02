@@ -216,6 +216,13 @@ Cargo.toml の版を上げ、 =release-notes/vX.Y.Z.md= を書いてから、Git
 * Linux のパッケージを作る
 作業中のツリーからは =packaging/arch= 、GitHub の develop からは =packaging/aur= （利用者向け）で =makepkg -si= を実行する。
 
+利用者向けのものは、ほぼ空の Arch Linux のコンテナで試せる（podman か docker が要る）。
+#+begin_src sh
+sh tests/run-package-test.sh            # GitHub の develop。別のブランチなら名前を渡す
+#+end_src
+説明書のとおりにビルドして入れ、別の空のコンテナにできたパッケージだけを入れて、初期設定のまま打てることを確かめる。
+この PC に入っているパッケージや設定には触れない。
+
 * 開発中のビルドを直接入れる（Windows）
 setup.exe を使わずに、ビルドした DLL とランチャーを登録する方法。setup.exe で入れたものとは
 同じ場所を使うので、どちらか一方だけにする。
