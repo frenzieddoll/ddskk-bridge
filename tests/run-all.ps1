@@ -1,5 +1,5 @@
 # Run all the tests Windows can run; the counterpart of tests/run-all.sh.
-#   powershell -ExecutionPolicy Bypass -File tests\run-all.ps1 [DDSKK_DIR] [-E2e] [-NoTsf] [-Emacs PATH]
+#   powershell -ExecutionPolicy Bypass -File tests\run-all.ps1 [DDSKK_DIR] [-E2e] [-NoTsf] [-Share] [-Emacs PATH]
 # Without DDSKK_DIR, the pinned commit is fetched into target\ddskk.
 # -E2e leaves out fmt, clippy and cargo test.
 # With DDSKK Bridge installed, tests\run-tsf-test.ps1 comes last and alone
@@ -10,7 +10,8 @@
 # The others run at the same time; a list comes at the end. All output
 # stays in target\test-logs. The results also go to
 # target\test-results\windows.txt; with the linux.txt of tests/run-all.sh
-# next to it, both are shown side by side. The user's own settings and dictionary are
+# next to it, both are shown side by side. -Share pushes them to the branch
+# test-results of origin, and gets those of the other systems. The user's own settings and dictionary are
 # not touched. Pass the real emacs.exe as -Emacs if `emacs` is a launcher
 # shim (scoop).
 #
@@ -20,7 +21,8 @@ param(
     [string]$DdskkDir = '',
     [string]$Emacs = 'emacs',
     [switch]$E2e,
-    [switch]$NoTsf
+    [switch]$NoTsf,
+    [switch]$Share
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -140,6 +142,12 @@ try {
     & $report collect --os windows --logs $logs --fixtures 'tests\fixtures' --out (Join-Path $results 'windows.txt') `
         --info "commit=$commit" --info "date=$(Get-Date -Format 'yyyy-MM-dd')" --info "emacs=$version"
     if ($LASTEXITCODE -ne 0) { throw 'cannot collect the results' }
+    $shareFailed = $false
+    if ($Share) {
+        ''
+        & $report share (Join-Path $results 'windows.txt')
+        $shareFailed = $LASTEXITCODE -ne 0
+    }
     ''
     $files = @('linux.txt', 'windows.txt') | ForEach-Object { Join-Path $results $_ } |
         Where-Object { Test-Path -LiteralPath $_ }
@@ -149,4 +157,4 @@ try {
 } finally {
     Pop-Location
 }
-if ($failed.Count -gt 0) { exit 1 }
+if ($failed.Count -gt 0 -or $shareFailed) { exit 1 }

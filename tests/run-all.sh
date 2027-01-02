@@ -1,26 +1,28 @@
 #!/bin/sh
 # Linux でできるテストを全部流す（Windows は tests\run-all.ps1）。
-# 使い方: tests/run-all.sh [--e2e] [--show] [DDSKK_CHECKOUT_DIR]
+# 使い方: tests/run-all.sh [--e2e] [--show] [--share] [DDSKK_CHECKOUT_DIR]
 #   --e2e   fmt・clippy・cargo test を省く
 #   --show  本物の入力欄のテストを、最後に、見えるウィンドウの中で1つずつ流す
+#   --share 結果をリモート（origin）のブランチ test-results に送り、ほかの OS の結果を取ってくる
 # DDSKK を渡さなければ、固定のコミットを target/ddskk に取ってくる。
 # 互いに関係のないテストは同時に流し、終わりに一覧を出す。失敗したものの
 # 出力は画面に、全部の出力は target/test-logs に残る。
-# 結果は target/test-results/linux.txt にも書く。同じところに Windows の windows.txt を
-# 置いておくと、並べて比べる（docs/dev/development.org の「テスト」）。
+# 結果は target/test-results/linux.txt にも書く。同じところに Windows の windows.txt が
+# あれば（--share で取ってくる）、並べて比べる（docs/dev/development.org の「テスト」）。
 # 普段の設定・辞書・動いている fcitx5 には触れない。
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-quick= show=
+quick= show= share=
 while [ $# -gt 0 ]; do
   case $1 in
     --e2e) quick=1 ;;
     --show) show=1 ;;
+    --share) share=1 ;;
     *) break ;;
   esac
   shift
 done
-[ $# -le 1 ] || { echo "usage: $0 [--e2e] [--show] [DDSKK_CHECKOUT_DIR]" >&2; exit 2; }
+[ $# -le 1 ] || { echo "usage: $0 [--e2e] [--show] [--share] [DDSKK_CHECKOUT_DIR]" >&2; exit 2; }
 case "${1:-}" in -*) echo "$0: unknown option $1" >&2; exit 2 ;; esac
 command -v emacs >/dev/null || { echo "$0: emacs is not on PATH" >&2; exit 2; }
 
@@ -124,10 +126,15 @@ commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 cargo run -q -p ddskk-bridge-test-report -- collect --os linux --logs "$logs" \
   --fixtures tests/fixtures --out "$results/linux.txt" --info "commit=$commit" \
   --info "date=$(date +%Y-%m-%d)" --info "emacs=$(emacs --version | sed -n '1s/^GNU Emacs //p')"
+shared=0
+if [ -n "$share" ]; then
+  echo
+  cargo run -q -p ddskk-bridge-test-report -- share "$results/linux.txt" || shared=$?
+fi
 echo
 set -- "$results/linux.txt"
 [ ! -f "$results/windows.txt" ] || set -- "$@" "$results/windows.txt"
 cargo run -q -p ddskk-bridge-test-report -- show "$@"
 echo
 echo "target/test-results/linux.txt"
-[ -z "$failed" ]
+[ -z "$failed" ] && [ "$shared" -eq 0 ]

@@ -2,10 +2,12 @@
 //!
 //! `collect` turns the logs of one run into one file, in the same form on
 //! every OS; `show` prints one or more of those files as a table, and the
-//! cases that did not simply pass. What should have run comes from
+//! cases that did not simply pass; `share` exchanges them through a branch
+//! of the remote. What should have run comes from
 //! tests/fixtures, so a test that stopped halfway shows as such.
 
 mod logs;
+mod share;
 mod show;
 
 use std::fs;
@@ -13,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: ddskk-bridge-test-report collect --os NAME --logs DIR --fixtures DIR --out FILE [--info KEY=VALUE]...
+       ddskk-bridge-test-report share FILE
        ddskk-bridge-test-report show FILE...";
 
 /// Worst last: several results of one case count as the worst.
@@ -189,6 +192,10 @@ fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         Some("collect") => collect(args),
+        Some("share") => match (args.next(), args.next()) {
+            (Some(file), None) => share::share(Path::new("."), Path::new(&file)),
+            _ => Err(USAGE.into()),
+        },
         Some("show") => {
             let runs = args
                 .map(|file| {

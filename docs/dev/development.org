@@ -63,6 +63,7 @@ DDSKK の固定コミットは自動で =target/ddskk= に取ってくる。普�
 | 流している間 | 普通に使える | =running: tsf= と出てから終わりまで、キーボードとマウスに触れない（長くかかる） |
 | 何を試すか | 作業中のソース | TSF の DLL だけは *インストール済みのもの* 。ほかは作業中のソース |
 | 省くオプション | =--e2e= （fmt・clippy・cargo test） | =-E2e= （同じ）、 =-NoTsf= （TSF） |
+| 結果を比べる | =--share= | =-Share= |
 | そのほか | =--show= （入力欄に打ち込まれる様子を見る） | =-Emacs PATH= |
 
 ** 結果を見る・OS どうしで比べる
@@ -72,8 +73,18 @@ DDSKK の固定コミットは自動で =target/ddskk= に取ってくる。普�
 | =target/test-results/linux.txt= 、 =windows.txt= | 全ケースの結果。1行に1件（どちらの OS でも同じ形） |
 | =target/test-logs/= | 全部の出力。失敗の詳しいことはここ |
 
-比べるには、片方の結果のファイルを、もう片方の =target/test-results/= に置く。次の =run-all= から2つの列が並ぶ。
-流さずに表だけ出すには:
+比べるには、両方の OS で =--share= （Windows は =-Share= ）を付けて流す。
+#+begin_src sh
+sh tests/run-all.sh --share                                          # Linux
+#+end_src
+#+begin_src powershell
+powershell -ExecutionPolicy Bypass -File tests\run-all.ps1 -Share    # Windows
+#+end_src
+自分の結果をリモート（origin）のブランチ =test-results= に送り、もう片方の最後の結果を取ってきて、2つの列で出す。
+このブランチは結果だけのもので、ほかのブランチとは履歴がつながっていない（マージしない）。過去の結果は、その履歴にある。
+作業中のブランチやファイルには触れない。付けなければ何も送らない。
+
+流さずに、手元にあるファイルで表だけ出すには:
 #+begin_src sh
 cargo run -q -p ddskk-bridge-test-report -- show target/test-results/linux.txt target/test-results/windows.txt
 #+end_src
