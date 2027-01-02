@@ -1,0 +1,1237 @@
+# os: linux
+# commit: a8b0682
+# date: 2027-01-02
+# emacs: 31.1
+run	cli	ok	cli	
+e2e	cli	ok	abc	
+e2e	cli	ok	C-j Kanji SPC RET	
+e2e	cli	ok	C-j KiNInaru	
+e2e	cli	ok	C-j Kanji SPC	
+e2e	cli	ok	C-j kalla C-l ok RET	
+e2e	cli	ok	C-j Kanji C-l abc	
+e2e	cli	ok	C-j Kanji <left> <left> <delete>	
+e2e	cli	ok	C-j Kanji SPC <left>	
+e2e	cli	ok	C-j Kanji SPC <up>	
+e2e	cli	ok	C-j Kanji <up>	
+e2e	cli	ok	C-j Kanji C-b C-d	
+e2e	cli	ok	C-j Kanji SPC C-m	
+e2e	cli	ok	C-j Kanji SPC C-z	
+e2e	cli	ok	C-j Kanji SPC <escape>	
+e2e	cli	ok	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
+e2e	cli	ok	C-j Hoge SPC SPC Kanji SPC	
+e2e	cli	ok	C-j Hoge SPC SPC Kanji SPC RET	
+e2e	cli	ok	C-j Hoge SPC SPC Kanji SPC RET RET	
+e2e	cli	ok	C-j ohsaka	
+e2e	cli	ok	C-j o DEL hta	
+e2e	cli	ok	C-j Kanji SPC SPC SPC SPC SPC	
+e2e	cli	ok	C-j Kanji SPC SPC SPC SPC SPC .	
+e2e	cli	ok	C-j Kanji SPC SPC SPC SPC SPC . RET	
+e2e	cli	ok	C-j Kanji SPC SPC SPC SPC SPC d	
+e2e	cli	ok	C-j Zu TAB	
+e2e	cli	ok	C-j Zu TAB a	
+e2e	cli	ok	C-j $	
+e2e	cli	ok	C-j $ C-l x	
+routing	cli	ok	abc RET DEL TAB C-g C-l C-c ESC SPC	
+routing	cli	ok	C-j a RET DEL TAB C-g C-c C-v ESC SPC C-l C-l C-j	
+routing	cli	ok	C-j Kanji TAB C-c ESC SPC C-c TAB RET	
+routing	cli	ok	C-j Kanji SPC SPC C-g C-g DEL	
+routing	cli	ok	C-j Kanji SPC DEL DEL DEL DEL DEL	
+routing	cli	ok	C-j k C-g DEL RET	
+routing	cli	ok	C-j KiNInaru OkuRu KiXinaru	
+routing	cli	ok	C-j q aiu C-j aiu q Kanji SPC RET	
+routing	cli	ok	C-j L abc RET DEL C-j aiu	
+routing	cli	ok	C-j /abc SPC RET /xyz C-g a	
+routing	cli	ok	C-j Kanji SPC SPC SPC SPC SPC a	
+routing	cli	ok	C-j Hoge SPC SPC a	
+routing	cli	ok	C-j kalla xn xx z, z. la , . hhamma	
+routing	cli	ok	C-j Kanji C-l abc C-j Kanji SPC C-l	
+routing	cli	ok	C-j Kanji SPC SPC SPC SPC SPC q SPC x x DEL C-g SPC SPC SPC SPC SPC SPC SPC C-j	
+routing	cli	ok	C-j Hoge SPC SPC Fuga SPC SPC Ka C-g C-g a DEL C-l ab C-j C-g Kanji SPC SPC SPC SPC SPC x C-g C-g C-g	
+routing	cli	ok	C-j Kanji SPC X ab DEL C-j C-l no RET Kanji SPC X C-g C-j	
+routing	cli	ok	C-j Kanji <left> <left> <delete> <right> <right> Kanji SPC <left> Ka <home> <escape> Kanji SPC ESC ESC <escape> a <up> C-l	
+routing	cli	ok	C-j Hoge SPC SPC C-l abc <left> <home> <delete> <end> C-z <up> <escape> Kanji SPC SPC SPC SPC SPC <left> <down> x C-g C-g	
+keys	cli	ok	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
+keys	cli	ok	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	
+keys	cli	ok	C-j ka	
+keys	cli	ok	<henkan> Kann SPC	
+keys	cli	ok	<henkan> Kann SPC SPC <henkan>	
+keys	cli	ok	<henkan> [ka	
+keys	cli	ok	<henkan> [Kanji SPC	
+keys	cli	ok	<henkan> [Kanji SPC <henkan> ka	
+keys	cli	ok	<henkan> Kanji SPC [ka	
+keys	cli	ok	<henkan> [ DEL ka	
+keys	cli	ok	<henkan> fjka	
+routing	cli	ok	C-j C-l <henkan> a C-j C-l <henkan> <muhenkan> a <muhenkan> S-SPC	
+routing	cli	ok	C-; ka S-SPC ka C-; <f13> ka <f13> S-<left> C-S-x <f12>	
+routing	cli	ok	<henkan> Kanji <muhenkan> a Kanji SPC <henkan> Kanji SPC <muhenkan> <muhenkan> a	
+routing	cli	ok	<henkan> Kanji C-[ Kanji C-1 Kanji S-<left> Kanji S-SPC Kanji <f5> Kanji C-S-j	
+routing	cli	ok	<henkan> Hoge SPC SPC C-[ C-; S-<left> <f5> <henkan> ab C-1 <muhenkan>	
+routing	cli	ok	<henkan> Kanji SPC SPC SPC SPC SPC C-; <f5> <henkan>	
+features	cli	ok	[基本の変換と学習] C-j Kanji SPC x	
+features	cli	ok	[基本の変換と学習] C-j Kanji SPC SPC x	
+features	cli	ok	[基本の変換と学習] C-j Kanji SPC SPC C-j Kanji SPC	
+features	cli	ok	[基本の変換と学習] C-j KaKu	
+features	cli	ok	[登録の削除] C-j Tesuto SPC X yes RET Tesuto SPC	
+features	cli	ok	[送りありの取消で送り仮名を消す] C-j KaKu C-g	
+features	cli	ok	[カナ・全英・abbrev] C-j qkana	
+features	cli	ok	[カナ・全英・abbrev] C-j Kanaq	
+features	cli	ok	[カナ・全英・abbrev] C-j Labc	
+features	cli	ok	[abbrev の変換] C-j /file SPC	
+features	cli	ok	[半角カナ] C-j Kana C-q	
+features	cli	ok	[閉じ括弧の自動入力] C-j [	
+features	cli	ok	[読みの補完] C-j Kasi TAB	
+features	cli	ok	[読みの補完] C-j Kasi TAB .	
+features	cli	ok	[読みの補完] C-j Kasi TAB TAB C-g	
+features	cli	ok	[読みの補完] C-j Kasi TAB . ,	
+features	cli	ok	[読みの補完] C-j Kasi C-o	
+features	cli	ok	[単漢字変換] C-j Tan@ SPC	
+features	cli	ok	[候補の絞り込み] C-j Kandou;aida SPC	
+features	cli	ok	[接頭辞・接尾辞] C-j Tyou>	
+features	cli	ok	[接頭辞・接尾辞] C-j Kanji SPC >teki SPC	
+features	cli	ok	[数値変換] C-j Dai12kai SPC	
+features	cli	ok	[数値変換] C-j Dai12kai SPC SPC	
+features	cli	ok	[数値変換] C-j Dai12kai SPC SPC SPC	
+features	cli	ok	[数値変換] C-j Q1234en SPC	
+features	cli	ok	[S式の候補と日付の書式] C-j /calc SPC	
+features	cli	ok	[S式の候補と日付の書式] C-j /today SPC	
+features	cli	ok	[カタカナの候補] C-j Hoge SPC	
+features	cli	ok	[サ変動詞変換] C-j BenkyouSuru	
+features	cli	ok	[ローマ字の規則] C-j ahha	
+features	cli	ok	[ローマ字の規則] C-j z,	
+features	cli	ok	[確定するキーと候補の選択キー] C-j Kanji SPC C-m	
+features	cli	ok	[確定するキーと候補の選択キー] C-j Kanji SPC SPC SPC SPC SPC 3	
+features	cli	ok	[変換位置の指定] C-j ;kanji SPC	
+features	cli	ok	[変換位置の指定] C-j ;ka;ku	
+features	cli	ok	[自動変換開始] C-j Kanjiwo	
+features	cli	ok	[自動変換開始] C-j Kanji.	
+features	cli	ok	[自動変換開始] C-j Kanji. SPC	
+features	cli	ok	[自動変換開始] C-j Kanji, RET	
+features	cli	ok	[自動変換開始を止める] C-j Kanji.	
+features	cli	ok	[RET と BS で確定] C-j Kanji SPC RET	
+features	cli	ok	[RET と BS で確定] C-j Kanji SPC DEL	
+features	cli	ok	[候補が1つなら確定] C-j Benkyou SPC	
+features	cli	ok	[候補が1つなら確定] C-j Kisya SPC	
+features	cli	ok	[確定辞書] C-j Kisya SPC	
+features	cli	ok	[追加の辞書] C-j Tuika SPC	
+features	cli	ok	[Emacs 付属の辞書] C-j Nihongo SPC	
+features	cli	ok	[送り仮名の厳密なマッチ] C-j OkuRi	
+features	cli	ok	[送り仮名の優先的なマッチ] C-j OkuRi	
+features	cli	ok	[送り仮名の優先的なマッチ] C-j OkuRi SPC	
+features	cli	ok	[送り仮名の自動処理] C-j Tatiageru SPC	
+features	cli	ok	[送りあり変換を早く始める] C-j KaK	
+features	cli	ok	[候補の順序の固定] C-j Kanji SPC SPC C-j Kanji SPC	
+features	cli	ok	[文脈の学習] C-j Ame SPC C-j ga HuRu C-j Kasa SPC C-j wo HuRu SPC C-j Ame SPC C-j ga HuRu	
+features	cli	ok	[文脈の学習の距離] C-j Ame SPC C-j Kami SPC SPC C-j Ame SPC C-j Kami SPC	
+features	cli	ok	[文脈の学習の距離] C-j Ame SPC C-j aaaaaaaaaaaaaaaaaaaaaaaaaaa Kami SPC SPC C-j Ame SPC C-j Kami SPC	
+features	cli	ok	[文脈の学習の距離] C-j Ame SPC C-j aaaaaaaaaaaaaaaaaaaaaaaaaaaa Kami SPC SPC C-j Ame SPC C-j Kami SPC	
+features	cli	ok	[注釈つきの登録] C-j Tesuto SPC l abc;memo RET Tesuto SPC	
+features	cli	ok	[候補の装飾] C-j Kisya SPC	
+features	cli	ok	[候補の装飾] C-j Kanji SPC SPC SPC SPC SPC	
+features	cli	ok	[シンボル名の補完] C-j /ddskk-bridge-feature-test~ SPC	
+features	cli	ok	[AZIK] C-j kz	
+features	cli	ok	[ACT] C-j ca	
+features	cli	ok	[メッセージ] C-j Zu TAB	
+features	cli	ok	[メッセージ] C-j Zu TAB a	
+features	cli	ok	[メッセージ] C-j KanjiK SPC	
+features	cli	ok	[メッセージ] C-j $	
+features	cli	ok	[メッセージ] C-j \ 3021 RET	
+features	cli	ok	[メッセージ] C-j \ 3021 C-g	
+features	cli	ok	[メッセージ] C-j Hoge SPC \ 3021 RET a	
+features	cli	ok	[メッセージ] C-j Hoge SPC Zu TAB	
+features	cli	ok	[日本語のメッセージ] C-j Zu TAB	
+features	cli	ok	[案内の設定で変換が止まらない] C-j Kanji SPC	
+features	cli	ok	[注釈] C-j Tesuto SPC	
+features	cli	ok	[注釈] C-j Tesuto SPC SPC	
+features	cli	ok	[注釈] C-j Tesuto SPC SPC x	
+features	cli	ok	[注釈] C-j Tesuto SPC SPC SPC	
+features	cli	ok	[注釈] C-j Tesuto SPC RET	
+features	cli	ok	[注釈] C-j Tesuto SPC SPC SPC SPC SPC	
+features	cli	ok	[注釈] C-j Tesuto SPC SPC SPC SPC SPC ^	
+features	cli	ok	[注釈] C-j Tesuto SPC SPC SPC SPC SPC ^ ^ a	
+features	cli	ok	[注釈] C-j Hoge SPC Tesuto SPC	
+features	cli	ok	[候補一覧と辞書登録では注釈を出さない] C-j Tesuto SPC	
+features	cli	ok	[候補一覧と辞書登録では注釈を出さない] C-j Tesuto SPC SPC SPC SPC SPC	
+features	cli	ok	[候補一覧と辞書登録では注釈を出さない] C-j Hoge SPC Tesuto SPC	
+features	cli	ok	[直前の文字を見る入力] C-j ohsaka ohta	
+features	cli	ok	[直前の文字を見る入力] C-j o q hta	
+features	cli	ok	[直前の文字を見る入力] C-j 1.2,a.	
+features	cli	ok	[直前の文字を見る入力] C-j 1 BS .	
+features	cli	ok	[補完で前の候補に戻る] C-j Kasi TAB TAB S-TAB	
+features	cli	ok	[登録の中の RET] C-j Tesuto SPC Kanji SPC RET	
+features	cli	ok	[登録の中の RET] C-j Tesuto SPC kan RET	
+features	cli	ok	[▽の移動と打ちかけのローマ字] C-j Kan <left> SPC	
+features	cli	ok	[▽の移動と打ちかけのローマ字] C-j Kank <left>	
+features	cli	ok	[登録の中の RET で確定だけする] C-j Tesuto SPC Kanji SPC RET	
+features	cli	ok	[登録の中の RET で確定だけする] C-j Tesuto SPC Kanji SPC RET RET	
+features	cli	ok	[登録の初期値] C-j Hoge SPC	
+features	cli	ok	[登録の初期値] C-j Hoge SPC RET	
+features	cli	ok	[登録での送り仮名の確認] C-j TobidaSu tobidasu RET y	
+features	cli	ok	[登録での送り仮名の確認] C-j TobidaSu tobidasu RET n	
+features	cli	ok	[打ちかけのローマ字を出さない] C-j k	
+features	cli	ok	[打ちかけのローマ字を出さない] C-j Kak	
+features	cli	ok	[打ちかけのローマ字を出さない] C-j kya	
+features	cli	ok	[数値変換の空の候補] C-j Q1234 SPC SPC SPC SPC SPC	
+features	cli	ok	[自動で入れた括弧の間に入力する] C-j [ka	
+features	cli	ok	[自動で入れた括弧の間に入力する] C-j [Kanji SPC	
+features	cli	ok	[自動で入れた括弧の間に入力する] C-j [Kanji SPC C-j ka	
+features	cli	ok	[自動で入れた括弧の間に入力する] C-j [[ka	
+features	cli	ok	[自動で入れた括弧の間に入力する] C-j Kanji SPC [ka	
+features	cli	ok	[自動で入れた括弧の間に入力する] C-j [ DEL	
+features	cli	ok	[自動で入れた括弧の間に入力する] C-j [ka]a	
+features	cli	ok	[自動で入れた括弧の間に入力する] C-j L(a	
+features	cli	ok	[2 つのキーの同時打鍵] C-j fjkanji SPC	
+features	cli	ok	[2 つのキーの同時打鍵] C-j jfkanji SPC	
+features	cli	ok	[2 つのキーの同時打鍵] C-j fa	
+features	cli	ok	[2 つのキーの同時打鍵] C-j fja	
+features	cli	ok	[2 つのキーの同時打鍵] C-j ffa	
+features	cli	ok	[2 つのキーの同時打鍵] C-j fujia	
+features	cli	ok	[2 つのキーの同時打鍵] C-j f l j	
+features	cli	ok	[同時打鍵の時間を過ぎたとき] C-j fja	
+features	cli	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC a C-v	
+features	cli	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC a C-v RET	
+features	cli	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC labc SPC def C-<backspace> C-v	
+features	cli	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC labc SPC def C-<left> C-<delete>	
+features	cli	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC labc C-y	
+features	cli	ok	[登録の欄の貼り付けと単語単位の操作] C-j Ka C-v	
+features	cli	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Kanji C-b C-b C-d	
+features	cli	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Kanji C-a C-f C-h C-e i	
+features	cli	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Kanji SPC C-b	
+features	cli	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Hoge SPC labc SPC def C-a C-f C-d C-e C-b C-h	
+features	cli	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Hoge SPC a C-b C-h	
+features	cli	ok	[日付の数字を全角にする] C-j @	
+features	cli	ok	[日付の数字を漢数字にする] C-j @	
+features	cli	ok	[辞書を足す関数] C-j Tuika SPC	
+features	cli	ok	[候補が1つなら確定した後の x] C-j Benkyou SPC x	
+features	cli	ok	[候補が1つなら確定した後の x] C-j Benkyou SPC xa	
+features	cli	ok	[確定辞書で確定した後の x] C-j Kisya SPC x	
+features	cli	ok	[動的補完] C-j Kasi	
+features	cli	ok	[動的補完] C-j Kasi TAB	
+features	cli	ok	[動的補完] C-j Kasi C-j	
+features	cli	ok	[動的補完] C-j Kanji SPC	
+features	cli	ok	[動的補完の複数表示] C-j Kasi	
+features	cli	ok	[半角カナのモードには入れない] C-j ka C-q ka	
+features	cli	ok	[注釈を調べに行かない] C-j Kann SPC C-i	
+features	cli	ok	[注釈を調べに行かない] C-j Kann SPC C-o	
+features	cli	ok	[候補の装飾の face は出ない] C-j Kisya SPC	
+features	cli	ok	[直前の文字を見る入力は矢印キーの後は働かない] C-j 1 <right> .	
+features	cli	ok	[直前の文字を見る入力は矢印キーの後は働かない] C-j o <right> hta	
+features	cli	ok	[1つ目のキーが文字になる同時打鍵] C-j ujkanji SPC	
+features	cli	ok	[1つ目のキーが文字になる同時打鍵] C-j jukanji SPC	
+run	cli-dump	ok	cli-dump	
+e2e	cli-dump	ok	abc	
+e2e	cli-dump	ok	C-j Kanji SPC RET	
+e2e	cli-dump	ok	C-j KiNInaru	
+e2e	cli-dump	ok	C-j Kanji SPC	
+e2e	cli-dump	ok	C-j kalla C-l ok RET	
+e2e	cli-dump	ok	C-j Kanji C-l abc	
+e2e	cli-dump	ok	C-j Kanji <left> <left> <delete>	
+e2e	cli-dump	ok	C-j Kanji SPC <left>	
+e2e	cli-dump	ok	C-j Kanji SPC <up>	
+e2e	cli-dump	ok	C-j Kanji <up>	
+e2e	cli-dump	ok	C-j Kanji C-b C-d	
+e2e	cli-dump	ok	C-j Kanji SPC C-m	
+e2e	cli-dump	ok	C-j Kanji SPC C-z	
+e2e	cli-dump	ok	C-j Kanji SPC <escape>	
+e2e	cli-dump	ok	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
+e2e	cli-dump	ok	C-j Hoge SPC SPC Kanji SPC	
+e2e	cli-dump	ok	C-j Hoge SPC SPC Kanji SPC RET	
+e2e	cli-dump	ok	C-j Hoge SPC SPC Kanji SPC RET RET	
+e2e	cli-dump	ok	C-j ohsaka	
+e2e	cli-dump	ok	C-j o DEL hta	
+e2e	cli-dump	ok	C-j Kanji SPC SPC SPC SPC SPC	
+e2e	cli-dump	ok	C-j Kanji SPC SPC SPC SPC SPC .	
+e2e	cli-dump	ok	C-j Kanji SPC SPC SPC SPC SPC . RET	
+e2e	cli-dump	ok	C-j Kanji SPC SPC SPC SPC SPC d	
+e2e	cli-dump	ok	C-j Zu TAB	
+e2e	cli-dump	ok	C-j Zu TAB a	
+e2e	cli-dump	ok	C-j $	
+e2e	cli-dump	ok	C-j $ C-l x	
+routing	cli-dump	ok	abc RET DEL TAB C-g C-l C-c ESC SPC	
+routing	cli-dump	ok	C-j a RET DEL TAB C-g C-c C-v ESC SPC C-l C-l C-j	
+routing	cli-dump	ok	C-j Kanji TAB C-c ESC SPC C-c TAB RET	
+routing	cli-dump	ok	C-j Kanji SPC SPC C-g C-g DEL	
+routing	cli-dump	ok	C-j Kanji SPC DEL DEL DEL DEL DEL	
+routing	cli-dump	ok	C-j k C-g DEL RET	
+routing	cli-dump	ok	C-j KiNInaru OkuRu KiXinaru	
+routing	cli-dump	ok	C-j q aiu C-j aiu q Kanji SPC RET	
+routing	cli-dump	ok	C-j L abc RET DEL C-j aiu	
+routing	cli-dump	ok	C-j /abc SPC RET /xyz C-g a	
+routing	cli-dump	ok	C-j Kanji SPC SPC SPC SPC SPC a	
+routing	cli-dump	ok	C-j Hoge SPC SPC a	
+routing	cli-dump	ok	C-j kalla xn xx z, z. la , . hhamma	
+routing	cli-dump	ok	C-j Kanji C-l abc C-j Kanji SPC C-l	
+routing	cli-dump	ok	C-j Kanji SPC SPC SPC SPC SPC q SPC x x DEL C-g SPC SPC SPC SPC SPC SPC SPC C-j	
+routing	cli-dump	ok	C-j Hoge SPC SPC Fuga SPC SPC Ka C-g C-g a DEL C-l ab C-j C-g Kanji SPC SPC SPC SPC SPC x C-g C-g C-g	
+routing	cli-dump	ok	C-j Kanji SPC X ab DEL C-j C-l no RET Kanji SPC X C-g C-j	
+routing	cli-dump	ok	C-j Kanji <left> <left> <delete> <right> <right> Kanji SPC <left> Ka <home> <escape> Kanji SPC ESC ESC <escape> a <up> C-l	
+routing	cli-dump	ok	C-j Hoge SPC SPC C-l abc <left> <home> <delete> <end> C-z <up> <escape> Kanji SPC SPC SPC SPC SPC <left> <down> x C-g C-g	
+keys	cli-dump	ok	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
+keys	cli-dump	ok	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	
+keys	cli-dump	ok	C-j ka	
+keys	cli-dump	ok	<henkan> Kann SPC	
+keys	cli-dump	ok	<henkan> Kann SPC SPC <henkan>	
+keys	cli-dump	ok	<henkan> [ka	
+keys	cli-dump	ok	<henkan> [Kanji SPC	
+keys	cli-dump	ok	<henkan> [Kanji SPC <henkan> ka	
+keys	cli-dump	ok	<henkan> Kanji SPC [ka	
+keys	cli-dump	ok	<henkan> [ DEL ka	
+keys	cli-dump	ok	<henkan> fjka	
+routing	cli-dump	ok	C-j C-l <henkan> a C-j C-l <henkan> <muhenkan> a <muhenkan> S-SPC	
+routing	cli-dump	ok	C-; ka S-SPC ka C-; <f13> ka <f13> S-<left> C-S-x <f12>	
+routing	cli-dump	ok	<henkan> Kanji <muhenkan> a Kanji SPC <henkan> Kanji SPC <muhenkan> <muhenkan> a	
+routing	cli-dump	ok	<henkan> Kanji C-[ Kanji C-1 Kanji S-<left> Kanji S-SPC Kanji <f5> Kanji C-S-j	
+routing	cli-dump	ok	<henkan> Hoge SPC SPC C-[ C-; S-<left> <f5> <henkan> ab C-1 <muhenkan>	
+routing	cli-dump	ok	<henkan> Kanji SPC SPC SPC SPC SPC C-; <f5> <henkan>	
+features	cli-dump	ok	[基本の変換と学習] C-j Kanji SPC x	
+features	cli-dump	ok	[基本の変換と学習] C-j Kanji SPC SPC x	
+features	cli-dump	ok	[基本の変換と学習] C-j Kanji SPC SPC C-j Kanji SPC	
+features	cli-dump	ok	[基本の変換と学習] C-j KaKu	
+features	cli-dump	ok	[登録の削除] C-j Tesuto SPC X yes RET Tesuto SPC	
+features	cli-dump	ok	[送りありの取消で送り仮名を消す] C-j KaKu C-g	
+features	cli-dump	ok	[カナ・全英・abbrev] C-j qkana	
+features	cli-dump	ok	[カナ・全英・abbrev] C-j Kanaq	
+features	cli-dump	ok	[カナ・全英・abbrev] C-j Labc	
+features	cli-dump	ok	[abbrev の変換] C-j /file SPC	
+features	cli-dump	ok	[半角カナ] C-j Kana C-q	
+features	cli-dump	ok	[閉じ括弧の自動入力] C-j [	
+features	cli-dump	ok	[読みの補完] C-j Kasi TAB	
+features	cli-dump	ok	[読みの補完] C-j Kasi TAB .	
+features	cli-dump	ok	[読みの補完] C-j Kasi TAB TAB C-g	
+features	cli-dump	ok	[読みの補完] C-j Kasi TAB . ,	
+features	cli-dump	ok	[読みの補完] C-j Kasi C-o	
+features	cli-dump	ok	[単漢字変換] C-j Tan@ SPC	
+features	cli-dump	ok	[候補の絞り込み] C-j Kandou;aida SPC	
+features	cli-dump	ok	[接頭辞・接尾辞] C-j Tyou>	
+features	cli-dump	ok	[接頭辞・接尾辞] C-j Kanji SPC >teki SPC	
+features	cli-dump	ok	[数値変換] C-j Dai12kai SPC	
+features	cli-dump	ok	[数値変換] C-j Dai12kai SPC SPC	
+features	cli-dump	ok	[数値変換] C-j Dai12kai SPC SPC SPC	
+features	cli-dump	ok	[数値変換] C-j Q1234en SPC	
+features	cli-dump	ok	[S式の候補と日付の書式] C-j /calc SPC	
+features	cli-dump	ok	[S式の候補と日付の書式] C-j /today SPC	
+features	cli-dump	ok	[カタカナの候補] C-j Hoge SPC	
+features	cli-dump	ok	[サ変動詞変換] C-j BenkyouSuru	
+features	cli-dump	ok	[ローマ字の規則] C-j ahha	
+features	cli-dump	ok	[ローマ字の規則] C-j z,	
+features	cli-dump	ok	[確定するキーと候補の選択キー] C-j Kanji SPC C-m	
+features	cli-dump	ok	[確定するキーと候補の選択キー] C-j Kanji SPC SPC SPC SPC SPC 3	
+features	cli-dump	ok	[変換位置の指定] C-j ;kanji SPC	
+features	cli-dump	ok	[変換位置の指定] C-j ;ka;ku	
+features	cli-dump	ok	[自動変換開始] C-j Kanjiwo	
+features	cli-dump	ok	[自動変換開始] C-j Kanji.	
+features	cli-dump	ok	[自動変換開始] C-j Kanji. SPC	
+features	cli-dump	ok	[自動変換開始] C-j Kanji, RET	
+features	cli-dump	ok	[自動変換開始を止める] C-j Kanji.	
+features	cli-dump	ok	[RET と BS で確定] C-j Kanji SPC RET	
+features	cli-dump	ok	[RET と BS で確定] C-j Kanji SPC DEL	
+features	cli-dump	ok	[候補が1つなら確定] C-j Benkyou SPC	
+features	cli-dump	ok	[候補が1つなら確定] C-j Kisya SPC	
+features	cli-dump	ok	[確定辞書] C-j Kisya SPC	
+features	cli-dump	ok	[追加の辞書] C-j Tuika SPC	
+features	cli-dump	ok	[Emacs 付属の辞書] C-j Nihongo SPC	
+features	cli-dump	ok	[送り仮名の厳密なマッチ] C-j OkuRi	
+features	cli-dump	ok	[送り仮名の優先的なマッチ] C-j OkuRi	
+features	cli-dump	ok	[送り仮名の優先的なマッチ] C-j OkuRi SPC	
+features	cli-dump	ok	[送り仮名の自動処理] C-j Tatiageru SPC	
+features	cli-dump	ok	[送りあり変換を早く始める] C-j KaK	
+features	cli-dump	ok	[候補の順序の固定] C-j Kanji SPC SPC C-j Kanji SPC	
+features	cli-dump	ok	[文脈の学習] C-j Ame SPC C-j ga HuRu C-j Kasa SPC C-j wo HuRu SPC C-j Ame SPC C-j ga HuRu	
+features	cli-dump	ok	[文脈の学習の距離] C-j Ame SPC C-j Kami SPC SPC C-j Ame SPC C-j Kami SPC	
+features	cli-dump	ok	[文脈の学習の距離] C-j Ame SPC C-j aaaaaaaaaaaaaaaaaaaaaaaaaaa Kami SPC SPC C-j Ame SPC C-j Kami SPC	
+features	cli-dump	ok	[文脈の学習の距離] C-j Ame SPC C-j aaaaaaaaaaaaaaaaaaaaaaaaaaaa Kami SPC SPC C-j Ame SPC C-j Kami SPC	
+features	cli-dump	ok	[注釈つきの登録] C-j Tesuto SPC l abc;memo RET Tesuto SPC	
+features	cli-dump	ok	[候補の装飾] C-j Kisya SPC	
+features	cli-dump	ok	[候補の装飾] C-j Kanji SPC SPC SPC SPC SPC	
+features	cli-dump	ok	[シンボル名の補完] C-j /ddskk-bridge-feature-test~ SPC	
+features	cli-dump	ok	[AZIK] C-j kz	
+features	cli-dump	ok	[ACT] C-j ca	
+features	cli-dump	ok	[メッセージ] C-j Zu TAB	
+features	cli-dump	ok	[メッセージ] C-j Zu TAB a	
+features	cli-dump	ok	[メッセージ] C-j KanjiK SPC	
+features	cli-dump	ok	[メッセージ] C-j $	
+features	cli-dump	ok	[メッセージ] C-j \ 3021 RET	
+features	cli-dump	ok	[メッセージ] C-j \ 3021 C-g	
+features	cli-dump	ok	[メッセージ] C-j Hoge SPC \ 3021 RET a	
+features	cli-dump	ok	[メッセージ] C-j Hoge SPC Zu TAB	
+features	cli-dump	ok	[日本語のメッセージ] C-j Zu TAB	
+features	cli-dump	ok	[案内の設定で変換が止まらない] C-j Kanji SPC	
+features	cli-dump	ok	[注釈] C-j Tesuto SPC	
+features	cli-dump	ok	[注釈] C-j Tesuto SPC SPC	
+features	cli-dump	ok	[注釈] C-j Tesuto SPC SPC x	
+features	cli-dump	ok	[注釈] C-j Tesuto SPC SPC SPC	
+features	cli-dump	ok	[注釈] C-j Tesuto SPC RET	
+features	cli-dump	ok	[注釈] C-j Tesuto SPC SPC SPC SPC SPC	
+features	cli-dump	ok	[注釈] C-j Tesuto SPC SPC SPC SPC SPC ^	
+features	cli-dump	ok	[注釈] C-j Tesuto SPC SPC SPC SPC SPC ^ ^ a	
+features	cli-dump	ok	[注釈] C-j Hoge SPC Tesuto SPC	
+features	cli-dump	ok	[候補一覧と辞書登録では注釈を出さない] C-j Tesuto SPC	
+features	cli-dump	ok	[候補一覧と辞書登録では注釈を出さない] C-j Tesuto SPC SPC SPC SPC SPC	
+features	cli-dump	ok	[候補一覧と辞書登録では注釈を出さない] C-j Hoge SPC Tesuto SPC	
+features	cli-dump	ok	[直前の文字を見る入力] C-j ohsaka ohta	
+features	cli-dump	ok	[直前の文字を見る入力] C-j o q hta	
+features	cli-dump	ok	[直前の文字を見る入力] C-j 1.2,a.	
+features	cli-dump	ok	[直前の文字を見る入力] C-j 1 BS .	
+features	cli-dump	ok	[補完で前の候補に戻る] C-j Kasi TAB TAB S-TAB	
+features	cli-dump	ok	[登録の中の RET] C-j Tesuto SPC Kanji SPC RET	
+features	cli-dump	ok	[登録の中の RET] C-j Tesuto SPC kan RET	
+features	cli-dump	ok	[▽の移動と打ちかけのローマ字] C-j Kan <left> SPC	
+features	cli-dump	ok	[▽の移動と打ちかけのローマ字] C-j Kank <left>	
+features	cli-dump	ok	[登録の中の RET で確定だけする] C-j Tesuto SPC Kanji SPC RET	
+features	cli-dump	ok	[登録の中の RET で確定だけする] C-j Tesuto SPC Kanji SPC RET RET	
+features	cli-dump	ok	[登録の初期値] C-j Hoge SPC	
+features	cli-dump	ok	[登録の初期値] C-j Hoge SPC RET	
+features	cli-dump	ok	[登録での送り仮名の確認] C-j TobidaSu tobidasu RET y	
+features	cli-dump	ok	[登録での送り仮名の確認] C-j TobidaSu tobidasu RET n	
+features	cli-dump	ok	[打ちかけのローマ字を出さない] C-j k	
+features	cli-dump	ok	[打ちかけのローマ字を出さない] C-j Kak	
+features	cli-dump	ok	[打ちかけのローマ字を出さない] C-j kya	
+features	cli-dump	ok	[数値変換の空の候補] C-j Q1234 SPC SPC SPC SPC SPC	
+features	cli-dump	ok	[自動で入れた括弧の間に入力する] C-j [ka	
+features	cli-dump	ok	[自動で入れた括弧の間に入力する] C-j [Kanji SPC	
+features	cli-dump	ok	[自動で入れた括弧の間に入力する] C-j [Kanji SPC C-j ka	
+features	cli-dump	ok	[自動で入れた括弧の間に入力する] C-j [[ka	
+features	cli-dump	ok	[自動で入れた括弧の間に入力する] C-j Kanji SPC [ka	
+features	cli-dump	ok	[自動で入れた括弧の間に入力する] C-j [ DEL	
+features	cli-dump	ok	[自動で入れた括弧の間に入力する] C-j [ka]a	
+features	cli-dump	ok	[自動で入れた括弧の間に入力する] C-j L(a	
+features	cli-dump	ok	[2 つのキーの同時打鍵] C-j fjkanji SPC	
+features	cli-dump	ok	[2 つのキーの同時打鍵] C-j jfkanji SPC	
+features	cli-dump	ok	[2 つのキーの同時打鍵] C-j fa	
+features	cli-dump	ok	[2 つのキーの同時打鍵] C-j fja	
+features	cli-dump	ok	[2 つのキーの同時打鍵] C-j ffa	
+features	cli-dump	ok	[2 つのキーの同時打鍵] C-j fujia	
+features	cli-dump	ok	[2 つのキーの同時打鍵] C-j f l j	
+features	cli-dump	ok	[同時打鍵の時間を過ぎたとき] C-j fja	
+features	cli-dump	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC a C-v	
+features	cli-dump	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC a C-v RET	
+features	cli-dump	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC labc SPC def C-<backspace> C-v	
+features	cli-dump	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC labc SPC def C-<left> C-<delete>	
+features	cli-dump	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC labc C-y	
+features	cli-dump	ok	[登録の欄の貼り付けと単語単位の操作] C-j Ka C-v	
+features	cli-dump	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Kanji C-b C-b C-d	
+features	cli-dump	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Kanji C-a C-f C-h C-e i	
+features	cli-dump	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Kanji SPC C-b	
+features	cli-dump	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Hoge SPC labc SPC def C-a C-f C-d C-e C-b C-h	
+features	cli-dump	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Hoge SPC a C-b C-h	
+features	cli-dump	ok	[日付の数字を全角にする] C-j @	
+features	cli-dump	ok	[日付の数字を漢数字にする] C-j @	
+features	cli-dump	ok	[辞書を足す関数] C-j Tuika SPC	
+features	cli-dump	ok	[候補が1つなら確定した後の x] C-j Benkyou SPC x	
+features	cli-dump	ok	[候補が1つなら確定した後の x] C-j Benkyou SPC xa	
+features	cli-dump	ok	[確定辞書で確定した後の x] C-j Kisya SPC x	
+features	cli-dump	ok	[動的補完] C-j Kasi	
+features	cli-dump	ok	[動的補完] C-j Kasi TAB	
+features	cli-dump	ok	[動的補完] C-j Kasi C-j	
+features	cli-dump	ok	[動的補完] C-j Kanji SPC	
+features	cli-dump	ok	[動的補完の複数表示] C-j Kasi	
+features	cli-dump	ok	[半角カナのモードには入れない] C-j ka C-q ka	
+features	cli-dump	ok	[注釈を調べに行かない] C-j Kann SPC C-i	
+features	cli-dump	ok	[注釈を調べに行かない] C-j Kann SPC C-o	
+features	cli-dump	ok	[候補の装飾の face は出ない] C-j Kisya SPC	
+features	cli-dump	ok	[直前の文字を見る入力は矢印キーの後は働かない] C-j 1 <right> .	
+features	cli-dump	ok	[直前の文字を見る入力は矢印キーの後は働かない] C-j o <right> hta	
+features	cli-dump	ok	[1つ目のキーが文字になる同時打鍵] C-j ujkanji SPC	
+features	cli-dump	ok	[1つ目のキーが文字になる同時打鍵] C-j jukanji SPC	
+run	desktop	FAIL	desktop	exit code 1
+own	x11-gtk3	FAIL	C-j starts Emacs	
+own	x11-gtk3	FAIL	x11-gtk3 default	
+own	x11-gtk3	FAIL	C-j starts Emacs	
+own	x11-gtk3	FAIL	x11-gtk3 keys	
+own	x11-gtk4	FAIL	C-j starts Emacs	
+own	x11-gtk4	FAIL	x11-gtk4 default	
+own	x11-gtk4	FAIL	C-j starts Emacs	
+own	x11-gtk4	FAIL	x11-gtk4 keys	
+own	x11-qt6	FAIL	C-j starts Emacs	
+own	x11-qt6	FAIL	x11-qt6 default	
+own	x11-qt6	FAIL	C-j starts Emacs	
+own	x11-qt6	FAIL	x11-qt6 keys	
+e2e	wayland-gtk3	ok	abc	
+e2e	wayland-gtk3	ok	C-j Kanji SPC RET	
+e2e	wayland-gtk3	ok	C-j KiNInaru	
+e2e	wayland-gtk3	ok	C-j Kanji SPC	
+e2e	wayland-gtk3	ok	C-j kalla C-l ok RET	
+e2e	wayland-gtk3	ok	C-j Kanji C-l abc	
+e2e	wayland-gtk3	ok	C-j Kanji <left> <left> <delete>	
+e2e	wayland-gtk3	ok	C-j Kanji SPC <left>	
+e2e	wayland-gtk3	ok	C-j Kanji SPC <up>	
+e2e	wayland-gtk3	ok	C-j Kanji <up>	
+e2e	wayland-gtk3	ok	C-j Kanji C-b C-d	
+e2e	wayland-gtk3	ok	C-j Kanji SPC C-m	
+e2e	wayland-gtk3	ok	C-j Kanji SPC C-z	
+e2e	wayland-gtk3	ok	C-j Kanji SPC <escape>	
+e2e	wayland-gtk3	ok	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
+e2e	wayland-gtk3	ok	C-j Hoge SPC SPC Kanji SPC	
+e2e	wayland-gtk3	ok	C-j Hoge SPC SPC Kanji SPC RET	
+e2e	wayland-gtk3	ok	C-j Hoge SPC SPC Kanji SPC RET RET	
+e2e	wayland-gtk3	ok	C-j ohsaka	
+e2e	wayland-gtk3	ok	C-j o DEL hta	
+e2e	wayland-gtk3	ok	C-j Kanji SPC SPC SPC SPC SPC	
+e2e	wayland-gtk3	ok	C-j Kanji SPC SPC SPC SPC SPC .	
+e2e	wayland-gtk3	ok	C-j Kanji SPC SPC SPC SPC SPC . RET	
+e2e	wayland-gtk3	ok	C-j Kanji SPC SPC SPC SPC SPC d	
+e2e	wayland-gtk3	ok	C-j Zu TAB	
+e2e	wayland-gtk3	ok	C-j Zu TAB a	
+e2e	wayland-gtk3	ok	C-j $	
+e2e	wayland-gtk3	ok	C-j $ C-l x	
+keys	wayland-gtk3	ok	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
+keys	wayland-gtk3	skip	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	the keyboard has no F13
+keys	wayland-gtk3	ok	C-j ka	
+keys	wayland-gtk3	ok	<henkan> Kann SPC	
+keys	wayland-gtk3	ok	<henkan> Kann SPC SPC <henkan>	
+keys	wayland-gtk3	ok	<henkan> [ka	
+keys	wayland-gtk3	ok	<henkan> [Kanji SPC	
+keys	wayland-gtk3	ok	<henkan> [Kanji SPC <henkan> ka	
+keys	wayland-gtk3	ok	<henkan> Kanji SPC [ka	
+keys	wayland-gtk3	ok	<henkan> [ DEL ka	
+keys	wayland-gtk3	ok	<henkan> fjka	
+e2e	wayland-gtk4	ok	abc	
+e2e	wayland-gtk4	ok	C-j Kanji SPC RET	
+e2e	wayland-gtk4	ok	C-j KiNInaru	
+e2e	wayland-gtk4	ok	C-j Kanji SPC	
+e2e	wayland-gtk4	ok	C-j kalla C-l ok RET	
+e2e	wayland-gtk4	ok	C-j Kanji C-l abc	
+e2e	wayland-gtk4	ok	C-j Kanji <left> <left> <delete>	
+e2e	wayland-gtk4	ok	C-j Kanji SPC <left>	
+e2e	wayland-gtk4	ok	C-j Kanji SPC <up>	
+e2e	wayland-gtk4	ok	C-j Kanji <up>	
+e2e	wayland-gtk4	ok	C-j Kanji C-b C-d	
+e2e	wayland-gtk4	ok	C-j Kanji SPC C-m	
+e2e	wayland-gtk4	ok	C-j Kanji SPC C-z	
+e2e	wayland-gtk4	ok	C-j Kanji SPC <escape>	
+e2e	wayland-gtk4	ok	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
+e2e	wayland-gtk4	ok	C-j Hoge SPC SPC Kanji SPC	
+e2e	wayland-gtk4	ok	C-j Hoge SPC SPC Kanji SPC RET	
+e2e	wayland-gtk4	ok	C-j Hoge SPC SPC Kanji SPC RET RET	
+e2e	wayland-gtk4	ok	C-j ohsaka	
+e2e	wayland-gtk4	ok	C-j o DEL hta	
+e2e	wayland-gtk4	ok	C-j Kanji SPC SPC SPC SPC SPC	
+e2e	wayland-gtk4	ok	C-j Kanji SPC SPC SPC SPC SPC .	
+e2e	wayland-gtk4	ok	C-j Kanji SPC SPC SPC SPC SPC . RET	
+e2e	wayland-gtk4	ok	C-j Kanji SPC SPC SPC SPC SPC d	
+e2e	wayland-gtk4	ok	C-j Zu TAB	
+e2e	wayland-gtk4	ok	C-j Zu TAB a	
+e2e	wayland-gtk4	ok	C-j $	
+e2e	wayland-gtk4	ok	C-j $ C-l x	
+keys	wayland-gtk4	ok	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
+keys	wayland-gtk4	skip	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	the keyboard has no F13
+keys	wayland-gtk4	ok	C-j ka	
+keys	wayland-gtk4	ok	<henkan> Kann SPC	
+keys	wayland-gtk4	ok	<henkan> Kann SPC SPC <henkan>	
+keys	wayland-gtk4	ok	<henkan> [ka	
+keys	wayland-gtk4	ok	<henkan> [Kanji SPC	
+keys	wayland-gtk4	ok	<henkan> [Kanji SPC <henkan> ka	
+keys	wayland-gtk4	ok	<henkan> Kanji SPC [ka	
+keys	wayland-gtk4	ok	<henkan> [ DEL ka	
+keys	wayland-gtk4	ok	<henkan> fjka	
+e2e	wayland-qt6	ok	abc	
+e2e	wayland-qt6	ok	C-j Kanji SPC RET	
+e2e	wayland-qt6	ok	C-j KiNInaru	
+e2e	wayland-qt6	ok	C-j Kanji SPC	
+e2e	wayland-qt6	ok	C-j kalla C-l ok RET	
+e2e	wayland-qt6	ok	C-j Kanji C-l abc	
+e2e	wayland-qt6	ok	C-j Kanji <left> <left> <delete>	
+e2e	wayland-qt6	ok	C-j Kanji SPC <left>	
+e2e	wayland-qt6	ok	C-j Kanji SPC <up>	
+e2e	wayland-qt6	ok	C-j Kanji <up>	
+e2e	wayland-qt6	ok	C-j Kanji C-b C-d	
+e2e	wayland-qt6	ok	C-j Kanji SPC C-m	
+e2e	wayland-qt6	ok	C-j Kanji SPC C-z	
+e2e	wayland-qt6	ok	C-j Kanji SPC <escape>	
+e2e	wayland-qt6	ok	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
+e2e	wayland-qt6	ok	C-j Hoge SPC SPC Kanji SPC	
+e2e	wayland-qt6	ok	C-j Hoge SPC SPC Kanji SPC RET	
+e2e	wayland-qt6	ok	C-j Hoge SPC SPC Kanji SPC RET RET	
+e2e	wayland-qt6	ok	C-j ohsaka	
+e2e	wayland-qt6	ok	C-j o DEL hta	
+e2e	wayland-qt6	ok	C-j Kanji SPC SPC SPC SPC SPC	
+e2e	wayland-qt6	ok	C-j Kanji SPC SPC SPC SPC SPC .	
+e2e	wayland-qt6	ok	C-j Kanji SPC SPC SPC SPC SPC . RET	
+e2e	wayland-qt6	ok	C-j Kanji SPC SPC SPC SPC SPC d	
+e2e	wayland-qt6	ok	C-j Zu TAB	
+e2e	wayland-qt6	ok	C-j Zu TAB a	
+e2e	wayland-qt6	ok	C-j $	
+e2e	wayland-qt6	ok	C-j $ C-l x	
+keys	wayland-qt6	ok	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
+keys	wayland-qt6	skip	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	the keyboard has no F13
+keys	wayland-qt6	ok	C-j ka	
+keys	wayland-qt6	ok	<henkan> Kann SPC	
+keys	wayland-qt6	ok	<henkan> Kann SPC SPC <henkan>	
+keys	wayland-qt6	ok	<henkan> [ka	
+keys	wayland-qt6	ok	<henkan> [Kanji SPC	
+keys	wayland-qt6	ok	<henkan> [Kanji SPC <henkan> ka	
+keys	wayland-qt6	ok	<henkan> Kanji SPC [ka	
+keys	wayland-qt6	ok	<henkan> [ DEL ka	
+keys	wayland-qt6	ok	<henkan> fjka	
+e2e	x11-gtk3	missing	abc	
+e2e	x11-gtk3	missing	C-j Kanji SPC RET	
+e2e	x11-gtk3	missing	C-j KiNInaru	
+e2e	x11-gtk3	missing	C-j Kanji SPC	
+e2e	x11-gtk3	missing	C-j kalla C-l ok RET	
+e2e	x11-gtk3	missing	C-j Kanji C-l abc	
+e2e	x11-gtk3	missing	C-j Kanji <left> <left> <delete>	
+e2e	x11-gtk3	missing	C-j Kanji SPC <left>	
+e2e	x11-gtk3	missing	C-j Kanji SPC <up>	
+e2e	x11-gtk3	missing	C-j Kanji <up>	
+e2e	x11-gtk3	missing	C-j Kanji C-b C-d	
+e2e	x11-gtk3	missing	C-j Kanji SPC C-m	
+e2e	x11-gtk3	missing	C-j Kanji SPC C-z	
+e2e	x11-gtk3	missing	C-j Kanji SPC <escape>	
+e2e	x11-gtk3	missing	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
+e2e	x11-gtk3	missing	C-j Hoge SPC SPC Kanji SPC	
+e2e	x11-gtk3	missing	C-j Hoge SPC SPC Kanji SPC RET	
+e2e	x11-gtk3	missing	C-j Hoge SPC SPC Kanji SPC RET RET	
+e2e	x11-gtk3	missing	C-j ohsaka	
+e2e	x11-gtk3	missing	C-j o DEL hta	
+e2e	x11-gtk3	missing	C-j Kanji SPC SPC SPC SPC SPC	
+e2e	x11-gtk3	missing	C-j Kanji SPC SPC SPC SPC SPC .	
+e2e	x11-gtk3	missing	C-j Kanji SPC SPC SPC SPC SPC . RET	
+e2e	x11-gtk3	missing	C-j Kanji SPC SPC SPC SPC SPC d	
+e2e	x11-gtk3	missing	C-j Zu TAB	
+e2e	x11-gtk3	missing	C-j Zu TAB a	
+e2e	x11-gtk3	missing	C-j $	
+e2e	x11-gtk3	missing	C-j $ C-l x	
+keys	x11-gtk3	missing	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
+keys	x11-gtk3	missing	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	
+keys	x11-gtk3	missing	C-j ka	
+keys	x11-gtk3	missing	<henkan> Kann SPC	
+keys	x11-gtk3	missing	<henkan> Kann SPC SPC <henkan>	
+keys	x11-gtk3	missing	<henkan> [ka	
+keys	x11-gtk3	missing	<henkan> [Kanji SPC	
+keys	x11-gtk3	missing	<henkan> [Kanji SPC <henkan> ka	
+keys	x11-gtk3	missing	<henkan> Kanji SPC [ka	
+keys	x11-gtk3	missing	<henkan> [ DEL ka	
+keys	x11-gtk3	missing	<henkan> fjka	
+e2e	x11-gtk4	missing	abc	
+e2e	x11-gtk4	missing	C-j Kanji SPC RET	
+e2e	x11-gtk4	missing	C-j KiNInaru	
+e2e	x11-gtk4	missing	C-j Kanji SPC	
+e2e	x11-gtk4	missing	C-j kalla C-l ok RET	
+e2e	x11-gtk4	missing	C-j Kanji C-l abc	
+e2e	x11-gtk4	missing	C-j Kanji <left> <left> <delete>	
+e2e	x11-gtk4	missing	C-j Kanji SPC <left>	
+e2e	x11-gtk4	missing	C-j Kanji SPC <up>	
+e2e	x11-gtk4	missing	C-j Kanji <up>	
+e2e	x11-gtk4	missing	C-j Kanji C-b C-d	
+e2e	x11-gtk4	missing	C-j Kanji SPC C-m	
+e2e	x11-gtk4	missing	C-j Kanji SPC C-z	
+e2e	x11-gtk4	missing	C-j Kanji SPC <escape>	
+e2e	x11-gtk4	missing	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
+e2e	x11-gtk4	missing	C-j Hoge SPC SPC Kanji SPC	
+e2e	x11-gtk4	missing	C-j Hoge SPC SPC Kanji SPC RET	
+e2e	x11-gtk4	missing	C-j Hoge SPC SPC Kanji SPC RET RET	
+e2e	x11-gtk4	missing	C-j ohsaka	
+e2e	x11-gtk4	missing	C-j o DEL hta	
+e2e	x11-gtk4	missing	C-j Kanji SPC SPC SPC SPC SPC	
+e2e	x11-gtk4	missing	C-j Kanji SPC SPC SPC SPC SPC .	
+e2e	x11-gtk4	missing	C-j Kanji SPC SPC SPC SPC SPC . RET	
+e2e	x11-gtk4	missing	C-j Kanji SPC SPC SPC SPC SPC d	
+e2e	x11-gtk4	missing	C-j Zu TAB	
+e2e	x11-gtk4	missing	C-j Zu TAB a	
+e2e	x11-gtk4	missing	C-j $	
+e2e	x11-gtk4	missing	C-j $ C-l x	
+keys	x11-gtk4	missing	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
+keys	x11-gtk4	missing	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	
+keys	x11-gtk4	missing	C-j ka	
+keys	x11-gtk4	missing	<henkan> Kann SPC	
+keys	x11-gtk4	missing	<henkan> Kann SPC SPC <henkan>	
+keys	x11-gtk4	missing	<henkan> [ka	
+keys	x11-gtk4	missing	<henkan> [Kanji SPC	
+keys	x11-gtk4	missing	<henkan> [Kanji SPC <henkan> ka	
+keys	x11-gtk4	missing	<henkan> Kanji SPC [ka	
+keys	x11-gtk4	missing	<henkan> [ DEL ka	
+keys	x11-gtk4	missing	<henkan> fjka	
+e2e	x11-qt6	missing	abc	
+e2e	x11-qt6	missing	C-j Kanji SPC RET	
+e2e	x11-qt6	missing	C-j KiNInaru	
+e2e	x11-qt6	missing	C-j Kanji SPC	
+e2e	x11-qt6	missing	C-j kalla C-l ok RET	
+e2e	x11-qt6	missing	C-j Kanji C-l abc	
+e2e	x11-qt6	missing	C-j Kanji <left> <left> <delete>	
+e2e	x11-qt6	missing	C-j Kanji SPC <left>	
+e2e	x11-qt6	missing	C-j Kanji SPC <up>	
+e2e	x11-qt6	missing	C-j Kanji <up>	
+e2e	x11-qt6	missing	C-j Kanji C-b C-d	
+e2e	x11-qt6	missing	C-j Kanji SPC C-m	
+e2e	x11-qt6	missing	C-j Kanji SPC C-z	
+e2e	x11-qt6	missing	C-j Kanji SPC <escape>	
+e2e	x11-qt6	missing	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
+e2e	x11-qt6	missing	C-j Hoge SPC SPC Kanji SPC	
+e2e	x11-qt6	missing	C-j Hoge SPC SPC Kanji SPC RET	
+e2e	x11-qt6	missing	C-j Hoge SPC SPC Kanji SPC RET RET	
+e2e	x11-qt6	missing	C-j ohsaka	
+e2e	x11-qt6	missing	C-j o DEL hta	
+e2e	x11-qt6	missing	C-j Kanji SPC SPC SPC SPC SPC	
+e2e	x11-qt6	missing	C-j Kanji SPC SPC SPC SPC SPC .	
+e2e	x11-qt6	missing	C-j Kanji SPC SPC SPC SPC SPC . RET	
+e2e	x11-qt6	missing	C-j Kanji SPC SPC SPC SPC SPC d	
+e2e	x11-qt6	missing	C-j Zu TAB	
+e2e	x11-qt6	missing	C-j Zu TAB a	
+e2e	x11-qt6	missing	C-j $	
+e2e	x11-qt6	missing	C-j $ C-l x	
+keys	x11-qt6	missing	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
+keys	x11-qt6	missing	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	
+keys	x11-qt6	missing	C-j ka	
+keys	x11-qt6	missing	<henkan> Kann SPC	
+keys	x11-qt6	missing	<henkan> Kann SPC SPC <henkan>	
+keys	x11-qt6	missing	<henkan> [ka	
+keys	x11-qt6	missing	<henkan> [Kanji SPC	
+keys	x11-qt6	missing	<henkan> [Kanji SPC <henkan> ka	
+keys	x11-qt6	missing	<henkan> Kanji SPC [ka	
+keys	x11-qt6	missing	<henkan> [ DEL ka	
+keys	x11-qt6	missing	<henkan> fjka	
+run	ert	ok	ert	
+ert	ert	ok	ddskk-bridge-add-jisyo-finds-files	
+ert	ert	ok	ddskk-bridge-add-jisyo-order	
+ert	ert	ok	ddskk-bridge-commands-ask	
+ert	ert	ok	ddskk-bridge-commands-bundled	
+ert	ert	ok	ddskk-bridge-commands-dictionary	
+ert	ert	ok	ddskk-bridge-commands-errors	
+ert	ert	ok	ddskk-bridge-commands-menu	
+ert	ert	ok	ddskk-bridge-commands-not-learned	
+ert	ert	ok	ddskk-bridge-commands-other-commits-drop-the-label	
+ert	ert	ok	ddskk-bridge-commands-run-on-ret-and-c-j	
+ert	ert	ok	ddskk-bridge-commands-show-the-label	
+ert	ert	ok	ddskk-bridge-frontend-defaults	
+ert	ert	ok	ddskk-bridge-frontend-message-timeout	
+ert	ert	ok	ddskk-bridge-frontend-regexps	
+ert	ert	ok	ddskk-bridge-frontend-rejected	
+ert	ert	ok	ddskk-bridge-frontend-reset-on-fallback	
+ert	ert	ok	ddskk-bridge-frontend-settings	
+ert	ert	ok	ddskk-bridge-init-cg-cancel	
+ert	ert	ok	ddskk-bridge-init-cj-hiragana	
+ert	ert	ok	ddskk-bridge-init-cj-with-another-kakutei-key	
+ert	ert	ok	ddskk-bridge-init-cl-ascii	
+ert	ert	ok	ddskk-bridge-init-egg-like-newline	
+ert	ert	ok	ddskk-bridge-init-good-settings-report-nothing	
+ert	ert	ok	ddskk-bridge-init-henkan-cj	
+ert	ert	ok	ddskk-bridge-init-kininaru	
+ert	ert	ok	ddskk-bridge-init-latin-start	
+ert	ert	ok	ddskk-bridge-init-no-clipboard-writes	
+ert	ert	ok	ddskk-bridge-init-no-dictionary-server	
+ert	ert	ok	ddskk-bridge-init-no-record-or-study	
+ert	ert	ok	ddskk-bridge-init-rom-kana-rules	
+ert	ert	ok	ddskk-bridge-init-survives-bad-values	
+ert	ert	ok	ddskk-bridge-init-survives-load-errors	
+ert	ert	ok	ddskk-bridge-init-user-directory	
+ert	ert	ok	ddskk-bridge-init-verbose-does-not-wait	
+ert	ert	ok	ddskk-bridge-jisyo-merge-duplicate-midashi	
+ert	ert	ok	ddskk-bridge-jisyo-merge-into-empty	
+ert	ert	ok	ddskk-bridge-jisyo-merge-keeps-order-and-appends	
+ert	ert	ok	ddskk-bridge-jisyo-merge-needs-headers	
+ert	ert	ok	ddskk-bridge-jisyo-merge-nothing-new	
+ert	ert	ok	ddskk-bridge-jisyo-normalize	
+ert	ert	ok	ddskk-bridge-jisyo-parse-roundtrip	
+ert	ert	ok	ddskk-bridge-jisyo-read-euc-crlf	
+ert	ert	ok	ddskk-bridge-keys-always-a-way-in	
+ert	ert	ok	ddskk-bridge-keys-composing-by-keymap	
+ert	ert	ok	ddskk-bridge-keys-defaults	
+ert	ert	ok	ddskk-bridge-keys-emacs-keys	
+ert	ert	ok	ddskk-bridge-keys-notations	
+ert	ert	ok	ddskk-bridge-keys-rebound	
+ert	ert	ok	ddskk-bridge-keys-rejected	
+ert	ert	ok	ddskk-bridge-keys-translations-rejected	
+ert	ert	ok	ddskk-bridge-keys-user-commands	
+ert	ert	ok	ddskk-bridge-main-dictionary	
+ert	ert	ok	ddskk-bridge-network-local-only	
+ert	ert	ok	ddskk-bridge-network-tells-about-servers	
+ert	ert	ok	ddskk-bridge-preloaded-dictionaries	
+ert	ert	ok	ddskk-bridge-start-sets-the-user-paths	
+ert	ert	ok	ddskk-dependencies-exist	
+ert	ert	ok	ddskk-dependencies-take-the-same-arguments	
+ert	ert	ok	ddskk-document-cancel-restores	
+ert	ert	ok	ddskk-document-converts-existing-text	
+ert	ert	ok	ddskk-document-edits	
+ert	ert	ok	ddskk-document-forgotten	
+ert	ert	ok	ddskk-document-ignored-while-composing	
+ert	ert	ok	ddskk-document-kakutei-jisyo-undo	
+ert	ert	ok	ddskk-document-matches-reference	
+ert	ert	ok	ddskk-document-registration	
+ert	ert	ok	ddskk-document-same-text-keeps-undo	
+ert	ert	ok	ddskk-document-selection	
+ert	ert	ok	ddskk-document-stays-small	
+ert	ert	ok	ddskk-document-unknown-by-default	
+ert	ert	ok	ddskk-engine-abandon-leaves-nothing	
+ert	ert	ok	ddskk-engine-annotation-copy	
+ert	ert	ok	ddskk-engine-annotation-delay	
+ert	ert	ok	ddskk-engine-annotation-evaluated-once	
+ert	ert	ok	ddskk-engine-before-is-forgotten	
+ert	ert	ok	ddskk-engine-candidate-list	
+ert	ert	ok	ddskk-engine-candidate-list-back	
+ert	ert	ok	ddskk-engine-candidate-list-cancelled-by-focus	
+ert	ert	ok	ddskk-engine-candidate-list-decorated	
+ert	ert	ok	ddskk-engine-candidate-list-exhausted-registers	
+ert	ert	ok	ddskk-engine-candidate-list-forced-registration	
+ert	ert	ok	ddskk-engine-candidate-list-ignores-other-keys	
+ert	ert	ok	ddskk-engine-candidate-list-learns	
+ert	ert	ok	ddskk-engine-candidate-list-pages	
+ert	ert	ok	ddskk-engine-candidate-list-select	
+ert	ert	ok	ddskk-engine-candidate-text-evaluates-lisp	
+ert	ert	ok	ddskk-engine-cdb-jisyo	
+ert	ert	ok	ddskk-engine-cj-consumed-in-japanese	
+ert	ert	ok	ddskk-engine-cl-consumed-in-latin	
+ert	ert	ok	ddskk-engine-close-does-not-commit	
+ert	ert	ok	ddskk-engine-command-runs-once	
+ert	ert	ok	ddskk-engine-commit-and-preedit	
+ert	ert	ok	ddskk-engine-completion-continues	
+ert	ert	ok	ddskk-engine-composing-swallows-other-keys	
+ert	ert	ok	ddskk-engine-deep-nesting	
+ert	ert	ok	ddskk-engine-error-after-a-question	
+ert	ert	ok	ddskk-engine-error-in-a-minibuffer	
+ert	ert	ok	ddskk-engine-escape-is-quit-while-composing	
+ert	ert	ok	ddskk-engine-global-mode-and-focus	
+ert	ert	ok	ddskk-engine-idle-control-keys	
+ert	ert	ok	ddskk-engine-interaction-matches-ddskk	
+ert	ert	ok	ddskk-engine-key-rules-changeable	
+ert	ert	ok	ddskk-engine-key-rules-ctrl-m	
+ert	ert	ok	ddskk-engine-key-rules-registration	
+ert	ert	ok	ddskk-engine-key-rules-up-down	
+ert	ert	ok	ddskk-engine-key-rules-windows-keys	
+ert	ert	ok	ddskk-engine-last-command-carried-over	
+ert	ert	ok	ddskk-engine-latin-passes-through	
+ert	ert	ok	ddskk-engine-list-swallows-motion	
+ert	ert	ok	ddskk-engine-matches-reference	
+ert	ert	ok	ddskk-engine-messages	
+ert	ert	ok	ddskk-engine-modes	
+ert	ert	ok	ddskk-engine-motion-ends-pending-mode-key	
+ert	ert	ok	ddskk-engine-motion-in-reading	
+ert	ert	ok	ddskk-engine-motion-stays-in-the-reading	
+ert	ert	ok	ddskk-engine-nothing-piles-up	
+ert	ert	ok	ddskk-engine-number-help	
+ert	ert	ok	ddskk-engine-okurigana-question	
+ert	ert	ok	ddskk-engine-other-contexts-while-waiting	
+ert	ert	ok	ddskk-engine-paren-cursor	
+ert	ert	ok	ddskk-engine-purge-asks	
+ert	ert	ok	ddskk-engine-purge-declined	
+ert	ert	ok	ddskk-engine-question-field-editing	
+ert	ert	ok	ddskk-engine-registration	
+ert	ert	ok	ddskk-engine-registration-cancelled-by-focus	
+ert	ert	ok	ddskk-engine-registration-dropped-on-close	
+ert	ert	ok	ddskk-engine-registration-field-editing	
+ert	ert	ok	ddskk-engine-registration-nested	
+ert	ert	ok	ddskk-engine-registration-paste	
+ert	ert	ok	ddskk-engine-registration-quit	
+ert	ert	ok	ddskk-engine-registration-ret-commits-romaji-conversion	
+ert	ert	ok	ddskk-engine-registration-survives-other-close	
+ert	ert	ok	ddskk-engine-reset-cancels	
+ert	ert	ok	ddskk-engine-result-has-no-side-effects	
+ert	ert	ok	ddskk-engine-skkserv	
+ert	ert	ok	ddskk-engine-tankan-by-strokes	
+ert	ert	ok	ddskk-engine-thread-comes-back	
+ert	ert	ok	ddskk-engine-unknown-key	
+ert	ert	ok	ddskk-engine-utf16-cursor	
+ert	ert	ok	ddskk-server-candidate-list	
+ert	ert	ok	ddskk-server-close-releases-contexts	
+ert	ert	ok	ddskk-server-config	
+ert	ert	ok	ddskk-server-conversion	
+ert	ert	ok	ddskk-server-disconnect-during-registration	
+ert	ert	ok	ddskk-server-generation	
+ert	ert	ok	ddskk-server-merge-during-registration	
+ert	ert	ok	ddskk-server-merge-jisyo	
+ert	ert	ok	ddskk-server-message	
+ert	ert	ok	ddskk-server-minibuffer-names	
+ert	ert	ok	ddskk-server-open-sends-frontend-settings	
+ert	ert	ok	ddskk-server-other-requests-during-registration	
+ert	ert	ok	ddskk-server-paste	
+ert	ert	ok	ddskk-server-personal-settings-changed	
+ert	ert	ok	ddskk-server-personal-settings-changed-focus	
+ert	ert	ok	ddskk-server-registration	
+ert	ert	ok	ddskk-server-rejects-bad-json-and-long-lines	
+ert	ert	ok	ddskk-server-rejects-bad-token	
+ert	ert	ok	ddskk-server-requests-in-one-chunk	
+ert	ert	ok	ddskk-server-requires-hello-first	
+ert	ert	ok	ddskk-server-save-delay-old-name	
+ert	ert	ok	ddskk-server-saves-a-smaller-dictionary	
+ert	ert	ok	ddskk-server-saves-the-dictionary	
+ert	ert	ok	ddskk-server-shutdown	
+ert	ert	ok	ddskk-server-split-chunks	
+ert	ert	ok	ddskk-server-stats	
+ert	ert	ok	ddskk-server-study-is-kept	
+run	fcitx5	ok	fcitx5	
+own	fcitx5	ok	the input method is there	
+own	fcitx5	ok	the key that starts Emacs does not block (0.264095 ms)	
+own	fcitx5	ok	it says so	
+own	fcitx5	ok	typing goes on meanwhile	
+own	fcitx5	ok	the message is gone	
+own	fcitx5	ok	the cases can be read	
+own	fcitx5	ok	there are cases	
+e2e	fcitx5	ok	abc	
+e2e	fcitx5	ok	C-j Kanji SPC RET	
+e2e	fcitx5	ok	C-j KiNInaru	
+e2e	fcitx5	ok	C-j Kanji SPC	
+e2e	fcitx5	ok	C-j kalla C-l ok RET	
+e2e	fcitx5	ok	C-j Kanji C-l abc	
+e2e	fcitx5	ok	C-j Kanji <left> <left> <delete>	
+e2e	fcitx5	ok	C-j Kanji SPC <left>	
+e2e	fcitx5	ok	C-j Kanji SPC <up>	
+e2e	fcitx5	ok	C-j Kanji <up>	
+e2e	fcitx5	ok	C-j Kanji C-b C-d	
+e2e	fcitx5	ok	C-j Kanji SPC C-m	
+e2e	fcitx5	ok	C-j Kanji SPC C-z	
+e2e	fcitx5	ok	C-j Kanji SPC <escape>	
+e2e	fcitx5	ok	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
+e2e	fcitx5	ok	C-j Hoge SPC SPC Kanji SPC	
+e2e	fcitx5	ok	C-j Hoge SPC SPC Kanji SPC RET	
+e2e	fcitx5	ok	C-j Hoge SPC SPC Kanji SPC RET RET	
+e2e	fcitx5	ok	C-j ohsaka	
+e2e	fcitx5	ok	C-j o DEL hta	
+e2e	fcitx5	ok	C-j Kanji SPC SPC SPC SPC SPC	
+e2e	fcitx5	ok	C-j Kanji SPC SPC SPC SPC SPC .	
+e2e	fcitx5	ok	C-j Kanji SPC SPC SPC SPC SPC . RET	
+e2e	fcitx5	ok	C-j Kanji SPC SPC SPC SPC SPC d	
+e2e	fcitx5	ok	C-j Zu TAB	
+e2e	fcitx5	ok	C-j Zu TAB a	
+e2e	fcitx5	ok	C-j $	
+e2e	fcitx5	ok	C-j $ C-l x	
+own	fcitx5	ok	a modifier alone changes nothing	
+own	fcitx5	ok	a reset by the application drops the composition	
+own	fcitx5	ok	and typing goes on	
+own	fcitx5	ok	there is a list	
+own	fcitx5	ok	a click chooses a candidate	
+own	fcitx5	ok	losing the focus commits the reading without ▽	
+own	fcitx5	ok	and the candidate without ▼ (▼寛治, 寛治)	
+own	fcitx5	ok	moving the focus ends the composition	
+own	fcitx5	ok	the mode stays	
+own	fcitx5	ok	the other field gets the text	
+own	fcitx5	ok	closing the first changes nothing	
+own	fcitx5	ok	each was converted	
+own	fcitx5	ok	there is a clipboard	
+own	fcitx5	ok	the clipboard's first line goes into a registration	
+own	fcitx5	ok	and is registered	
+own	fcitx5	ok	/@restart asks first	
+own	fcitx5	ok	a restart does not block (11.719463 ms)	
+own	fcitx5	ok	and it says so	
+own	fcitx5	ok	typing goes on meanwhile	
+own	fcitx5	ok	/@restart starts another Emacs in 412.781405 ms	
+own	fcitx5	ok	it tells what is wrong with init.el	
+own	fcitx5	ok	each of its lines is one of the list's	
+own	fcitx5	ok	a disabled application gets every key	
+own	fcitx5	ok	the panel has the font and the colors of init.el	
+own	fcitx5	ok	the desktop's accent color leaves these alone	
+own	fcitx5	ok	its theme has the images of the one before	
+own	fcitx5	ok	which works elsewhere	
+own	fcitx5	ok	the menu shows the versions and the application	
+own	fcitx5	ok	that blocks for a moment at most (1038.161874 ms)	
+own	fcitx5	ok	the menu restarts an Emacs that hangs, in 11268.860007 ms	
+own	fcitx5	ok	without them the panel has its theme and the user's font	
+own	fcitx5	ok	Emacs dying ends the composition	
+own	fcitx5	ok	typing goes on without it	
+own	fcitx5	ok	C-j starts Emacs again	
+own	fcitx5	ok	and it works	
+own	fcitx5	ok	Emacs ends with fcitx5	
+own	fcitx5	ok	the cases can be read	
+own	fcitx5	ok	there are cases	
+own	fcitx5	ok	C-j starts Emacs	
+stop	fcitx5	ok	C-j a C-l <kill-emacs> xyz	
+stop	fcitx5	ok	C-j a <kill-emacs> b	
+stop	fcitx5	ok	C-j Kani <kill-emacs> SPC	
+stop	fcitx5	ok	C-j a <kill-emacs> b C-j KiNInaru	
+stop	fcitx5	ok	C-j a <restart-emacs> C-j a	
+stop	fcitx5	ok	C-j a <restart-emacs> C-j C-j a	
+own	fcitx5	ok	Emacs ends with fcitx5	
+own	fcitx5	ok	the cases can be read	
+own	fcitx5	ok	the cases can be read	
+own	fcitx5	ok	there are cases	
+own	fcitx5	ok	C-j starts Emacs	
+keys	fcitx5	ok	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
+keys	fcitx5	ok	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	
+keys	fcitx5	ok	C-j ka	
+keys	fcitx5	ok	<henkan> Kann SPC	
+keys	fcitx5	ok	<henkan> Kann SPC SPC <henkan>	
+keys	fcitx5	ok	<henkan> [ka	
+keys	fcitx5	ok	<henkan> [Kanji SPC	
+keys	fcitx5	ok	<henkan> [Kanji SPC <henkan> ka	
+keys	fcitx5	ok	<henkan> Kanji SPC [ka	
+keys	fcitx5	ok	<henkan> [ DEL ka	
+keys	fcitx5	ok	<henkan> fjka	
+keys-ime	fcitx5	ok	<henkan> a <kill-emacs> b <henkan> KiNInaru	
+keys-ime	fcitx5	ok	<henkan> a <muhenkan> <kill-emacs> C-j ka C-; C-; ka	
+own	fcitx5	ok	Emacs ends with fcitx5	
+own	fcitx5	ok	the cases can be read	
+own	fcitx5	ok	there are cases	
+own	fcitx5	ok	C-j starts Emacs	
+password	fcitx5	ok	C-j abc	
+own	fcitx5	ok	without the input method	
+password	fcitx5	ok	C-j Kanji SPC	
+own	fcitx5	ok	without the input method	
+password	fcitx5	ok	C-j KiNInaru	
+own	fcitx5	ok	without the input method	
+own	fcitx5	ok	Emacs ends with fcitx5	
+own	fcitx5	ok	the features can be read	
+own	fcitx5	ok	C-j starts Emacs	
+features	fcitx5	ok	[基本の変換と学習] C-j Kanji SPC x	
+features	fcitx5	ok	[カナ・全英・abbrev] C-j Labc	
+features	fcitx5	ok	[読みの補完] C-j Kasi C-o	
+features	fcitx5	ok	[数値変換] C-j Q1234en SPC	
+features	fcitx5	ok	[確定するキーと候補の選択キー] C-j Kanji SPC SPC SPC SPC SPC 3	
+features	fcitx5	ok	[RET と BS で確定] C-j Kanji SPC RET	
+features	fcitx5	ok	[送り仮名の優先的なマッチ] C-j OkuRi	
+features	fcitx5	ok	[文脈の学習の距離] C-j Ame SPC C-j aaaaaaaaaaaaaaaaaaaaaaaaaaaa Kami SPC SPC C-j Ame SPC C-j Kami SPC	
+features	fcitx5	ok	[メッセージ] C-j Zu TAB a	
+features	fcitx5	ok	[案内の設定で変換が止まらない] C-j Kanji SPC	
+features	fcitx5	ok	[注釈] C-j Tesuto SPC SPC SPC SPC SPC ^ ^ a	
+features	fcitx5	ok	[直前の文字を見る入力] C-j 1 BS .	
+features	fcitx5	ok	[登録の初期値] C-j Hoge SPC	
+features	fcitx5	ok	[自動で入れた括弧の間に入力する] C-j [ka	
+features	fcitx5	ok	[2 つのキーの同時打鍵] C-j fjkanji SPC	
+features	fcitx5	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC a C-v	
+features	fcitx5	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Kanji SPC C-b	
+features	fcitx5	ok	[確定辞書で確定した後の x] C-j Kisya SPC x	
+features	fcitx5	ok	[注釈を調べに行かない] C-j Kann SPC C-o	
+own	fcitx5	ok	Emacs ends with fcitx5	
+own	fcitx5	ok	the features can be read	
+own	fcitx5	ok	C-j starts Emacs	
+features	fcitx5	ok	[基本の変換と学習] C-j Kanji SPC SPC x	
+features	fcitx5	ok	[abbrev の変換] C-j /file SPC	
+features	fcitx5	ok	[単漢字変換] C-j Tan@ SPC	
+features	fcitx5	ok	[S式の候補と日付の書式] C-j /calc SPC	
+features	fcitx5	ok	[変換位置の指定] C-j ;kanji SPC	
+features	fcitx5	ok	[RET と BS で確定] C-j Kanji SPC DEL	
+features	fcitx5	ok	[送り仮名の優先的なマッチ] C-j OkuRi SPC	
+features	fcitx5	ok	[注釈つきの登録] C-j Tesuto SPC l abc;memo RET Tesuto SPC	
+features	fcitx5	ok	[メッセージ] C-j KanjiK SPC	
+features	fcitx5	ok	[注釈] C-j Tesuto SPC	
+features	fcitx5	ok	[注釈] C-j Hoge SPC Tesuto SPC	
+features	fcitx5	ok	[補完で前の候補に戻る] C-j Kasi TAB TAB S-TAB	
+features	fcitx5	ok	[登録の初期値] C-j Hoge SPC RET	
+features	fcitx5	ok	[自動で入れた括弧の間に入力する] C-j [Kanji SPC	
+features	fcitx5	ok	[2 つのキーの同時打鍵] C-j jfkanji SPC	
+features	fcitx5	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC a C-v RET	
+features	fcitx5	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Hoge SPC labc SPC def C-a C-f C-d C-e C-b C-h	
+features	fcitx5	ok	[動的補完] C-j Kasi	
+features	fcitx5	ok	[候補の装飾の face は出ない] C-j Kisya SPC	
+own	fcitx5	ok	Emacs ends with fcitx5	
+own	fcitx5	ok	the features can be read	
+own	fcitx5	ok	C-j starts Emacs	
+features	fcitx5	ok	[基本の変換と学習] C-j Kanji SPC SPC C-j Kanji SPC	
+features	fcitx5	ok	[半角カナ] C-j Kana C-q	
+features	fcitx5	ok	[候補の絞り込み] C-j Kandou;aida SPC	
+features	fcitx5	ok	[S式の候補と日付の書式] C-j /today SPC	
+features	fcitx5	ok	[変換位置の指定] C-j ;ka;ku	
+features	fcitx5	ok	[候補が1つなら確定] C-j Benkyou SPC	
+features	fcitx5	ok	[送り仮名の自動処理] C-j Tatiageru SPC	
+features	fcitx5	ok	[候補の装飾] C-j Kisya SPC	
+features	fcitx5	ok	[メッセージ] C-j $	
+features	fcitx5	ok	[注釈] C-j Tesuto SPC SPC	
+features	fcitx5	ok	[候補一覧と辞書登録では注釈を出さない] C-j Tesuto SPC	
+features	fcitx5	ok	[登録の中の RET] C-j Tesuto SPC Kanji SPC RET	
+features	fcitx5	ok	[登録での送り仮名の確認] C-j TobidaSu tobidasu RET y	
+features	fcitx5	ok	[自動で入れた括弧の間に入力する] C-j [Kanji SPC C-j ka	
+features	fcitx5	ok	[2 つのキーの同時打鍵] C-j fa	
+features	fcitx5	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC labc SPC def C-<backspace> C-v	
+features	fcitx5	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Hoge SPC a C-b C-h	
+features	fcitx5	ok	[動的補完] C-j Kasi TAB	
+features	fcitx5	ok	[直前の文字を見る入力は矢印キーの後は働かない] C-j 1 <right> .	
+own	fcitx5	ok	Emacs ends with fcitx5	
+own	fcitx5	ok	the features can be read	
+own	fcitx5	ok	C-j starts Emacs	
+features	fcitx5	ok	[基本の変換と学習] C-j KaKu	
+features	fcitx5	ok	[閉じ括弧の自動入力] C-j [	
+features	fcitx5	ok	[接頭辞・接尾辞] C-j Tyou>	
+features	fcitx5	ok	[カタカナの候補] C-j Hoge SPC	
+features	fcitx5	ok	[自動変換開始] C-j Kanjiwo	
+features	fcitx5	ok	[候補が1つなら確定] C-j Kisya SPC	
+features	fcitx5	ok	[送りあり変換を早く始める] C-j KaK	
+features	fcitx5	ok	[候補の装飾] C-j Kanji SPC SPC SPC SPC SPC	
+features	fcitx5	ok	[メッセージ] C-j \ 3021 RET	
+features	fcitx5	ok	[注釈] C-j Tesuto SPC SPC x	
+features	fcitx5	ok	[候補一覧と辞書登録では注釈を出さない] C-j Tesuto SPC SPC SPC SPC SPC	
+features	fcitx5	ok	[登録の中の RET] C-j Tesuto SPC kan RET	
+features	fcitx5	ok	[登録での送り仮名の確認] C-j TobidaSu tobidasu RET n	
+features	fcitx5	ok	[自動で入れた括弧の間に入力する] C-j [[ka	
+features	fcitx5	ok	[2 つのキーの同時打鍵] C-j fja	
+features	fcitx5	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC labc SPC def C-<left> C-<delete>	
+features	fcitx5	ok	[日付の数字を全角にする] C-j @	
+features	fcitx5	ok	[動的補完] C-j Kasi C-j	
+features	fcitx5	ok	[直前の文字を見る入力は矢印キーの後は働かない] C-j o <right> hta	
+own	fcitx5	ok	Emacs ends with fcitx5	
+own	fcitx5	ok	the features can be read	
+own	fcitx5	ok	C-j starts Emacs	
+features	fcitx5	ok	[登録の削除] C-j Tesuto SPC X yes RET Tesuto SPC	
+features	fcitx5	ok	[読みの補完] C-j Kasi TAB	
+features	fcitx5	ok	[接頭辞・接尾辞] C-j Kanji SPC >teki SPC	
+features	fcitx5	ok	[サ変動詞変換] C-j BenkyouSuru	
+features	fcitx5	ok	[自動変換開始] C-j Kanji.	
+features	fcitx5	ok	[確定辞書] C-j Kisya SPC	
+features	fcitx5	ok	[候補の順序の固定] C-j Kanji SPC SPC C-j Kanji SPC	
+features	fcitx5	ok	[シンボル名の補完] C-j /ddskk-bridge-feature-test~ SPC	
+features	fcitx5	ok	[メッセージ] C-j \ 3021 C-g	
+features	fcitx5	ok	[注釈] C-j Tesuto SPC SPC SPC	
+features	fcitx5	ok	[候補一覧と辞書登録では注釈を出さない] C-j Hoge SPC Tesuto SPC	
+features	fcitx5	ok	[▽の移動と打ちかけのローマ字] C-j Kan <left> SPC	
+features	fcitx5	ok	[打ちかけのローマ字を出さない] C-j k	
+features	fcitx5	ok	[自動で入れた括弧の間に入力する] C-j Kanji SPC [ka	
+features	fcitx5	ok	[2 つのキーの同時打鍵] C-j ffa	
+features	fcitx5	ok	[登録の欄の貼り付けと単語単位の操作] C-j Hoge SPC labc C-y	
+features	fcitx5	ok	[日付の数字を漢数字にする] C-j @	
+features	fcitx5	ok	[動的補完] C-j Kanji SPC	
+features	fcitx5	ok	[1つ目のキーが文字になる同時打鍵] C-j ujkanji SPC	
+own	fcitx5	ok	Emacs ends with fcitx5	
+own	fcitx5	ok	the features can be read	
+own	fcitx5	ok	C-j starts Emacs	
+features	fcitx5	ok	[送りありの取消で送り仮名を消す] C-j KaKu C-g	
+features	fcitx5	ok	[読みの補完] C-j Kasi TAB .	
+features	fcitx5	ok	[数値変換] C-j Dai12kai SPC	
+features	fcitx5	ok	[ローマ字の規則] C-j ahha	
+features	fcitx5	ok	[自動変換開始] C-j Kanji. SPC	
+features	fcitx5	ok	[追加の辞書] C-j Tuika SPC	
+features	fcitx5	ok	[文脈の学習] C-j Ame SPC C-j ga HuRu C-j Kasa SPC C-j wo HuRu SPC C-j Ame SPC C-j ga HuRu	
+features	fcitx5	ok	[AZIK] C-j kz	
+features	fcitx5	ok	[メッセージ] C-j Hoge SPC \ 3021 RET a	
+features	fcitx5	ok	[注釈] C-j Tesuto SPC RET	
+features	fcitx5	ok	[直前の文字を見る入力] C-j ohsaka ohta	
+features	fcitx5	ok	[▽の移動と打ちかけのローマ字] C-j Kank <left>	
+features	fcitx5	ok	[打ちかけのローマ字を出さない] C-j Kak	
+features	fcitx5	ok	[自動で入れた括弧の間に入力する] C-j [ DEL	
+features	fcitx5	ok	[2 つのキーの同時打鍵] C-j fujia	
+features	fcitx5	ok	[登録の欄の貼り付けと単語単位の操作] C-j Ka C-v	
+features	fcitx5	ok	[辞書を足す関数] C-j Tuika SPC	
+features	fcitx5	ok	[動的補完の複数表示] C-j Kasi	
+features	fcitx5	ok	[1つ目のキーが文字になる同時打鍵] C-j jukanji SPC	
+own	fcitx5	ok	Emacs ends with fcitx5	
+own	fcitx5	ok	the features can be read	
+own	fcitx5	ok	C-j starts Emacs	
+features	fcitx5	ok	[カナ・全英・abbrev] C-j qkana	
+features	fcitx5	ok	[読みの補完] C-j Kasi TAB TAB C-g	
+features	fcitx5	ok	[数値変換] C-j Dai12kai SPC SPC	
+features	fcitx5	ok	[ローマ字の規則] C-j z,	
+features	fcitx5	ok	[自動変換開始] C-j Kanji, RET	
+features	fcitx5	ok	[Emacs 付属の辞書] C-j Nihongo SPC	
+features	fcitx5	ok	[文脈の学習の距離] C-j Ame SPC C-j Kami SPC SPC C-j Ame SPC C-j Kami SPC	
+features	fcitx5	ok	[ACT] C-j ca	
+features	fcitx5	ok	[メッセージ] C-j Hoge SPC Zu TAB	
+features	fcitx5	ok	[注釈] C-j Tesuto SPC SPC SPC SPC SPC	
+features	fcitx5	ok	[直前の文字を見る入力] C-j o q hta	
+features	fcitx5	ok	[登録の中の RET で確定だけする] C-j Tesuto SPC Kanji SPC RET	
+features	fcitx5	ok	[打ちかけのローマ字を出さない] C-j kya	
+features	fcitx5	ok	[自動で入れた括弧の間に入力する] C-j [ka]a	
+features	fcitx5	ok	[2 つのキーの同時打鍵] C-j f l j	
+features	fcitx5	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Kanji C-b C-b C-d	
+features	fcitx5	ok	[候補が1つなら確定した後の x] C-j Benkyou SPC x	
+features	fcitx5	ok	[半角カナのモードには入れない] C-j ka C-q ka	
+own	fcitx5	ok	Emacs ends with fcitx5	
+own	fcitx5	ok	the features can be read	
+own	fcitx5	ok	C-j starts Emacs	
+features	fcitx5	ok	[カナ・全英・abbrev] C-j Kanaq	
+features	fcitx5	ok	[読みの補完] C-j Kasi TAB . ,	
+features	fcitx5	ok	[数値変換] C-j Dai12kai SPC SPC SPC	
+features	fcitx5	ok	[確定するキーと候補の選択キー] C-j Kanji SPC C-m	
+features	fcitx5	ok	[自動変換開始を止める] C-j Kanji.	
+features	fcitx5	ok	[送り仮名の厳密なマッチ] C-j OkuRi	
+features	fcitx5	ok	[文脈の学習の距離] C-j Ame SPC C-j aaaaaaaaaaaaaaaaaaaaaaaaaaa Kami SPC SPC C-j Ame SPC C-j Kami SPC	
+features	fcitx5	ok	[メッセージ] C-j Zu TAB	
+features	fcitx5	ok	[日本語のメッセージ] C-j Zu TAB	
+features	fcitx5	ok	[注釈] C-j Tesuto SPC SPC SPC SPC SPC ^	
+features	fcitx5	ok	[直前の文字を見る入力] C-j 1.2,a.	
+features	fcitx5	ok	[登録の中の RET で確定だけする] C-j Tesuto SPC Kanji SPC RET RET	
+features	fcitx5	ok	[数値変換の空の候補] C-j Q1234 SPC SPC SPC SPC SPC	
+features	fcitx5	ok	[自動で入れた括弧の間に入力する] C-j L(a	
+features	fcitx5	ok	[同時打鍵の時間を過ぎたとき] C-j fja	
+features	fcitx5	ok	[Emacs のキー（変換中、インストールの選択肢）] C-j Kanji C-a C-f C-h C-e i	
+features	fcitx5	ok	[候補が1つなら確定した後の x] C-j Benkyou SPC xa	
+features	fcitx5	ok	[注釈を調べに行かない] C-j Kann SPC C-i	
+own	fcitx5	ok	Emacs ends with fcitx5	
+run	fmt	ok	fmt	
+run	merge	ok	merge	
+merge	merge	ok	merge without a running Emacs	
+merge	merge	ok	its Emacs ends, and nobody was told of it	
+merge	merge	ok	a missing file fails	
+merge	merge	ok	two merges at once take turns	
+merge	merge	ok	a running Emacs does the merge and stays	
+run	rust	ok	rust	
+rust	cargo	ok	tests::document_model	
+rust	cargo	ok	tests::parses_kbd_notation	
+rust	cargo	ok	keys::tests::characters	
+rust	cargo	ok	keys::tests::modifiers_and_desktop_keys	
+rust	cargo	ok	keys::tests::named_keys	
+rust	cargo	ok	view::tests::cursors_count_bytes_and_characters	
+rust	cargo	ok	view::tests::messages_expire_and_annotations_wait	
+rust	cargo	ok	view::tests::long_lines_are_broken	
+rust	cargo	ok	session::tests::emacs_keeps_its_own_ddskk	
+rust	cargo	ok	session::tests::a_failed_start_is_told_and_can_be_repeated	
+rust	cargo	ok	session::tests::starting_emacs_keeps_nobody_waiting	
+rust	cargo	ok	session::tests::disabled_applications_follow_every_focus	
+rust	cargo	ok	tests::a_key_after_a_restart_goes_to_the_new_emacs	
+rust	cargo	ok	tests::a_key_that_failed_is_not_sent_again	
+rust	cargo	ok	tests::a_running_server_is_found_on_focus	
+rust	cargo	ok	tests::a_users_key_in_latin_mode_is_taken	
+rust	cargo	ok	tests::first_ctrl_j_starts_the_server	
+rust	cargo	ok	tests::disabled_takes_nothing	
+rust	cargo	ok	tests::focus_change_cancels_the_composition	
+rust	cargo	ok	tests::disabled_applications	
+rust	cargo	ok	tests::effects_become_document_operations	
+rust	cargo	ok	tests::losing_the_server_ends_the_composition	
+rust	cargo	ok	tests::settings_come_once_per_server	
+rust	cargo	ok	tests::without_a_server_ime_keys_do_nothing	
+rust	cargo	ok	tests::without_a_server_keys_go_to_the_application	
+rust	cargo	ok	tests::the_users_keys_start_the_server	
+rust	cargo	ok	discovery::tests::emacs_args_with_and_without_a_dump	
+rust	cargo	ok	discovery::tests::lossy_lines_survive_other_encodings	
+rust	cargo	ok	discovery::tests::garbage_is_no_server	
+rust	cargo	ok	discovery::tests::remove_only_the_current_server	
+rust	cargo	ok	discovery::tests::write_then_read	
+rust	cargo	ok	discovery::tests::private_and_only_while_emacs_runs	
+rust	cargo	ok	tests::closed_connection	
+rust	cargo	ok	tests::hello_and_ping	
+rust	cargo	ok	tests::mismatched_id_is_protocol_error	
+rust	cargo	ok	tests::server_error_keeps_connection	
+rust	cargo	ok	settings::tests::answers_per_application	
+rust	cargo	ok	settings::tests::matches_like_emacs	
+rust	cargo	ok	tests::timeout_breaks_connection	
+rust	cargo	ok	first_settings::tests::offers_the_dictionaries_of_the_distribution	
+rust	cargo	ok	first_settings::tests::lists_the_chosen_dictionaries	
+rust	cargo	ok	first_settings::tests::only_comments_without_dictionaries	
+rust	cargo	ok	first_settings::tests::leaves_users_from_before_alone	
+rust	cargo	ok	tests::colors_and_labels	
+rust	cargo	ok	tests::config_messages	
+rust	cargo	ok	tests::decodes_error_and_modes	
+rust	cargo	ok	tests::decodes_frontend_settings	
+rust	cargo	ok	tests::decodes_candidate_effects	
+rust	cargo	ok	tests::open_says_what_the_client_understands	
+rust	cargo	ok	tests::merge_jisyo_round_trip	
+rust	cargo	ok	tests::decodes_minibuffer_effects	
+rust	cargo	ok	tests::encodes_unit_and_text_requests	
+rust	cargo	ok	tests::paste_request_answers_a_reply	
+rust	cargo	ok	tests::decodes_key_response	
+rust	cargo	ok	tests::rejects_bad_input	
+rust	cargo	ok	tests::encodes_key_request	
+rust	cargo	ok	tests::shutdown_round_trip	
+rust	cargo	ok	tests::paste_request_and_reply	
+rust	cargo	ok	tests::paste_text_is_one_short_line	
+rust	cargo	ok	tests::stats_round_trip	
+rust	cargo	ok	tests::taken_keys	
+rust	cargo	ok	tests::the_replaced_reply_answers_the_request	
+rust	cargo	ok	tests::a_lost_key_up_does_not_swallow_another	
+rust	cargo	ok	tests::annotation_gives_way_to_a_message	
+rust	cargo	ok	tests::app_terminated_composition_resets_engine	
+rust	cargo	ok	tests::classifies_keys	
+rust	cargo	ok	tests::control_reply_sets_generation	
+rust	cargo	ok	tests::declined_key_is_given_back_after_the_commit	
+rust	cargo	ok	tests::disabled_or_disconnected_takes_nothing	
+rust	cargo	ok	tests::disabling_cancels_composition	
+rust	cargo	ok	tests::focus_change_cancels_old_composition	
+rust	cargo	ok	tests::japanese_idle_and_composing	
+rust	cargo	ok	tests::key_down_and_up_are_paired	
+rust	cargo	ok	tests::latin_takes_only_cj	
+rust	cargo	ok	tests::message_is_shown_after_the_effects	
+rust	cargo	ok	tests::reply_updates_mode_and_composition	
+rust	cargo	ok	tests::stale_reply_is_ignored	
+rust	cargo	ok	tests::takes_the_users_keys	
+rust	cargo	ok	tests::tells_the_server_about_keys_of_the_application	
+rust	cargo	ok	tests::timeout_cancels_and_reconnects	
+rust	cargo	ok	logs::tests::failures_say_what_came	
+rust	cargo	ok	logs::tests::ert_and_cargo	
+rust	cargo	ok	logs::tests::a_cli_log	
+rust	cargo	ok	logs::tests::the_ime_tests	
+rust	cargo	ok	logs::tests::what_did_not_run_is_missing	
+rust	cargo	ok	tests::results_survive_the_file	
+rust	cargo	ok	show::tests::nothing_to_look_at	
+rust	cargo	ok	show::tests::two_runs	
+rust	cargo	ok	share::tests::two_machines	
+rust	cargo	ok	cases::tests::describes_like_the_cli	
+rust	cargo	ok	cases::tests::parses_cases	
+rust	cargo	ok	corvus::tests::a_key_turned_off_is_an_error	
+rust	cargo	ok	corvus::tests::defaults_without_a_file	
+rust	cargo	ok	corvus::tests::character_keys	
+rust	cargo	ok	corvus::tests::virtual_keys_come_first	
+rust	cargo	ok	corvus::tests::n_before_a_consonant_is_doubled	
+rust	cargo	ok	cases::tests::parses_features	
