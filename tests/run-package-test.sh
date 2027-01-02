@@ -36,6 +36,9 @@ echo 'builder ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/builder
 runuser -l builder -c "set -e
   git clone -q -b '$1' https://github.com/frenzieddoll/ddskk-bridge.git
   cd ddskk-bridge/packaging/aur
+  # The PKGBUILD names develop.
+  grep -q '#branch=develop' PKGBUILD
+  sed -i 's|#branch=develop|#branch=$1|' PKGBUILD
   makepkg -si --noconfirm"
 pacman -Q fcitx5-ddskk-bridge-git
 cp /home/builder/ddskk-bridge/packaging/aur/*.pkg.tar.zst /shared/
