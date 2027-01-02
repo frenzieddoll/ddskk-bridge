@@ -2,7 +2,7 @@
 //! the way an application sees it.
 //!
 //! ```text
-//! ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS] [--reset KEYS] [--features]
+//! ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS] [--reset KEYS] [--features [--only TEXT]]
 //! ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [--ime ddskk|corvus|msime] [--keep-ime] [KEYS...]
 //! ddskk-bridge-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]
 //! ```
@@ -99,7 +99,7 @@ fn main() -> std::process::ExitCode {
                 eprintln!("ddskk-bridge-tsf-harness: {message}");
             }
             eprintln!(
-                "usage: ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS] [--reset KEYS] [--features]\n       \
+                "usage: ddskk-bridge-tsf-harness [--appcontainer] test CASES... [--control edit|richedit|password] [--gap MS] [--reset KEYS] [--features [--only TEXT]]\n       \
                  ddskk-bridge-tsf-harness [--appcontainer] bench [--rounds N] [--gap MS] [--control edit|richedit|password] [--ime ddskk|corvus|msime] [--keep-ime] [KEYS...]\n       \
                  ddskk-bridge-tsf-harness lifetime [--cycles N] [--gap MS] [--control edit|richedit]"
             );

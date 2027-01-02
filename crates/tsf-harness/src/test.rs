@@ -24,12 +24,14 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
     let mut gap = Duration::from_millis(30);
     let mut reset_keys = RESET_KEYS.to_string();
     let mut with_features = false;
+    let mut only = String::new();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
         match arg.as_str() {
             "--control" => control = Control::parse(&value("--control")?)?,
             "--gap" => gap = parse_gap(&value("--gap")?)?,
             "--features" => with_features = true,
+            "--only" => only = value("--only")?,
             "--reset" => reset_keys = value("--reset")?,
             _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
             _ => files.push(arg),
@@ -45,7 +47,8 @@ pub fn main(mut args: impl Iterator<Item = String>) -> Result<bool, String> {
         Err(_) => read_cases(&files)?,
     };
     let (features, cases): (Vec<_>, Vec<_>) = if with_features {
-        let all = cases::parse_features(&text)?;
+        let mut all = cases::parse_features(&text)?;
+        all.retain(|(f, case)| f.name.contains(&only) || case.keys.contains(&only));
         // Those would need the user's clipboard.
         let (skipped, all): (Vec<_>, Vec<_>) = all.into_iter().partition(|(f, _)| f.clipboard);
         for (feature, case) in &skipped {

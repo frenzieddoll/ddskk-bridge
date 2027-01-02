@@ -146,7 +146,15 @@ pub fn entries(name: &str, text: &str, fixtures: &Fixtures) -> Vec<Entry> {
         }
     };
     expect(&mut expected, &now);
+    let mut failed = false;
     for line in text.lines().map(str::trim_end) {
+        // What was expected and what came, below a failure.
+        if failed && line.starts_with("  ") {
+            let entry: &mut Entry = entries.last_mut().expect("the failure");
+            entry.reason = format!("{} {}", entry.reason, line.trim()).trim().into();
+            continue;
+        }
+        failed = false;
         if fixtures.is_feature(line) {
             feature = line;
             continue;
@@ -186,6 +194,7 @@ pub fn entries(name: &str, text: &str, fixtures: &Fixtures) -> Vec<Entry> {
             case: case.into(),
             reason: reason.into(),
         });
+        failed = outcome == Outcome::Fail;
     }
     for (place, suite) in expected {
         for case in fixtures.0.get(suite).into_iter().flatten() {
@@ -306,6 +315,14 @@ mod tests {
                 item("features", "cli", Fail, "[乙] C-j a"),
             ]
         );
+    }
+
+    #[test]
+    fn failures_say_what_came() {
+        let log = "FAIL  abc\n  expected: x\n  actual:   y\nok    C-j a\n  more\n";
+        let all = entries("cli", log, &fixtures());
+        assert_eq!(all[0].reason, "expected: x actual:   y");
+        assert_eq!(all[1].reason, "");
     }
 
     #[test]

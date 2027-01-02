@@ -24,10 +24,10 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Input::Ime::{ImmGetContext, ImmReleaseContext, ImmSetOpenStatus};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-    KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, SetFocus, VIRTUAL_KEY, VK_BACK,
-    VK_CONTROL, VK_CONVERT, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LEFT,
-    VK_NONCONVERT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    GetKeyState, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, SetFocus,
+    VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_CONVERT, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1,
+    VK_HOME, VK_LEFT, VK_NONCONVERT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::TextServices::{
@@ -613,7 +613,9 @@ extern "system" fn control_proc(
     let call = || unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
     // C-j given to the application: EDIT would start a new line. The
     // cases expect what `ddskk-cli` shows, where such a key does nothing.
-    if msg == WM_CHAR && wparam.0 == 0x0A {
+    // Without Ctrl it is a newline the IME committed.
+    // SAFETY: reads the state of a key.
+    if msg == WM_CHAR && wparam.0 == 0x0A && unsafe { GetKeyState(VK_CONTROL.0.into()) } < 0 {
         return LRESULT(0);
     }
     // EDIT draws typed text while handling WM_CHAR, not in WM_PAINT.
