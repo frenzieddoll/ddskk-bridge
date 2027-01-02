@@ -1,5 +1,5 @@
 # os: linux
-# commit: a8b0682
+# commit: 72f4549
 # date: 2027-01-02
 # emacs: 31.1
 run	cli	ok	cli	
@@ -432,19 +432,124 @@ features	cli-dump	ok	[直前の文字を見る入力は矢印キーの後は働�
 features	cli-dump	ok	[直前の文字を見る入力は矢印キーの後は働かない] C-j o <right> hta	
 features	cli-dump	ok	[1つ目のキーが文字になる同時打鍵] C-j ujkanji SPC	
 features	cli-dump	ok	[1つ目のキーが文字になる同時打鍵] C-j jukanji SPC	
-run	desktop	FAIL	desktop	exit code 1
-own	x11-gtk3	FAIL	C-j starts Emacs	
-own	x11-gtk3	FAIL	x11-gtk3 default	
-own	x11-gtk3	FAIL	C-j starts Emacs	
-own	x11-gtk3	FAIL	x11-gtk3 keys	
-own	x11-gtk4	FAIL	C-j starts Emacs	
-own	x11-gtk4	FAIL	x11-gtk4 default	
-own	x11-gtk4	FAIL	C-j starts Emacs	
-own	x11-gtk4	FAIL	x11-gtk4 keys	
-own	x11-qt6	FAIL	C-j starts Emacs	
-own	x11-qt6	FAIL	x11-qt6 default	
-own	x11-qt6	FAIL	C-j starts Emacs	
-own	x11-qt6	FAIL	x11-qt6 keys	
+run	desktop	ok	desktop	
+e2e	x11-gtk3	ok	abc	
+e2e	x11-gtk3	ok	C-j Kanji SPC RET	
+e2e	x11-gtk3	ok	C-j KiNInaru	
+e2e	x11-gtk3	ok	C-j Kanji SPC	
+e2e	x11-gtk3	ok	C-j kalla C-l ok RET	
+e2e	x11-gtk3	ok	C-j Kanji C-l abc	
+e2e	x11-gtk3	ok	C-j Kanji <left> <left> <delete>	
+e2e	x11-gtk3	ok	C-j Kanji SPC <left>	
+e2e	x11-gtk3	ok	C-j Kanji SPC <up>	
+e2e	x11-gtk3	ok	C-j Kanji <up>	
+e2e	x11-gtk3	ok	C-j Kanji C-b C-d	
+e2e	x11-gtk3	ok	C-j Kanji SPC C-m	
+e2e	x11-gtk3	ok	C-j Kanji SPC C-z	
+e2e	x11-gtk3	ok	C-j Kanji SPC <escape>	
+e2e	x11-gtk3	ok	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
+e2e	x11-gtk3	ok	C-j Hoge SPC SPC Kanji SPC	
+e2e	x11-gtk3	ok	C-j Hoge SPC SPC Kanji SPC RET	
+e2e	x11-gtk3	ok	C-j Hoge SPC SPC Kanji SPC RET RET	
+e2e	x11-gtk3	ok	C-j ohsaka	
+e2e	x11-gtk3	ok	C-j o DEL hta	
+e2e	x11-gtk3	ok	C-j Kanji SPC SPC SPC SPC SPC	
+e2e	x11-gtk3	ok	C-j Kanji SPC SPC SPC SPC SPC .	
+e2e	x11-gtk3	ok	C-j Kanji SPC SPC SPC SPC SPC . RET	
+e2e	x11-gtk3	ok	C-j Kanji SPC SPC SPC SPC SPC d	
+e2e	x11-gtk3	ok	C-j Zu TAB	
+e2e	x11-gtk3	ok	C-j Zu TAB a	
+e2e	x11-gtk3	ok	C-j $	
+e2e	x11-gtk3	ok	C-j $ C-l x	
+keys	x11-gtk3	ok	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
+keys	x11-gtk3	skip	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	the keyboard has no F13
+keys	x11-gtk3	ok	C-j ka	
+keys	x11-gtk3	ok	<henkan> Kann SPC	
+keys	x11-gtk3	ok	<henkan> Kann SPC SPC <henkan>	
+keys	x11-gtk3	ok	<henkan> [ka	
+keys	x11-gtk3	ok	<henkan> [Kanji SPC	
+keys	x11-gtk3	ok	<henkan> [Kanji SPC <henkan> ka	
+keys	x11-gtk3	ok	<henkan> Kanji SPC [ka	
+keys	x11-gtk3	ok	<henkan> [ DEL ka	
+keys	x11-gtk3	ok	<henkan> fjka	
+e2e	x11-gtk4	ok	abc	
+e2e	x11-gtk4	ok	C-j Kanji SPC RET	
+e2e	x11-gtk4	ok	C-j KiNInaru	
+e2e	x11-gtk4	ok	C-j Kanji SPC	
+e2e	x11-gtk4	ok	C-j kalla C-l ok RET	
+e2e	x11-gtk4	ok	C-j Kanji C-l abc	
+e2e	x11-gtk4	ok	C-j Kanji <left> <left> <delete>	
+e2e	x11-gtk4	ok	C-j Kanji SPC <left>	
+e2e	x11-gtk4	ok	C-j Kanji SPC <up>	
+e2e	x11-gtk4	ok	C-j Kanji <up>	
+e2e	x11-gtk4	ok	C-j Kanji C-b C-d	
+e2e	x11-gtk4	ok	C-j Kanji SPC C-m	
+e2e	x11-gtk4	ok	C-j Kanji SPC C-z	
+e2e	x11-gtk4	ok	C-j Kanji SPC <escape>	
+e2e	x11-gtk4	ok	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
+e2e	x11-gtk4	ok	C-j Hoge SPC SPC Kanji SPC	
+e2e	x11-gtk4	ok	C-j Hoge SPC SPC Kanji SPC RET	
+e2e	x11-gtk4	ok	C-j Hoge SPC SPC Kanji SPC RET RET	
+e2e	x11-gtk4	ok	C-j ohsaka	
+e2e	x11-gtk4	ok	C-j o DEL hta	
+e2e	x11-gtk4	ok	C-j Kanji SPC SPC SPC SPC SPC	
+e2e	x11-gtk4	ok	C-j Kanji SPC SPC SPC SPC SPC .	
+e2e	x11-gtk4	ok	C-j Kanji SPC SPC SPC SPC SPC . RET	
+e2e	x11-gtk4	ok	C-j Kanji SPC SPC SPC SPC SPC d	
+e2e	x11-gtk4	ok	C-j Zu TAB	
+e2e	x11-gtk4	ok	C-j Zu TAB a	
+e2e	x11-gtk4	ok	C-j $	
+e2e	x11-gtk4	ok	C-j $ C-l x	
+keys	x11-gtk4	ok	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
+keys	x11-gtk4	skip	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	the keyboard has no F13
+keys	x11-gtk4	ok	C-j ka	
+keys	x11-gtk4	ok	<henkan> Kann SPC	
+keys	x11-gtk4	ok	<henkan> Kann SPC SPC <henkan>	
+keys	x11-gtk4	known	<henkan> [ka	the caret stays behind the brackets
+keys	x11-gtk4	ok	<henkan> [Kanji SPC	
+keys	x11-gtk4	known	<henkan> [Kanji SPC <henkan> ka	the caret stays behind the brackets
+keys	x11-gtk4	known	<henkan> Kanji SPC [ka	the caret stays behind the brackets
+keys	x11-gtk4	known	<henkan> [ DEL ka	the caret stays behind the brackets
+keys	x11-gtk4	ok	<henkan> fjka	
+e2e	x11-qt6	ok	abc	
+e2e	x11-qt6	ok	C-j Kanji SPC RET	
+e2e	x11-qt6	ok	C-j KiNInaru	
+e2e	x11-qt6	ok	C-j Kanji SPC	
+e2e	x11-qt6	ok	C-j kalla C-l ok RET	
+e2e	x11-qt6	ok	C-j Kanji C-l abc	
+e2e	x11-qt6	ok	C-j Kanji <left> <left> <delete>	
+e2e	x11-qt6	ok	C-j Kanji SPC <left>	
+e2e	x11-qt6	ok	C-j Kanji SPC <up>	
+e2e	x11-qt6	ok	C-j Kanji <up>	
+e2e	x11-qt6	ok	C-j Kanji C-b C-d	
+e2e	x11-qt6	ok	C-j Kanji SPC C-m	
+e2e	x11-qt6	ok	C-j Kanji SPC C-z	
+e2e	x11-qt6	ok	C-j Kanji SPC <escape>	
+e2e	x11-qt6	ok	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
+e2e	x11-qt6	ok	C-j Hoge SPC SPC Kanji SPC	
+e2e	x11-qt6	ok	C-j Hoge SPC SPC Kanji SPC RET	
+e2e	x11-qt6	ok	C-j Hoge SPC SPC Kanji SPC RET RET	
+e2e	x11-qt6	ok	C-j ohsaka	
+e2e	x11-qt6	ok	C-j o DEL hta	
+e2e	x11-qt6	ok	C-j Kanji SPC SPC SPC SPC SPC	
+e2e	x11-qt6	ok	C-j Kanji SPC SPC SPC SPC SPC .	
+e2e	x11-qt6	ok	C-j Kanji SPC SPC SPC SPC SPC . RET	
+e2e	x11-qt6	ok	C-j Kanji SPC SPC SPC SPC SPC d	
+e2e	x11-qt6	ok	C-j Zu TAB	
+e2e	x11-qt6	ok	C-j Zu TAB a	
+e2e	x11-qt6	ok	C-j $	
+e2e	x11-qt6	ok	C-j $ C-l x	
+keys	x11-qt6	ok	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
+keys	x11-qt6	skip	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	the keyboard has no F13
+keys	x11-qt6	ok	C-j ka	
+keys	x11-qt6	ok	<henkan> Kann SPC	
+keys	x11-qt6	ok	<henkan> Kann SPC SPC <henkan>	
+keys	x11-qt6	ok	<henkan> [ka	
+keys	x11-qt6	ok	<henkan> [Kanji SPC	
+keys	x11-qt6	ok	<henkan> [Kanji SPC <henkan> ka	
+keys	x11-qt6	ok	<henkan> Kanji SPC [ka	
+keys	x11-qt6	ok	<henkan> [ DEL ka	
+keys	x11-qt6	ok	<henkan> fjka	
 e2e	wayland-gtk3	ok	abc	
 e2e	wayland-gtk3	ok	C-j Kanji SPC RET	
 e2e	wayland-gtk3	ok	C-j KiNInaru	
@@ -562,123 +667,6 @@ keys	wayland-qt6	ok	<henkan> [Kanji SPC <henkan> ka
 keys	wayland-qt6	ok	<henkan> Kanji SPC [ka	
 keys	wayland-qt6	ok	<henkan> [ DEL ka	
 keys	wayland-qt6	ok	<henkan> fjka	
-e2e	x11-gtk3	missing	abc	
-e2e	x11-gtk3	missing	C-j Kanji SPC RET	
-e2e	x11-gtk3	missing	C-j KiNInaru	
-e2e	x11-gtk3	missing	C-j Kanji SPC	
-e2e	x11-gtk3	missing	C-j kalla C-l ok RET	
-e2e	x11-gtk3	missing	C-j Kanji C-l abc	
-e2e	x11-gtk3	missing	C-j Kanji <left> <left> <delete>	
-e2e	x11-gtk3	missing	C-j Kanji SPC <left>	
-e2e	x11-gtk3	missing	C-j Kanji SPC <up>	
-e2e	x11-gtk3	missing	C-j Kanji <up>	
-e2e	x11-gtk3	missing	C-j Kanji C-b C-d	
-e2e	x11-gtk3	missing	C-j Kanji SPC C-m	
-e2e	x11-gtk3	missing	C-j Kanji SPC C-z	
-e2e	x11-gtk3	missing	C-j Kanji SPC <escape>	
-e2e	x11-gtk3	missing	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
-e2e	x11-gtk3	missing	C-j Hoge SPC SPC Kanji SPC	
-e2e	x11-gtk3	missing	C-j Hoge SPC SPC Kanji SPC RET	
-e2e	x11-gtk3	missing	C-j Hoge SPC SPC Kanji SPC RET RET	
-e2e	x11-gtk3	missing	C-j ohsaka	
-e2e	x11-gtk3	missing	C-j o DEL hta	
-e2e	x11-gtk3	missing	C-j Kanji SPC SPC SPC SPC SPC	
-e2e	x11-gtk3	missing	C-j Kanji SPC SPC SPC SPC SPC .	
-e2e	x11-gtk3	missing	C-j Kanji SPC SPC SPC SPC SPC . RET	
-e2e	x11-gtk3	missing	C-j Kanji SPC SPC SPC SPC SPC d	
-e2e	x11-gtk3	missing	C-j Zu TAB	
-e2e	x11-gtk3	missing	C-j Zu TAB a	
-e2e	x11-gtk3	missing	C-j $	
-e2e	x11-gtk3	missing	C-j $ C-l x	
-keys	x11-gtk3	missing	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
-keys	x11-gtk3	missing	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	
-keys	x11-gtk3	missing	C-j ka	
-keys	x11-gtk3	missing	<henkan> Kann SPC	
-keys	x11-gtk3	missing	<henkan> Kann SPC SPC <henkan>	
-keys	x11-gtk3	missing	<henkan> [ka	
-keys	x11-gtk3	missing	<henkan> [Kanji SPC	
-keys	x11-gtk3	missing	<henkan> [Kanji SPC <henkan> ka	
-keys	x11-gtk3	missing	<henkan> Kanji SPC [ka	
-keys	x11-gtk3	missing	<henkan> [ DEL ka	
-keys	x11-gtk3	missing	<henkan> fjka	
-e2e	x11-gtk4	missing	abc	
-e2e	x11-gtk4	missing	C-j Kanji SPC RET	
-e2e	x11-gtk4	missing	C-j KiNInaru	
-e2e	x11-gtk4	missing	C-j Kanji SPC	
-e2e	x11-gtk4	missing	C-j kalla C-l ok RET	
-e2e	x11-gtk4	missing	C-j Kanji C-l abc	
-e2e	x11-gtk4	missing	C-j Kanji <left> <left> <delete>	
-e2e	x11-gtk4	missing	C-j Kanji SPC <left>	
-e2e	x11-gtk4	missing	C-j Kanji SPC <up>	
-e2e	x11-gtk4	missing	C-j Kanji <up>	
-e2e	x11-gtk4	missing	C-j Kanji C-b C-d	
-e2e	x11-gtk4	missing	C-j Kanji SPC C-m	
-e2e	x11-gtk4	missing	C-j Kanji SPC C-z	
-e2e	x11-gtk4	missing	C-j Kanji SPC <escape>	
-e2e	x11-gtk4	missing	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
-e2e	x11-gtk4	missing	C-j Hoge SPC SPC Kanji SPC	
-e2e	x11-gtk4	missing	C-j Hoge SPC SPC Kanji SPC RET	
-e2e	x11-gtk4	missing	C-j Hoge SPC SPC Kanji SPC RET RET	
-e2e	x11-gtk4	missing	C-j ohsaka	
-e2e	x11-gtk4	missing	C-j o DEL hta	
-e2e	x11-gtk4	missing	C-j Kanji SPC SPC SPC SPC SPC	
-e2e	x11-gtk4	missing	C-j Kanji SPC SPC SPC SPC SPC .	
-e2e	x11-gtk4	missing	C-j Kanji SPC SPC SPC SPC SPC . RET	
-e2e	x11-gtk4	missing	C-j Kanji SPC SPC SPC SPC SPC d	
-e2e	x11-gtk4	missing	C-j Zu TAB	
-e2e	x11-gtk4	missing	C-j Zu TAB a	
-e2e	x11-gtk4	missing	C-j $	
-e2e	x11-gtk4	missing	C-j $ C-l x	
-keys	x11-gtk4	missing	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
-keys	x11-gtk4	missing	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	
-keys	x11-gtk4	missing	C-j ka	
-keys	x11-gtk4	missing	<henkan> Kann SPC	
-keys	x11-gtk4	missing	<henkan> Kann SPC SPC <henkan>	
-keys	x11-gtk4	missing	<henkan> [ka	
-keys	x11-gtk4	missing	<henkan> [Kanji SPC	
-keys	x11-gtk4	missing	<henkan> [Kanji SPC <henkan> ka	
-keys	x11-gtk4	missing	<henkan> Kanji SPC [ka	
-keys	x11-gtk4	missing	<henkan> [ DEL ka	
-keys	x11-gtk4	missing	<henkan> fjka	
-e2e	x11-qt6	missing	abc	
-e2e	x11-qt6	missing	C-j Kanji SPC RET	
-e2e	x11-qt6	missing	C-j KiNInaru	
-e2e	x11-qt6	missing	C-j Kanji SPC	
-e2e	x11-qt6	missing	C-j kalla C-l ok RET	
-e2e	x11-qt6	missing	C-j Kanji C-l abc	
-e2e	x11-qt6	missing	C-j Kanji <left> <left> <delete>	
-e2e	x11-qt6	missing	C-j Kanji SPC <left>	
-e2e	x11-qt6	missing	C-j Kanji SPC <up>	
-e2e	x11-qt6	missing	C-j Kanji <up>	
-e2e	x11-qt6	missing	C-j Kanji C-b C-d	
-e2e	x11-qt6	missing	C-j Kanji SPC C-m	
-e2e	x11-qt6	missing	C-j Kanji SPC C-z	
-e2e	x11-qt6	missing	C-j Kanji SPC <escape>	
-e2e	x11-qt6	missing	C-j Hoge SPC SPC C-l abc <left> <home> <delete>	
-e2e	x11-qt6	missing	C-j Hoge SPC SPC Kanji SPC	
-e2e	x11-qt6	missing	C-j Hoge SPC SPC Kanji SPC RET	
-e2e	x11-qt6	missing	C-j Hoge SPC SPC Kanji SPC RET RET	
-e2e	x11-qt6	missing	C-j ohsaka	
-e2e	x11-qt6	missing	C-j o DEL hta	
-e2e	x11-qt6	missing	C-j Kanji SPC SPC SPC SPC SPC	
-e2e	x11-qt6	missing	C-j Kanji SPC SPC SPC SPC SPC .	
-e2e	x11-qt6	missing	C-j Kanji SPC SPC SPC SPC SPC . RET	
-e2e	x11-qt6	missing	C-j Kanji SPC SPC SPC SPC SPC d	
-e2e	x11-qt6	missing	C-j Zu TAB	
-e2e	x11-qt6	missing	C-j Zu TAB a	
-e2e	x11-qt6	missing	C-j $	
-e2e	x11-qt6	missing	C-j $ C-l x	
-keys	x11-qt6	missing	<henkan> ka <muhenkan> ka <henkan> Kanji SPC <henkan>	
-keys	x11-qt6	missing	C-; Kanji SPC <muhenkan> <muhenkan> <f13> ka S-SPC abc	
-keys	x11-qt6	missing	C-j ka	
-keys	x11-qt6	missing	<henkan> Kann SPC	
-keys	x11-qt6	missing	<henkan> Kann SPC SPC <henkan>	
-keys	x11-qt6	missing	<henkan> [ka	
-keys	x11-qt6	missing	<henkan> [Kanji SPC	
-keys	x11-qt6	missing	<henkan> [Kanji SPC <henkan> ka	
-keys	x11-qt6	missing	<henkan> Kanji SPC [ka	
-keys	x11-qt6	missing	<henkan> [ DEL ka	
-keys	x11-qt6	missing	<henkan> fjka	
 run	ert	ok	ert	
 ert	ert	ok	ddskk-bridge-add-jisyo-finds-files	
 ert	ert	ok	ddskk-bridge-add-jisyo-order	
@@ -848,7 +836,7 @@ ert	ert	ok	ddskk-server-stats
 ert	ert	ok	ddskk-server-study-is-kept	
 run	fcitx5	ok	fcitx5	
 own	fcitx5	ok	the input method is there	
-own	fcitx5	ok	the key that starts Emacs does not block (0.264095 ms)	
+own	fcitx5	ok	the key that starts Emacs does not block (0.190186 ms)	
 own	fcitx5	ok	it says so	
 own	fcitx5	ok	typing goes on meanwhile	
 own	fcitx5	ok	the message is gone	
@@ -898,10 +886,10 @@ own	fcitx5	ok	there is a clipboard
 own	fcitx5	ok	the clipboard's first line goes into a registration	
 own	fcitx5	ok	and is registered	
 own	fcitx5	ok	/@restart asks first	
-own	fcitx5	ok	a restart does not block (11.719463 ms)	
+own	fcitx5	ok	a restart does not block (21.903846 ms)	
 own	fcitx5	ok	and it says so	
 own	fcitx5	ok	typing goes on meanwhile	
-own	fcitx5	ok	/@restart starts another Emacs in 412.781405 ms	
+own	fcitx5	ok	/@restart starts another Emacs in 423.247772 ms	
 own	fcitx5	ok	it tells what is wrong with init.el	
 own	fcitx5	ok	each of its lines is one of the list's	
 own	fcitx5	ok	a disabled application gets every key	
@@ -910,8 +898,8 @@ own	fcitx5	ok	the desktop's accent color leaves these alone
 own	fcitx5	ok	its theme has the images of the one before	
 own	fcitx5	ok	which works elsewhere	
 own	fcitx5	ok	the menu shows the versions and the application	
-own	fcitx5	ok	that blocks for a moment at most (1038.161874 ms)	
-own	fcitx5	ok	the menu restarts an Emacs that hangs, in 11268.860007 ms	
+own	fcitx5	ok	that blocks for a moment at most (1003.385332 ms)	
+own	fcitx5	ok	the menu restarts an Emacs that hangs, in 11220.824007 ms	
 own	fcitx5	ok	without them the panel has its theme and the user's font	
 own	fcitx5	ok	Emacs dying ends the composition	
 own	fcitx5	ok	typing goes on without it	
@@ -1138,11 +1126,11 @@ merge	merge	ok	a missing file fails
 merge	merge	ok	two merges at once take turns	
 merge	merge	ok	a running Emacs does the merge and stays	
 run	rust	ok	rust	
-rust	cargo	ok	tests::document_model	
 rust	cargo	ok	tests::parses_kbd_notation	
-rust	cargo	ok	keys::tests::characters	
-rust	cargo	ok	keys::tests::modifiers_and_desktop_keys	
+rust	cargo	ok	tests::document_model	
 rust	cargo	ok	keys::tests::named_keys	
+rust	cargo	ok	keys::tests::modifiers_and_desktop_keys	
+rust	cargo	ok	keys::tests::characters	
 rust	cargo	ok	view::tests::cursors_count_bytes_and_characters	
 rust	cargo	ok	view::tests::messages_expire_and_annotations_wait	
 rust	cargo	ok	view::tests::long_lines_are_broken	
@@ -1150,52 +1138,52 @@ rust	cargo	ok	session::tests::emacs_keeps_its_own_ddskk
 rust	cargo	ok	session::tests::a_failed_start_is_told_and_can_be_repeated	
 rust	cargo	ok	session::tests::starting_emacs_keeps_nobody_waiting	
 rust	cargo	ok	session::tests::disabled_applications_follow_every_focus	
-rust	cargo	ok	tests::a_key_after_a_restart_goes_to_the_new_emacs	
-rust	cargo	ok	tests::a_key_that_failed_is_not_sent_again	
 rust	cargo	ok	tests::a_running_server_is_found_on_focus	
+rust	cargo	ok	tests::a_key_that_failed_is_not_sent_again	
 rust	cargo	ok	tests::a_users_key_in_latin_mode_is_taken	
-rust	cargo	ok	tests::first_ctrl_j_starts_the_server	
+rust	cargo	ok	tests::a_key_after_a_restart_goes_to_the_new_emacs	
 rust	cargo	ok	tests::disabled_takes_nothing	
-rust	cargo	ok	tests::focus_change_cancels_the_composition	
 rust	cargo	ok	tests::disabled_applications	
 rust	cargo	ok	tests::effects_become_document_operations	
-rust	cargo	ok	tests::losing_the_server_ends_the_composition	
+rust	cargo	ok	tests::first_ctrl_j_starts_the_server	
+rust	cargo	ok	tests::focus_change_cancels_the_composition	
 rust	cargo	ok	tests::settings_come_once_per_server	
+rust	cargo	ok	tests::losing_the_server_ends_the_composition	
+rust	cargo	ok	tests::the_users_keys_start_the_server	
 rust	cargo	ok	tests::without_a_server_ime_keys_do_nothing	
 rust	cargo	ok	tests::without_a_server_keys_go_to_the_application	
-rust	cargo	ok	tests::the_users_keys_start_the_server	
 rust	cargo	ok	discovery::tests::emacs_args_with_and_without_a_dump	
 rust	cargo	ok	discovery::tests::lossy_lines_survive_other_encodings	
 rust	cargo	ok	discovery::tests::garbage_is_no_server	
-rust	cargo	ok	discovery::tests::remove_only_the_current_server	
-rust	cargo	ok	discovery::tests::write_then_read	
 rust	cargo	ok	discovery::tests::private_and_only_while_emacs_runs	
+rust	cargo	ok	discovery::tests::write_then_read	
+rust	cargo	ok	discovery::tests::remove_only_the_current_server	
 rust	cargo	ok	tests::closed_connection	
+rust	cargo	ok	tests::server_error_keeps_connection	
 rust	cargo	ok	tests::hello_and_ping	
 rust	cargo	ok	tests::mismatched_id_is_protocol_error	
-rust	cargo	ok	tests::server_error_keeps_connection	
 rust	cargo	ok	settings::tests::answers_per_application	
 rust	cargo	ok	settings::tests::matches_like_emacs	
 rust	cargo	ok	tests::timeout_breaks_connection	
 rust	cargo	ok	first_settings::tests::offers_the_dictionaries_of_the_distribution	
-rust	cargo	ok	first_settings::tests::lists_the_chosen_dictionaries	
 rust	cargo	ok	first_settings::tests::only_comments_without_dictionaries	
+rust	cargo	ok	first_settings::tests::lists_the_chosen_dictionaries	
 rust	cargo	ok	first_settings::tests::leaves_users_from_before_alone	
 rust	cargo	ok	tests::colors_and_labels	
 rust	cargo	ok	tests::config_messages	
 rust	cargo	ok	tests::decodes_error_and_modes	
-rust	cargo	ok	tests::decodes_frontend_settings	
 rust	cargo	ok	tests::decodes_candidate_effects	
-rust	cargo	ok	tests::open_says_what_the_client_understands	
-rust	cargo	ok	tests::merge_jisyo_round_trip	
+rust	cargo	ok	tests::decodes_frontend_settings	
+rust	cargo	ok	tests::decodes_key_response	
+rust	cargo	ok	tests::encodes_key_request	
 rust	cargo	ok	tests::decodes_minibuffer_effects	
 rust	cargo	ok	tests::encodes_unit_and_text_requests	
-rust	cargo	ok	tests::paste_request_answers_a_reply	
-rust	cargo	ok	tests::decodes_key_response	
-rust	cargo	ok	tests::rejects_bad_input	
-rust	cargo	ok	tests::encodes_key_request	
-rust	cargo	ok	tests::shutdown_round_trip	
+rust	cargo	ok	tests::open_says_what_the_client_understands	
+rust	cargo	ok	tests::merge_jisyo_round_trip	
 rust	cargo	ok	tests::paste_request_and_reply	
+rust	cargo	ok	tests::paste_request_answers_a_reply	
+rust	cargo	ok	tests::shutdown_round_trip	
+rust	cargo	ok	tests::rejects_bad_input	
 rust	cargo	ok	tests::paste_text_is_one_short_line	
 rust	cargo	ok	tests::stats_round_trip	
 rust	cargo	ok	tests::taken_keys	
@@ -1203,8 +1191,8 @@ rust	cargo	ok	tests::the_replaced_reply_answers_the_request
 rust	cargo	ok	tests::a_lost_key_up_does_not_swallow_another	
 rust	cargo	ok	tests::annotation_gives_way_to_a_message	
 rust	cargo	ok	tests::app_terminated_composition_resets_engine	
-rust	cargo	ok	tests::classifies_keys	
 rust	cargo	ok	tests::control_reply_sets_generation	
+rust	cargo	ok	tests::classifies_keys	
 rust	cargo	ok	tests::declined_key_is_given_back_after_the_commit	
 rust	cargo	ok	tests::disabled_or_disconnected_takes_nothing	
 rust	cargo	ok	tests::disabling_cancels_composition	
@@ -1219,19 +1207,19 @@ rust	cargo	ok	tests::takes_the_users_keys
 rust	cargo	ok	tests::tells_the_server_about_keys_of_the_application	
 rust	cargo	ok	tests::timeout_cancels_and_reconnects	
 rust	cargo	ok	logs::tests::failures_say_what_came	
-rust	cargo	ok	logs::tests::ert_and_cargo	
 rust	cargo	ok	logs::tests::a_cli_log	
-rust	cargo	ok	logs::tests::the_ime_tests	
+rust	cargo	ok	logs::tests::ert_and_cargo	
 rust	cargo	ok	logs::tests::what_did_not_run_is_missing	
+rust	cargo	ok	logs::tests::the_ime_tests	
 rust	cargo	ok	tests::results_survive_the_file	
 rust	cargo	ok	show::tests::nothing_to_look_at	
 rust	cargo	ok	show::tests::two_runs	
 rust	cargo	ok	share::tests::two_machines	
 rust	cargo	ok	cases::tests::describes_like_the_cli	
 rust	cargo	ok	cases::tests::parses_cases	
-rust	cargo	ok	corvus::tests::a_key_turned_off_is_an_error	
-rust	cargo	ok	corvus::tests::defaults_without_a_file	
 rust	cargo	ok	corvus::tests::character_keys	
-rust	cargo	ok	corvus::tests::virtual_keys_come_first	
+rust	cargo	ok	corvus::tests::a_key_turned_off_is_an_error	
 rust	cargo	ok	corvus::tests::n_before_a_consonant_is_doubled	
+rust	cargo	ok	corvus::tests::defaults_without_a_file	
+rust	cargo	ok	corvus::tests::virtual_keys_come_first	
 rust	cargo	ok	cases::tests::parses_features	
