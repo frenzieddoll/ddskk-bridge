@@ -84,8 +84,16 @@ class Keyboard:
             held.append(self.code("Shift_L")[0])
         for c in held:
             self.event(c, True)
+        # Xwayland takes modifiers only from its compositor, not from XTEST.
+        lock = 0
+        if os.environ.get("XWAYLAND"):
+            lock = (1 if shift or "Shift_L" in names else 0) | (4 if "Control_L" in names else 0)
+        if lock:
+            self.x.XkbLockModifiers(self.display, 0x100, lock, lock)
         self.event(code, True)
         self.event(code, False)
+        if lock:
+            self.x.XkbLockModifiers(self.display, 0x100, lock, 0)
         for c in reversed(held):
             self.event(c, False)
         self.x.XFlush(self.display)

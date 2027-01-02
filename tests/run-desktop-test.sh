@@ -79,7 +79,7 @@ run_x11() {
     [ $i -lt 100 ] || { echo "FAIL  the X server starts"; cat "$home/x.log"; return 1; }
     sleep 0.1; i=$((i + 1))
   done
-  in_session -u WAYLAND_DISPLAY DISPLAY=":$(cat "$home/display")" XDG_SESSION_TYPE=x11 \
+  in_session -u WAYLAND_DISPLAY DISPLAY=":$(cat "$home/display")" XDG_SESSION_TYPE=x11 XWAYLAND="$show" \
     GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx \
     sh "$home/type.sh" "$1"
 }
