@@ -1,5 +1,5 @@
 # os: windows
-# commit: 6314368
+# commit: a8b0682
 # date: 2027-01-02
 # emacs: 31.1
 run	cli	ok	cli	
@@ -605,102 +605,104 @@ merge	merge	ok	merge: EUC-JP CRLF into UTF-8 CRLF
 merge	merge	ok	merge: again, nothing new	
 merge	merge	ok	merge: missing file fails	
 run	rust	ok	rust	
-rust	cargo	ok	tests::parses_kbd_notation	
 rust	cargo	ok	tests::document_model	
-rust	cargo	ok	tests::a_users_key_in_latin_mode_is_taken	
-rust	cargo	ok	tests::a_running_server_is_found_on_focus	
+rust	cargo	ok	tests::parses_kbd_notation	
 rust	cargo	ok	tests::a_key_that_failed_is_not_sent_again	
+rust	cargo	ok	tests::a_running_server_is_found_on_focus	
 rust	cargo	ok	tests::disabled_takes_nothing	
-rust	cargo	ok	tests::disabled_applications	
+rust	cargo	ok	tests::a_users_key_in_latin_mode_is_taken	
 rust	cargo	ok	tests::a_key_after_a_restart_goes_to_the_new_emacs	
 rust	cargo	ok	tests::effects_become_document_operations	
 rust	cargo	ok	tests::first_ctrl_j_starts_the_server	
+rust	cargo	ok	tests::disabled_applications	
 rust	cargo	ok	tests::focus_change_cancels_the_composition	
 rust	cargo	ok	tests::losing_the_server_ends_the_composition	
 rust	cargo	ok	tests::settings_come_once_per_server	
 rust	cargo	ok	tests::the_users_keys_start_the_server	
-rust	cargo	ok	tests::without_a_server_ime_keys_do_nothing	
 rust	cargo	ok	tests::without_a_server_keys_go_to_the_application	
+rust	cargo	ok	tests::without_a_server_ime_keys_do_nothing	
 rust	cargo	ok	discovery::tests::emacs_args_with_and_without_a_dump	
 rust	cargo	ok	discovery::tests::lossy_lines_survive_other_encodings	
+rust	cargo	ok	discovery::tests::garbage_is_no_server	
 rust	cargo	ok	settings::tests::answers_per_application	
 rust	cargo	ok	discovery::tests::write_then_read	
-rust	cargo	ok	discovery::tests::garbage_is_no_server	
 rust	cargo	ok	discovery::tests::remove_only_the_current_server	
-rust	cargo	ok	tests::hello_and_ping	
 rust	cargo	ok	tests::mismatched_id_is_protocol_error	
-rust	cargo	ok	tests::closed_connection	
 rust	cargo	ok	tests::server_error_keeps_connection	
+rust	cargo	ok	tests::hello_and_ping	
+rust	cargo	ok	tests::closed_connection	
 rust	cargo	ok	settings::tests::matches_like_emacs	
 rust	cargo	ok	tests::timeout_breaks_connection	
 rust	cargo	ok	first_settings::tests::leaves_users_from_before_alone	
 rust	cargo	ok	first_settings::tests::only_comments_without_dictionaries	
 rust	cargo	ok	first_settings::tests::lists_the_chosen_dictionaries	
 rust	cargo	ok	tests::colors_and_labels	
-rust	cargo	ok	tests::config_messages	
-rust	cargo	ok	tests::decodes_error_and_modes	
-rust	cargo	ok	tests::encodes_key_request	
-rust	cargo	ok	tests::decodes_frontend_settings	
 rust	cargo	ok	tests::decodes_candidate_effects	
-rust	cargo	ok	tests::decodes_key_response	
+rust	cargo	ok	tests::decodes_error_and_modes	
 rust	cargo	ok	tests::decodes_minibuffer_effects	
+rust	cargo	ok	tests::encodes_key_request	
+rust	cargo	ok	tests::config_messages	
+rust	cargo	ok	tests::decodes_frontend_settings	
+rust	cargo	ok	tests::decodes_key_response	
 rust	cargo	ok	tests::encodes_unit_and_text_requests	
 rust	cargo	ok	tests::merge_jisyo_round_trip	
 rust	cargo	ok	tests::open_says_what_the_client_understands	
 rust	cargo	ok	tests::paste_request_and_reply	
 rust	cargo	ok	tests::paste_request_answers_a_reply	
-rust	cargo	ok	tests::shutdown_round_trip	
-rust	cargo	ok	tests::rejects_bad_input	
 rust	cargo	ok	tests::paste_text_is_one_short_line	
 rust	cargo	ok	tests::stats_round_trip	
-rust	cargo	ok	tests::taken_keys	
+rust	cargo	ok	tests::rejects_bad_input	
+rust	cargo	ok	tests::shutdown_round_trip	
 rust	cargo	ok	tests::the_replaced_reply_answers_the_request	
-rust	cargo	ok	tests::classifies_keys	
+rust	cargo	ok	tests::taken_keys	
 rust	cargo	ok	tests::a_lost_key_up_does_not_swallow_another	
 rust	cargo	ok	tests::annotation_gives_way_to_a_message	
-rust	cargo	ok	tests::control_reply_sets_generation	
-rust	cargo	ok	tests::disabled_or_disconnected_takes_nothing	
-rust	cargo	ok	tests::declined_key_is_given_back_after_the_commit	
 rust	cargo	ok	tests::app_terminated_composition_resets_engine	
+rust	cargo	ok	tests::disabled_or_disconnected_takes_nothing	
+rust	cargo	ok	tests::control_reply_sets_generation	
+rust	cargo	ok	tests::declined_key_is_given_back_after_the_commit	
+rust	cargo	ok	tests::classifies_keys	
 rust	cargo	ok	tests::disabling_cancels_composition	
 rust	cargo	ok	tests::focus_change_cancels_old_composition	
 rust	cargo	ok	tests::japanese_idle_and_composing	
-rust	cargo	ok	tests::key_down_and_up_are_paired	
-rust	cargo	ok	tests::latin_takes_only_cj	
 rust	cargo	ok	tests::message_is_shown_after_the_effects	
 rust	cargo	ok	tests::reply_updates_mode_and_composition	
+rust	cargo	ok	tests::key_down_and_up_are_paired	
+rust	cargo	ok	tests::latin_takes_only_cj	
 rust	cargo	ok	tests::stale_reply_is_ignored	
 rust	cargo	ok	tests::takes_the_users_keys	
 rust	cargo	ok	tests::tells_the_server_about_keys_of_the_application	
 rust	cargo	ok	tests::timeout_cancels_and_reconnects	
-rust	cargo	ok	logs::tests::what_did_not_run_is_missing	
-rust	cargo	ok	tests::results_survive_the_file	
-rust	cargo	ok	logs::tests::the_ime_tests	
+rust	cargo	ok	logs::tests::failures_say_what_came	
+rust	cargo	ok	logs::tests::a_cli_log	
 rust	cargo	ok	logs::tests::ert_and_cargo	
+rust	cargo	ok	logs::tests::what_did_not_run_is_missing	
+rust	cargo	ok	logs::tests::the_ime_tests	
 rust	cargo	ok	show::tests::nothing_to_look_at	
 rust	cargo	ok	show::tests::two_runs	
-rust	cargo	ok	logs::tests::a_cli_log	
-rust	cargo	ok	tip::edit::tests::characters_after_the_caret	
-rust	cargo	ok	tip::langbar::tests::menu_items_are_launcher_commands	
+rust	cargo	ok	tests::results_survive_the_file	
+rust	cargo	ok	share::tests::two_machines	
 rust	cargo	ok	tip::langbar::tests::labels_follow_the_mode	
+rust	cargo	ok	tip::langbar::tests::menu_items_are_launcher_commands	
+rust	cargo	ok	tip::edit::tests::characters_after_the_caret	
 rust	cargo	ok	tip::panel::tests::colors_are_parsed	
-rust	cargo	ok	tip::panel::tests::lines_follow_ddskk	
-rust	cargo	ok	tip::panel::tests::help_is_below_the_registration	
 rust	cargo	ok	tip::panel::tests::font_settings_are_checked	
 rust	cargo	ok	tip::panel::tests::registration_comes_first_with_a_caret	
+rust	cargo	ok	tip::panel::tests::lines_follow_ddskk	
+rust	cargo	ok	tip::panel::tests::help_is_below_the_registration	
 rust	cargo	ok	tip::register::tests::clsid_key_uses_the_registry_guid_format	
 rust	cargo	ok	tip::langbar::tests::mode_icons_can_be_drawn	
 rust	cargo	ok	tip::panel::tests::window_is_shown_hidden_and_destroyed	
-rust	cargo	ok	cases::tests::parses_cases	
-rust	cargo	ok	corvus::tests::character_keys	
 rust	cargo	ok	cases::tests::describes_like_the_cli	
-rust	cargo	ok	corvus::tests::the_keys_parse	
-rust	cargo	ok	corvus::tests::defaults_without_a_file	
+rust	cargo	ok	cases::tests::parses_cases	
 rust	cargo	ok	corvus::tests::a_key_turned_off_is_an_error	
+rust	cargo	ok	corvus::tests::character_keys	
+rust	cargo	ok	corvus::tests::defaults_without_a_file	
 rust	cargo	ok	corvus::tests::n_before_a_consonant_is_doubled	
+rust	cargo	ok	corvus::tests::the_keys_parse	
 rust	cargo	ok	corvus::tests::virtual_keys_come_first	
 rust	cargo	ok	cases::tests::parses_features	
-run	tsf	FAIL	tsf	exit code 1
+run	tsf	ok	tsf	
 e2e	edit	ok	abc	
 e2e	edit	ok	C-j Kanji SPC RET	
 e2e	edit	ok	C-j KiNInaru	
@@ -834,7 +836,7 @@ features	edit	ok	[変換位置の指定] C-j ;ka;ku
 features	edit	ok	[自動変換開始] C-j Kanjiwo	
 features	edit	ok	[自動変換開始] C-j Kanji.	
 features	edit	ok	[自動変換開始] C-j Kanji. SPC	
-features	edit	FAIL	[自動変換開始] C-j Kanji, RET	
+features	edit	ok	[自動変換開始] C-j Kanji, RET	
 features	edit	ok	[自動変換開始を止める] C-j Kanji.	
 features	edit	ok	[RET と BS で確定] C-j Kanji SPC RET	
 features	edit	ok	[RET と BS で確定] C-j Kanji SPC DEL	
@@ -873,7 +875,7 @@ features	edit	ok	[注釈] C-j Tesuto SPC
 features	edit	ok	[注釈] C-j Tesuto SPC SPC	
 features	edit	ok	[注釈] C-j Tesuto SPC SPC x	
 features	edit	ok	[注釈] C-j Tesuto SPC SPC SPC	
-features	edit	FAIL	[注釈] C-j Tesuto SPC RET	
+features	edit	ok	[注釈] C-j Tesuto SPC RET	
 features	edit	ok	[注釈] C-j Tesuto SPC SPC SPC SPC SPC	
 features	edit	ok	[注釈] C-j Tesuto SPC SPC SPC SPC SPC ^	
 features	edit	ok	[注釈] C-j Tesuto SPC SPC SPC SPC SPC ^ ^ a	
